@@ -696,3 +696,20 @@ def test_why_a_picture_was_not_had_stays_until_it_is_tried_again(
         expect(first.get_by_role("status")).to_contain_text("Downloaded")
         # One word of what was had, at the picture it is of.
         expect(second.get_by_role("status")).to_have_text("")
+
+
+def test_on_a_phone_a_picture_s_buttons_are_not_over_the_page(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """The text lies under the page there, unseen, and its buttons with it."""
+    tab = open_tab(width=390, height=844)
+    with running(opened=certificate(tmp_path)) as app:
+        page = _open(tab, app)
+        ways = page.locator(".texts .picture .ways")
+        expect(ways.first).to_be_visible()
+        page.get_by_role("button", name="Page", exact=True).click()
+        expect(page.locator(".pagepane")).to_be_visible()
+        expect(page.locator(".texts .picture .ways:visible")).to_have_count(0)
+        page.get_by_role("button", name="Text", exact=True).click()
+        expect(ways.first).to_be_visible()
+    assert tab.errors == []
