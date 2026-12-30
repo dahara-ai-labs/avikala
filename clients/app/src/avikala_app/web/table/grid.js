@@ -280,6 +280,13 @@ export function home(table, row, column) {
   return cell ? { row: cell.row, column: cell.column } : { row, column };
 }
 
+/** A row added after the last, told from the others that are.
+ * @param {string[]} ids Of all of them, in order. @param {string} id */
+export const ofThoseAfter = (ids, id) =>
+  ids.length > 1
+    ? `added row ${ids.indexOf(id) + 1} of ${ids.length}, after the last`
+    : "the row after the last";
+
 /** Where an added row stands, in words: by the row it is before, or, of one
  * before no row, after the last.
  * @param {Table | undefined} table @param {number} before */

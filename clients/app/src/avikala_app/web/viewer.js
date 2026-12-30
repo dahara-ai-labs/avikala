@@ -679,6 +679,14 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       );
       return (judged ?? marks[0])?.finding ?? null;
     }
+    const whole = marks.find(
+      ({ target }) =>
+        target.level === "part" ||
+        (target.level === "block" && target.block === cell.block),
+    );
+    // A row that a person added has the number of the row it is before, and none
+    // of that row's marks.
+    if (cell.added !== undefined) return whole?.finding ?? null;
     // The cell that is chosen may cover rows and columns, and the arrows stand
     // in one of them.
     const spans =
@@ -703,11 +711,6 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       ({ finding, target }) =>
         target.level === "cell" &&
         finding.columns?.some((column) => within(column, columns)),
-    );
-    const whole = marks.find(
-      ({ target }) =>
-        target.level === "part" ||
-        (target.level === "block" && target.block === cell.block),
     );
     return (onCell ?? inRow[0] ?? whole)?.finding ?? null;
   }
@@ -2737,6 +2740,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
             larger: zoom > 1,
             touched: element ? touched(element) : false,
             pictured: chosen ? !unpictured(frames[chosen.page - 1]) : !problem,
+            addedLast: element ? fixes.addedAfterLast(element, chosen?.cell) : [],
             showLarger: larger,
             start,
             reading: readingNow(),

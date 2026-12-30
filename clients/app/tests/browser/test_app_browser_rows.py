@@ -166,3 +166,51 @@ def test_both_ways_to_add_a_row_are_within_a_narrow_screen(
         _fill(page, "Late", "1.00")
         assert _kept(app) == [(5, "Late")]
         assert tab.errors == []
+
+
+def test_several_rows_added_after_the_last_are_told_apart(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = _opened(tmp_path, *_WRONG)
+    with running(opened=opened) as app:
+        tab = open_tab()
+        page = _open(tab, app)
+        panel = page.locator(".dock")
+        cell = page.locator('.texts [data-row="4"][data-column="2"]').first
+        cell.click()
+        _button(page, "below").click()
+        _fill(page, "Glue", "3.00")
+        added = page.locator('.texts [data-row="5"][data-column="1"]')
+        added.first.click()
+        # One alone is the row after the last.
+        expect(panel).to_contain_text("the row after the last, column 1")
+        _button(page, "below").click()
+        _fill(page, "Tape", "4.00")
+        expect(added).to_have_count(2)
+
+        added.nth(0).click()
+        expect(panel).to_contain_text("added row 1 of 2, after the last, column 1")
+        added.nth(1).click()
+        expect(panel).to_contain_text("added row 2 of 2, after the last, column 1")
+
+
+def test_a_cell_of_an_added_row_shows_no_mark_of_the_row_below_it(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = _opened(tmp_path, *_WRONG)
+    with running(opened=opened) as app:
+        tab = open_tab()
+        page = _open(tab, app)
+        panel = page.locator(".dock")
+        marked = page.locator(
+            '.texts [data-row="4"][data-column="2"]:not([data-added])'
+        )
+        marked.click()
+        _button(page, "above").click()
+        _fill(page, "Glue", "")
+        for column in (1, 2):
+            page.locator(f'.texts td[data-added][data-column="{column}"]').click()
+            expect(panel).to_contain_text(f"column {column}")
+            expect(panel).not_to_contain_text("Does not add up")
+        marked.click()
+        expect(panel).to_contain_text("Does not add up")

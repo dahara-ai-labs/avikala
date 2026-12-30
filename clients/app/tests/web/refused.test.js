@@ -199,6 +199,8 @@ test("the note says the place, what was put there and why, also in a view opened
     name: () => "d.pdf",
     find: () => ({ page: 1, element: ELEMENT }),
     lost() {},
+    ended: () => false,
+    reopen() {},
     stay() {},
     going: () => null,
   };

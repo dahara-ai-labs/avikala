@@ -417,7 +417,7 @@ export function correcting({ send, key, id, host }) {
       : cell
         ? cell.added === undefined
           ? `row ${cell.row}, column ${cell.column}`
-          : `a row you added ${standsAt(tableOf(found.element, what.block), cell.row)}, column ${cell.column}`
+          : `${yours(found.element, what.block, cell)}, column ${cell.column}`
         : caption
           ? "a caption"
           : nameOf(found.element).toLowerCase();
@@ -725,6 +725,31 @@ export function correcting({ send, key, id, host }) {
     return { words: clashSaid({ entry, removed }), text };
   }
 
+  /** The rows that a person added after the last of a table, in order.
+   * @param {Element} element @param {number | undefined} block */
+  function addedLast(element, block) {
+    const rows = tableOf(element, block)?.rows ?? 0;
+    return entries().flatMap((entry) =>
+      "row_added" in entry &&
+      entry.row_added.element === element.id &&
+      entry.row_added.block === block &&
+      entry.row_added.before > rows
+        ? [entry.row_added.id]
+        : [],
+    );
+  }
+
+  /** An added row that is typed in, in words.
+   * @param {Element} element @param {number | undefined} block
+   * @param {{ row: number, added?: string }} cell */
+  function yours(element, block, { row, added }) {
+    const table = tableOf(element, block);
+    const last = table && row > table.rows ? addedLast(element, block) : [];
+    return last.length > 1
+      ? `row ${last.indexOf(added ?? "") + 1} of the ${last.length} you added after the last row`
+      : `a row you added ${standsAt(table, row)}`;
+  }
+
   /** What is typed, changed or taken back here and is not saved. */
   function pending() {
     /** @type {Lost[]} */
@@ -1009,6 +1034,9 @@ export function correcting({ send, key, id, host }) {
       before.retry();
     },
     entries,
+    /** The rows added after the last of the table that a cell is of.
+     * @param {Element} element @param {{ block?: number } | undefined} cell */
+    addedAfterLast: (element, cell) => (cell ? addedLast(element, cell.block) : []),
     /** A page as it was read, with where a person has left each finding.
      * @param {PageShape | undefined} read */
     page(read) {

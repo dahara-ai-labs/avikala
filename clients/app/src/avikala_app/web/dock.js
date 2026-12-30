@@ -19,6 +19,7 @@ import { place } from "./places.js";
 import { live } from "./reading/words.js";
 import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
+import { ofThoseAfter } from "./table/grid.js";
 import { told as number } from "./text/limits.js";
 import { marked, markedUpTo } from "./text/marked.js";
 import { isPrint, nameOf, printNotRead } from "./text/text.js";
@@ -43,6 +44,8 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {false | "checked" | "unchecked"} touched Whether what is chosen was
  *   changed by a person, and whether its table was checked again with it.
  * @property {boolean} pictured Whether the pages' pictures can be shown.
+ * @property {string[]} addedLast The rows added after the last of the table that is
+ *   chosen in, by their IDs.
  * @property {() => void} showLarger
  * @property {() => void} start To the first place of all.
  * @property {unknown} [reading] The panel of a document that is not read to its end.
@@ -300,7 +303,10 @@ function ofElement(told, chosen) {
   const table = held?.kind === "table" ? held.table : undefined;
   const row =
     table && cell && cell.row > table.rows
-      ? "the row after the last"
+      ? ofThoseAfter(
+          told.addedLast,
+          /** @type {{ added?: string }} */ (cell).added ?? "",
+        )
       : `row ${cell?.row}`;
   const named = cell ? `, ${row}, column ${cell.column}` : "";
   // What a part is, is known once it is read.
