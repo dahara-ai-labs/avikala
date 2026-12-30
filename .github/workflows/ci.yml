@@ -18,7 +18,7 @@
 # clusters, one for the gateway's tests and one, in two shards, for the rest, one
 # builds the published packages and installs them, without publishing, and
 # one measures the job store on a kind cluster of its own, when what it measures
-# changed. The Python tests are four jobs side by side, and one that reports
+# changed. The Python tests are five jobs side by side, and one that reports
 # their coverage together. On a pull request into main, the jobs that run the
 # tests on kind, the MCP tool's and the install's on macOS, the app's,
 # `contract-api`, `parse-limits` and `packages` run only if the change can affect
@@ -84,17 +84,18 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: python3 scripts/ci_jobs.py decide
 
-  # The Python half of `just check`, in four jobs side by side, so that a run
+  # The Python half of `just check`, in five jobs side by side, so that a run
   # waits for the slowest part and not for the whole. `rest` runs what the other
-  # three do not, so a new folder of tests is its without anyone naming it, and
-  # lint and the types with it. A test holds the four to running every test of
+  # four do not, so a new folder of tests is its without anyone naming it, and
+  # lint and the types with it. A test holds the five to running every test of
   # the job exactly once (scripts/tests/test_ci_jobs.py). The shares are by
   # measured time, not by name: move a folder when one shard falls behind.
   python:
     name: python (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     # One job of 19 to 26 minutes was split in three of 8 each. The app's tests
-    # have since grown to 17 minutes, and are a part of their own.
+    # then grew until they came to this limit, and are two halves: every other
+    # test (AVIKALA_APP_HALF, clients/app/tests/conftest.py).
     timeout-minutes: 25
     strategy:
       # One shard's failure does not hide what the others find.
@@ -107,7 +108,14 @@ jobs:
           - shard: benchmarks
             select: >-
               benchmarks/tests deploy/tests core/tests/test_parse_simulator.py
-          - shard: app
+          # The app's in two halves, side by side: together they came to the
+          # job's limit.
+          - shard: app-1
+            half: "1"
+            select: >-
+              clients/app/tests --deselect=clients/app/tests/browser
+          - shard: app-2
+            half: "2"
             select: >-
               clients/app/tests --deselect=clients/app/tests/browser
           # The worker's tests are the `worker` job's, the MCP tool's the `mcp`
@@ -188,6 +196,8 @@ jobs:
           # List every test, so the log shows that the simulator tests and the
           # layout model tests ran, and pick this shard's.
           PYTEST_ADDOPTS: --verbose ${{ matrix.select }}
+          # Which half of the app's tests; empty for the other shards.
+          AVIKALA_APP_HALF: ${{ matrix.half }}
           # Kept apart, for `python-coverage` to put together.
           COVERAGE_FILE: .coverage.${{ matrix.shard }}
         run: just test-python
@@ -201,7 +211,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The four shards' coverage as one report, as the whole suite gives in one
+  # The five shards' coverage as one report, as the whole suite gives in one
   # run. It sets no threshold, as that run sets none.
   python-coverage:
     needs: python
