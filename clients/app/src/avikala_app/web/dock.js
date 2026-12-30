@@ -3,7 +3,7 @@
 // chosen, what can be said of the document. It never says that anything is
 // correct.
 
-import { sentence } from "./figure/words.js";
+import { isPicture, sentence } from "./figure/words.js";
 import {
   expectation,
   FROM_BEFORE,
@@ -272,7 +272,7 @@ function saidOf({ desk, marksHere, touched }, { element, page, cell }) {
     const count = marksHere === 1 ? "1 mark is" : `${number(marksHere)} marks are`;
     return `This ${cell ? "cell" : "part"} is not marked. ${count} elsewhere in it.`;
   }
-  if (element.type === "figure") return sentence(element);
+  if (isPicture(element)) return sentence(element);
   if (element.blocks.length === 0) return "Nothing was read here.";
   // Of a document that is still being read, or was stopped, more may come.
   if (desk.document.state !== "finished")

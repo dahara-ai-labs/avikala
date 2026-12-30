@@ -4,7 +4,7 @@
 import { elementChecked } from "../corrections/dealt.js";
 import { area, changed } from "../corrections/editor.js";
 import { figureView } from "../figure/figure.js";
-import { kindWord } from "../figure/words.js";
+import { isPicture, kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
 import { MOST_LATEX } from "../formula/rules.js";
 import { kindOf, places, sinceWords, wordOf, worst } from "../marks/model.js";
@@ -362,7 +362,7 @@ function held(drawing, page, pictured, only, live) {
       : html`<p class="ended">${icon("minus")} Not read: the reading ended before
           this part.</p>`;
   }
-  const figure = element.type === "figure" ? figureView(element, page, pictured) : null;
+  const figure = isPicture(element) ? figureView(element, page, pictured) : null;
   /** @param {unknown} said */
   const withPicture = (said) => (figure ? [said, figure] : said);
   if (element.status === "failed") {
