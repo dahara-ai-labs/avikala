@@ -20,8 +20,8 @@ from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.vectorstores import InMemoryVectorStore
 
 from langchain_avikala import AvikalaLoader, _details
-from langchain_avikala._pieces import pieces
-from langchain_support import element, result_of
+from langchain_avikala._pieces import Mode, pieces
+from langchain_support import MODES, element, result_of
 
 ROOT = Path(__file__).resolve().parents[3]
 STORES = ROOT / "clients" / "langchain" / "stores"
@@ -50,8 +50,14 @@ FROM_PAGE_2: dict[str, Any] = {
 def _found(store: str, given: list[Document], *wanted: object) -> list[set[str]]:
     """The IDs that each filter of ``wanted`` finds in ``store``."""
     request = {
+        # The ID in the text too: the driver tells the pieces apart by it.
         "pieces": [
-            {"id": p.id, "text": p.page_content, "metadata": p.metadata} for p in given
+            {
+                "id": p.id,
+                "text": f"{p.id} {p.page_content}",
+                "metadata": p.metadata,
+            }
+            for p in given
         ],
         "filters": wanted,
     }
@@ -112,25 +118,27 @@ def test_the_page_gives_the_filter_that_is_tested(store: str) -> None:
 
 
 # The filters by date, taken from the page itself, so that what is run is what a
-# reader copies. For March 2026.
+# reader copies. For March 2026, in two groups: what fits, and what perhaps does.
+
+START, END = 20260301, 20260331
 
 
 def _on_the_page() -> dict[str, Any]:
     page = (ROOT / "docs" / "langchain.md").read_text(encoding="utf-8")
     blocks = re.findall(r"^```python\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
-    [block] = [b for b in blocks if "careful_milvus" in b]
+    [block] = [b for b in blocks if "perhaps_milvus" in b]
     names: dict[str, Any] = {}
     exec(block, names)  # noqa: S102 - our own page
+    assert (names["start"], names["end"]) == (START, END)
     return names
 
 
-# The names on the page of the careful and the strict filter of each store, and
-# of LangChain's store in memory, whose filters are functions.
+# The names on the page of the two filters of each store.
 BY_DATE = {
-    "faiss": ("careful", "strict_faiss"),
-    "chroma": ("careful", "strict_chroma"),
-    "milvus": ("careful_milvus", "strict_milvus"),
-    "qdrant": ("careful_qdrant", "strict_qdrant"),
+    "faiss": ("fits", "perhaps"),
+    "chroma": ("fits", "perhaps"),
+    "milvus": ("fits_milvus", "perhaps_milvus"),
+    "qdrant": ("fits_qdrant", "perhaps_qdrant"),
 }
 
 
@@ -141,76 +149,107 @@ def _of_the_piece(wanted: object) -> object:
     return json.loads(json.dumps(wanted).replace("document_", ""))
 
 
-def _dated(name: str, *texts: str, failed: bool = False) -> list[Document]:
-    """A document called ``name`` with a page for each of ``texts``."""
+def _dated(mode: Mode, name: str, *texts: str, failed: bool = False) -> list[Document]:
+    """A document called ``name`` with a page for each of ``texts``; an empty
+    text is a page with nothing on it."""
     elements = [
         element(page, 1, "paragraph", f"Document {name}, page {page}. {text}")
         for page, text in enumerate(texts, 1)
+        if text
     ]
     if failed:
         elements.append(element(1, 2, "paragraph", failed="processing_failed"))
     read = result_of(elements, pages=len(texts))
-    return pieces(read, source=f"{name}.pdf", sha=name.ljust(64, "0"), mode="page")
+    return pieces(read, source=f"{name}.pdf", sha=name.ljust(64, "0"), mode=mode)
 
 
-@pytest.fixture(scope="module")
-def dated() -> list[Document]:
-    """Documents with a date in March 2026, outside it, one that reads two ways,
-    one of which a part was not read, one with no date, one that was not read,
-    and one whose details could not be taken out."""
+# The documents by the group that the dates of the document put them in.
+FITS = ("inside", "either", "spans", "unfinished")
+PERHAPS = ("open", "undated", "unread", "lost")
+NEITHER = ("outside", "neither")
+
+
+@pytest.fixture(scope="module", params=MODES)
+def dated(request: pytest.FixtureRequest) -> list[Document]:
+    """One document for each case, in one mode of the loader."""
+    mode: Mode = request.param
 
     def broken(*given: object, **named: object) -> None:
         raise RuntimeError("made to fail")
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(_details, "find_details", broken)
-        lost = _dated("lost", "Signed 2026-05-01.")
-    unread = AvikalaLoader("unread.pdf", on_error="mark").load()
+        lost = _dated(mode, "lost", "Signed 2026-05-01.")
+    unread = AvikalaLoader("unread.pdf", mode=mode, on_error="mark").load()
     return [
-        # Its first page has no date, and so none of the keys of a range.
-        *_dated("inside", "Payment terms.", "Signed 2026-03-12."),
-        *_dated("outside", "Signed 2026-05-01."),
+        # Its first page has no date of its own.
+        *_dated(mode, "inside", "Payment terms.", "Signed 2026-03-12."),
+        *_dated(mode, "outside", "Signed 2026-05-01."),
         *unread,
         # The third of April or the fourth of March.
-        *_dated("either", "Dated 03/04/2026."),
+        *_dated(mode, "either", "Dated 03/04/2026."),
         # May or June, either way.
-        *_dated("neither", "Dated 05/06/2026."),
+        *_dated(mode, "neither", "Dated 05/06/2026."),
+        # From before March to after it, with no date in it.
+        *_dated(mode, "spans", "From 2026-01-10.", "To 2026-06-10."),
         *lost,
-        *_dated("open", "Signed 2026-05-01.", failed=True),
-        *_dated("undated", "Payment terms."),
+        # A part of each was not read: one has a date outside March, one within.
+        *_dated(mode, "open", "Signed 2026-05-01.", failed=True),
+        *_dated(mode, "unfinished", "Signed 2026-03-12.", failed=True),
+        *_dated(mode, "undated", "Payment terms.", ""),
     ]
 
 
-def _expected(dated: list[Document]) -> dict[str, list[set[str]]]:
-    """What the careful and the strict filter find, on the dates of the document
-    and on those of the piece."""
+def _named(given: list[Document], *names: str) -> set[str]:
+    return {str(p.id) for p in given if Path(str(p.metadata["source"])).stem in names}
 
-    def named(*names: str) -> set[str]:
-        return {
-            str(p.id) for p in dated if Path(str(p.metadata["source"])).stem in names
+
+def _check_the_groups(
+    given: list[Document], prefix: str, fits: set[str], perhaps: set[str]
+) -> None:
+    """The three things that the page says of the two groups, by the dates of the
+    document, or with no ``prefix`` by those of the piece."""
+    together, neither = set[str](), set[str]()
+    for piece in given:
+        of = {
+            key.removeprefix(prefix): value
+            for key, value in piece.metadata.items()
+            if key.startswith(f"{prefix}date")
         }
+        meets = of["dates"] > 0 and of["date_first"] <= END and of["date_last"] >= START
+        if meets or of["dates"] == 0 or of["dates_open"] == 1:
+            together.add(str(piece.id))
+        else:
+            # A closed range that lies outside.
+            assert of["date_first"] > END or of["date_last"] < START
+            neither.add(str(piece.id))
 
-    (first_of_inside,) = {
-        str(p.id)
-        for p in dated
-        if p.metadata["source"] == "inside.pdf" and p.metadata["page"] == 1
-    }
-    careful = named("inside", "either", "open", "undated", "unread", "lost")
-    strict = named("inside", "either")
-    # The paragraph on payment terms states no date itself.
-    return {
-        "document": [careful, strict],
-        "piece": [careful, strict - {first_of_inside}],
-    }
+    assert fits | perhaps == together
+    assert not fits & perhaps
+    assert {str(p.id) for p in given} - fits - perhaps == neither
+
+
+def _check_the_documents(
+    given: list[Document], fits: set[str], perhaps: set[str]
+) -> None:
+    assert fits == _named(given, *FITS)
+    assert perhaps == _named(given, *PERHAPS)
+    assert {str(p.id) for p in given} - fits - perhaps == _named(given, *NEITHER)
+
+
+# Milvus alone makes columns from the first piece, so it is given both orders.
+ORDERS = [(store, False) for store in BY_DATE] + [("milvus", True)]
 
 
 @IN_STORES
-@pytest.mark.parametrize("unread_first", [False, True], ids=["as-read", "unread-first"])
-@pytest.mark.parametrize("store", BY_DATE)
-def test_the_documented_filters_by_date_hide_no_document_they_should_not(
+@pytest.mark.parametrize(
+    ("store", "unread_first"),
+    ORDERS,
+    ids=[store + ("-unread-first" if first else "") for store, first in ORDERS],
+)
+def test_the_documented_filters_by_date_give_the_two_groups(
     store: str, unread_first: bool, dated: list[Document]
 ) -> None:
-    # A store may make its columns from the first piece.
     given = sorted(
         dated, key=lambda p: unread_first and p.metadata["status"] != "failed"
     )
@@ -218,10 +257,13 @@ def test_the_documented_filters_by_date_hide_no_document_they_should_not(
     of_the_document = [on_page[name] for name in BY_DATE[store]]
     of_the_piece = list(map(_of_the_piece, of_the_document))
 
-    found = _found(store, given, *of_the_document, *of_the_piece)
+    fits, perhaps, own_fits, own_perhaps = _found(
+        store, given, *of_the_document, *of_the_piece
+    )
 
-    expected = _expected(dated)
-    assert found == expected["document"] + expected["piece"]
+    _check_the_groups(dated, "document_", fits, perhaps)
+    _check_the_documents(dated, fits, perhaps)
+    _check_the_groups(dated, "", own_fits, own_perhaps)
 
 
 def test_the_documented_filters_by_date_of_the_store_in_memory(
@@ -232,12 +274,13 @@ def test_the_documented_filters_by_date_of_the_store_in_memory(
         dated, DeterministicFakeEmbedding(size=64)
     )
 
-    found = [
+    fits, perhaps = (
         {
             str(p.id)
             for p in store.similarity_search("question", k=len(dated), filter=wanted)
         }
-        for wanted in (on_page["careful_in_memory"], on_page["strict_in_memory"])
-    ]
+        for wanted in (on_page["fits_in_memory"], on_page["perhaps_in_memory"])
+    )
 
-    assert found == _expected(dated)["document"]
+    _check_the_groups(dated, "document_", fits, perhaps)
+    _check_the_documents(dated, fits, perhaps)

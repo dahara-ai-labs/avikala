@@ -40,15 +40,20 @@ _OF_A_PIECE = _OF_THE_DOCUMENT | {
     "personal_left_out",
 }
 
-# Of a document that was not read: nothing is known of its dates, so none is
-# counted and the range is open. Counts of 0 would read as nothing found.
-NOT_READ = {"dates": 0, "dates_open": 1, "document_dates": 0, "document_dates_open": 1}
+# Where no date could be looked for: none is counted and the range is open. A
+# filter by date can so count on both keys in every piece.
+_NOT_LOOKED_FOR = {"dates": 0, "dates_open": 1}
+
+# Of a document that was not read. Other counts of 0 would read as nothing found.
+NOT_READ = _NOT_LOOKED_FOR | {
+    f"document_{key}": value for key, value in _NOT_LOOKED_FOR.items()
+}
 
 
 class Stated:
     """The details of one result. Where they cannot be taken out, the reading is
-    given all the same: its pieces say only that their range of dates is open,
-    and one warning says why."""
+    given all the same: its pieces say only that no date was counted and that
+    their range is open, and one warning says why."""
 
     def __init__(
         self, result: Result, *, source: str, date_order: DateOrder | None = None
@@ -67,12 +72,12 @@ class Stated:
         absent."""
         own = self._summary(elements)
         of_the_document = (
-            {"dates_open": 1}
+            _NOT_LOOKED_FOR
             if self._document is None
             else self._document.model_dump(include=_OF_THE_DOCUMENT, exclude_none=True)
         )
         return (
-            {"dates_open": 1}
+            _NOT_LOOKED_FOR
             if own is None
             else own.model_dump(include=_OF_A_PIECE, exclude_none=True)
         ) | {f"document_{key}": value for key, value in of_the_document.items()}

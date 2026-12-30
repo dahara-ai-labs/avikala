@@ -95,10 +95,10 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `checks` | every piece | `done`, `incomplete`, `could_not_run`, or `unknown`: [the least that can be said of all the checks](#what-was-not-read-and-what-is-in-doubt). |
 | `checks_named` | where the result names any | The checks, with a comma between, such as `lost_column`. |
 | `remarks` | where there is something to say | One line for each thing not read or in doubt. |
-| `dates`, `dates_unsure` | every piece of a document that was read | How many different [dates](details.md#dates) the piece states, and how many of those can be read two ways. |
+| `dates`, `dates_open` | every piece | How many different [dates](details.md#dates) the piece states; and 1 where the dates from `date_first` to `date_last` [may not be all](details.md#facts-to-file-and-filter-by), such as where a part failed, else 0. Where no date could be looked for, as in a document that was not read, they are 0 and 1. |
+| `dates_unsure` | every piece of a document that was read | How many of those dates can be read two ways. |
 | `date_first`, `date_last` | where the piece states a date | The earliest and the latest, as a whole number such as `20260312`. Every reading of a date that reads two ways counts. |
-| `dates_open` | every piece of a document that was read | 1 where the dates between those two [may not be all](details.md#facts-to-file-and-filter-by), such as where a part failed; else 0. A piece of an unread document has it too, as 1. |
-| `document_dates`, `document_dates_unsure`, `document_dates_open`, `document_date_first`, `document_date_last` | as the five above | The same of the whole document. |
+| `document_dates`, `document_dates_open`, `document_dates_unsure`, `document_date_first`, `document_date_last` | as those above | The same of the whole document. |
 | `tables`, `pictures`, `charts`, `characters` | every piece of a document that was read | How many elements of the piece are or hold a table, are a picture, and are a chart, and how many characters their text has, without markup. |
 | `script`, `scripts` | where the piece has 20 letters or more | The script of 8 letters in 10, such as `Latin`, where one holds so many; and every script, the one with most letters first, with a comma between. |
 | `personal_left_out` | every piece of a document that was read | How many values that are taken for [personal ones](details.md#personal-values) stand in the piece. None is put into the metadata, and each stays in the text. |
@@ -111,7 +111,7 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 
 A piece for a document that was not read has `source`, `mode`, `status`, `error` and `remarks`, and `document_sha256` if the file could be opened. Of the keys on dates it has `dates` 0, `dates_open` 1, `document_dates` 0 and `document_dates_open` 1, so that a [filter by date](#filter-by-date) can keep it. It has no other counts, which would read as nothing found.
 
-The keys from `dates` on are taken from the text by rules, with no model: they are what [the details of a document](details.md) say, **not that it is true**. A misread digit gives a clean, wrong date. If they cannot be taken out, which would be a fault of ours, the pieces are given all the same, with `dates_open` and `document_dates_open` 1 and no other of these keys, and one warning says so.
+The keys from `dates` on are taken from the text by rules, with no model: they are what [the details of a document](details.md) say, **not that it is true**. A misread digit gives a clean, wrong date. If they cannot be taken out, which would be a fault of ours, the pieces are given all the same, with `dates` and `document_dates` 0, `dates_open` and `document_dates_open` 1 and no other of these keys, and one warning says so.
 
 `pictures` and `charts` count what stands there, read or not: figures, and the pictures of page headers and footers, a chart in `charts` alone. `elements_without_text` counts what came back without text, of whatever type. So a picture with words in it is in `pictures` and not in `elements_without_text`, and a picture whose reading failed is in `pictures` and in `failed_elements`.
 
@@ -338,80 +338,91 @@ The stores differ. The filters here also let the piece of a document that was no
 
 The dates are whole numbers, which every store can compare. Filter on the `document_` keys to find the pieces of documents that state a date in a time: a paragraph on payment terms does not hold its invoice's date. With `date_first`, `date_last`, `dates` and `dates_open` in their place, the same filters judge each piece by the dates that it states itself.
 
-For March 2026, a filter can be **careful** or **strict**:
+A filter by date makes two groups:
 
-- **Careful**, which is the one to use: the document's range overlaps March, or it states no date that was read (`document_dates` is 0), or its range may not hold every date (`document_dates_open` is 1). It gives some pieces too many.
-- **Strict**: the range overlaps March. For a count or a list, not to ask whether there is such a document: it hides every document whose date was not read.
+- **Fits:** the document's range meets the time.
+- **Perhaps:** it does not, and the document cannot be ruled out: no date was read (`document_dates` is 0, as for a document that was not read), or its range may not hold every date (`document_dates_open` is 1).
 
-A range also overlaps March where a document has a date before it and one after, and none in it. To keep only documents whose dates can each be read one way, add that `document_dates_unsure` is 0.
+No piece is in both. What is in neither is a document whose range is closed and lies outside the time. **Search the first group, then the second, and show what the second finds apart, as perhaps of that time, with how many there are.** For March 2026:
 
 ```python
-# FAISS and Chroma. Keep the order: a comparison comes after what keeps a piece
-# without the key.
-in_march = [
-    {"document_date_first": {"$lte": 20260331}},
-    {"document_date_last": {"$gte": 20260301}},
-]
-careful = {
-    "$or": [
-        {"status": "failed"},
-        {"document_dates_open": 1},
-        {"document_dates": 0},
-        {"$and": in_march},
+start, end = 20260301, 20260331
+
+# FAISS and Chroma. The count comes first: FAISS ends in a TypeError on a
+# comparison with a key that a piece has not.
+fits = {
+    "$and": [
+        {"document_dates": {"$gt": 0}},
+        {"document_date_first": {"$lte": end}},
+        {"document_date_last": {"$gte": start}},
     ]
 }
-strict_chroma = {"$and": in_march}
-# FAISS ends in a TypeError on a comparison with a key that a piece has not.
-strict_faiss = {"$and": [{"document_date_first": {"$neq": None}}, *in_march]}
+outside = [
+    {"document_date_first": {"$gt": end}},
+    {"document_date_last": {"$lt": start}},
+]
+perhaps = {
+    "$or": [
+        {"document_dates": 0},
+        {"$and": [{"document_dates_open": 1}, {"$or": outside}]},
+    ]
+}
 
 # Milvus, created with enable_dynamic_field=True, as `expr=`.
-strict_milvus = "document_date_first <= 20260331 and document_date_last >= 20260301"
-careful_milvus = (
-    'status == "failed" or document_dates_open == 1 or document_dates == 0 '
-    f"or ({strict_milvus})"
+fits_milvus = (
+    "document_dates > 0 and "
+    f"document_date_first <= {end} and document_date_last >= {start}"
+)
+perhaps_milvus = (
+    "document_dates == 0 or (document_dates_open == 1 and "
+    f"(document_date_first > {end} or document_date_last < {start}))"
 )
 
-# Qdrant, as filter=models.Filter.model_validate(careful_qdrant), with
+# Qdrant, as filter=models.Filter.model_validate(fits_qdrant), with
 # `from qdrant_client import models`.
-strict_qdrant = {
+fits_qdrant = {
     "must": [
-        {"key": "metadata.document_date_first", "range": {"lte": 20260331}},
-        {"key": "metadata.document_date_last", "range": {"gte": 20260301}},
+        {"key": "metadata.document_date_first", "range": {"lte": end}},
+        {"key": "metadata.document_date_last", "range": {"gte": start}},
     ]
 }
-careful_qdrant = {
+outside_qdrant = {
     "should": [
-        {"key": "metadata.status", "match": {"value": "failed"}},
-        {"key": "metadata.document_dates_open", "match": {"value": 1}},
+        {"key": "metadata.document_date_first", "range": {"gt": end}},
+        {"key": "metadata.document_date_last", "range": {"lt": start}},
+    ]
+}
+open_qdrant = {"key": "metadata.document_dates_open", "match": {"value": 1}}
+perhaps_qdrant = {
+    "should": [
         {"key": "metadata.document_dates", "match": {"value": 0}},
-        strict_qdrant,
+        {"must": [open_qdrant, outside_qdrant]},
     ]
 }
 
 
 # LangChain's store in memory, where a filter is a function of the piece.
-def strict_in_memory(piece):
+def fits_in_memory(piece):
     of = piece.metadata
     return (
-        "document_date_first" in of
-        and of["document_date_first"] <= 20260331
-        and of["document_date_last"] >= 20260301
+        of["document_dates"] > 0
+        and of["document_date_first"] <= end
+        and of["document_date_last"] >= start
     )
 
 
-def careful_in_memory(piece):
+def perhaps_in_memory(piece):
     of = piece.metadata
-    return (
-        of["status"] == "failed"
-        or of["document_dates_open"] == 1
-        or of["document_dates"] == 0
-        or strict_in_memory(piece)
+    return of["document_dates"] == 0 or (
+        of["document_dates_open"] == 1 and not fits_in_memory(piece)
     )
 ```
 
-- **A search gives `k` pieces**, the nearest to the question that the filter lets through, so it does not tell you of every document. To ask "is there a document that …", give a `k` as large as the store, or look in the lists that [`on_details`](#the-details-of-each-document) gave you. In FAISS give `fetch_k` too, as above.
-- **A filter does not make a search show a document that was not read**, as a search can pass its piece by. Take the names of these documents from the load (`status` is `failed`) and show them with every answer. The careful filter lets their pieces through, for a store that holds them.
-- **No filter finds a date that was missed without a mark.** A date that stands only in a picture is in no range, and a picture that was not read does not open the range, so the careful filter can hide such a document. A chart that was not read opens it.
+- **Fits says that the range meets the time, not that a date lies in it.** A range is two edges: a statement from January to December, or a law that names 1950 and 2026, meets every March with no date in March. If you need the day itself, ask the list, from [`on_details`](#the-details-of-each-document) or the command [`avikala details`](details.md).
+- **A date that reads two ways counts with both readings.** `document_dates_unsure` says how many such dates the document has; where it is 0, each date was read one way.
+- **A search gives `k` pieces**, the nearest to the question that the filter lets through, so it does not tell you of every document, and to count a group you need a `k` as large as the store. In FAISS give `fetch_k` too, as above. To ask "is there a document that …", look in the lists that `on_details` gave you.
+- **A filter does not make a search show a document that was not read**, as a search can pass its piece by. Take the names of these documents from the load (`status` is `failed`) and show them with every answer. Their pieces are in Perhaps, for a store that holds them.
+- **No filter finds a date that was missed without a mark.** A date that stands only in a picture or a chart is in no range, and neither a picture nor a chart that was not read opens the range, so such a document can be in neither group.
 
 ## The engine
 

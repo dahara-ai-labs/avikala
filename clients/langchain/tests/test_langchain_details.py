@@ -102,6 +102,22 @@ def test_a_piece_has_its_own_dates_and_those_of_the_document() -> None:
 
 
 @pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("fails", [None, "find_details", "summarise_details"])
+def test_every_piece_of_the_loader_has_both_counts_of_dates(
+    mode: Mode, fails: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A filter by date compares both counts, and FAISS raises at a piece without.
+    if fails:
+        monkeypatch.setattr(_details, fails, broken)
+    unread = not_read(
+        source="b.pdf", sha=None, mode=mode, code="cannot_open", reason="No file."
+    )
+
+    for piece in (*of(invoice(), mode), unread):
+        assert UNKNOWN.keys() <= piece.metadata.keys()
+
+
+@pytest.mark.parametrize("mode", MODES)
 def test_every_mode_has_the_keys_and_no_value_that_a_store_drops(mode: Mode) -> None:
     for piece in of(invoice(), mode):
         assert set(ON_EVERY_PIECE) <= piece.metadata.keys()
@@ -252,6 +268,10 @@ def test_the_piece_of_a_document_that_was_not_read_stays_in_a_filter_s_sight(
     }
 
 
+# What a piece says of dates where none could be looked for.
+UNKNOWN = {"dates": 0, "dates_open": 1, "document_dates": 0, "document_dates_open": 1}
+
+
 def broken(*given: object, **named: object) -> Never:
     raise RuntimeError("SECRET: a line of the document")
 
@@ -271,7 +291,7 @@ def test_no_reading_is_lost_over_its_details(
     assert [p.id for p in found] == [p.id for p in whole]
     for piece, other in zip(found, whole, strict=True):
         released = {k: v for k, v in other.metadata.items() if k in RELEASED}
-        assert piece.metadata == released | {"dates_open": 1, "document_dates_open": 1}
+        assert piece.metadata == released | UNKNOWN
     # Once for the document, with the type of the fault and none of its words.
     [warning] = caplog.records
     assert warning.levelno == logging.WARNING
