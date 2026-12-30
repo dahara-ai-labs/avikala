@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 
 from avikala_app.shapes import Document, Listed, Page
-from avikala_app.sources import AsRead, Picture, Wanted
+from avikala_app.sources import AsRead, Held, Picture, Wanted
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 """The sample recordings, which are data of the package."""
@@ -67,6 +67,14 @@ class Recording:
             path = self._folder / "document.json"
         document = hashlib.sha256(path.read_bytes()).hexdigest()
         return AsRead(f"sha256:{document}", f"sha256:{result.hexdigest()}", pages)
+
+    async def held(self) -> Held | None:
+        path = self._folder / "result.json"
+        if not path.is_file():
+            return None
+        document = self._document()
+        sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+        return Held(path, sha256, document.name, made_up=bool(document.made_up))
 
     async def picture(
         self, number: int, width: int | None, wanted: Wanted, again: bool

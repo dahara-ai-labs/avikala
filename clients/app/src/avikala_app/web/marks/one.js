@@ -17,9 +17,9 @@ import {
   fillsPage,
   kindOf,
   linesOf,
-  NOT_CHECKED,
   places,
   REST_AS_READ,
+  sinceWords,
   wordOf,
 } from "./model.js";
 import { headline, notChecked } from "./overview.js";
@@ -83,10 +83,14 @@ function entry(desk, finding, same, at) {
   return html`<li data-key=${key}><button type="button" class=${now ? "field" : ""}
     aria-current=${now ? "step" : nothing} data-kind=${now ? kind : nothing}
     @click=${() => desk.go(finding)}>
-    <span class="folio"><span class="away">Page </span><span
-      class=${same ? "away" : ""}>${finding.page}</span></span>
+    <span class="folio">${
+      finding.whole_document
+        ? nothing
+        : html`<span class="away">Page </span><span
+      class=${same ? "away" : ""}>${finding.page}</span>`
+    }</span>
     <span class="what"><strong>${wordOf(finding)}</strong>
-      ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
+      ${sinceWords(finding) ? html`<span class="since">${sinceWords(finding)}</span>` : nothing}
       <span class="short" dir="auto">${name ? marked(name) : ""}</span></span>
     ${sign(kind)}
   </button></li>`;
@@ -107,7 +111,12 @@ function contents(desk, list) {
   return html`<nav class="contents" data-digits=${digits} aria-label="Places to look at">
     ${start ? jump(list[start - 1], `${number(start)} places before`) : nothing}
     <ol>${shown.map((finding, at) =>
-      entry(desk, finding, at > 0 && shown[at - 1].page === finding.page, at),
+      entry(
+        desk,
+        finding,
+        at > 0 && !shown[at - 1].whole_document && shown[at - 1].page === finding.page,
+        at,
+      ),
     )}</ol>
     ${after > 0 ? jump(list[start + LISTED], `${number(after)} places after`) : nothing}
     ${
@@ -198,6 +207,7 @@ function tableOf({ marks, correcting }, block) {
             cells: changes.cells.get(block) ?? new Map(),
             rows: changes.rows.get(block) ?? [],
             caption: changes.blocks.get(block),
+            checked: changes.checked.has(block),
           },
         }
       : {}),
@@ -214,7 +224,9 @@ function reading(told) {
         ? "What was read there is not drawn, as the page is very large. The result holds it."
         : target?.why === "no_part"
           ? "Nothing of what was read is shown, as the part it names is not on the page."
-          : "This is about the page as a whole. Look at the page above.";
+          : desk.current?.whole_document
+            ? "This is about the document as a whole."
+            : "This is about the page as a whole. Look at the page above.";
     return html`<p class="quiet">${words}</p>`;
   }
   const table = markedTable(told);
@@ -270,14 +282,35 @@ function evidence(told) {
     ${crop("half left", "This part of the page")} ${broad ? crop("half right", "") : nothing}`;
 }
 
+/** The page above what was read, with what turns it to the whole page. One about
+ * the whole document has no page to show.
+ * @param {Told & { desk: Desk & { current: Finding } }} told */
+function pageHalf(told) {
+  const { desk, element, whole, toggleWhole } = told;
+  const table = markedTable(told);
+  return html`<section class="half-page">
+      <div class="label">
+        <h3>On the page</h3>
+        ${
+          element && !fillsPage(element)
+            ? html`<button class="button plain" type="button" @click=${toggleWhole}>
+              ${icon(whole ? "smaller" : "larger")} ${whole ? "This part" : "Whole page"}
+              ${hint(desk, "Z")}</button>`
+            : nothing
+        }
+      </div>
+      <div class=${`evidence${table && !whole ? " tabled" : ""}${table && element && element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`}
+        tabindex="0" role="region" aria-label="The page, scroll for more">${evidence(told)}</div>
+    </section>`;
+}
+
 /** @param {Told & { desk: Desk & { current: Finding } }} told */
 function story(told) {
-  const { desk, at, total, element, target, whole, toggleWhole } = told;
+  const { desk, at, total, element, target } = told;
   const finding = desk.current;
   const kind = kindOf(finding);
   const dealt = kind === "corrected" || kind === "settled";
   const expected = dealt ? "" : expectation(finding);
-  const table = markedTable(told);
   const notes = [
     target?.why === "no_part"
       ? "The part that this names is not among those of the page."
@@ -301,27 +334,14 @@ function story(told) {
       <p class="where" dir="auto">${marked(where(finding, desk.read(finding.page)))}</p>
       <p class="why" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
       ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
-      ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
+      ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
       ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
       ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
       ${notes.map((note) => html`<p class="note">${note}</p>`)}
       ${unjudgedToo(desk, "narrow-only")}
       ${walk(desk, at, total)}
     </header>
-    <section class="half-page">
-      <div class="label">
-        <h3>On the page</h3>
-        ${
-          element && !fillsPage(element)
-            ? html`<button class="button plain" type="button" @click=${toggleWhole}>
-              ${icon(whole ? "smaller" : "larger")} ${whole ? "This part" : "Whole page"}
-              ${hint(desk, "Z")}</button>`
-            : nothing
-        }
-      </div>
-      <div class=${`evidence${table && !whole ? " tabled" : ""}${table && element && element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`}
-        tabindex="0" role="region" aria-label="The page, scroll for more">${evidence(told)}</div>
-    </section>
+    ${finding.whole_document ? nothing : pageHalf(told)}
     <section class="half-text">
       <div class="label"><h3>As it was read</h3></div>
       <div class="reading read">${reading(told)}</div>

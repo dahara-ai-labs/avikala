@@ -28,6 +28,7 @@ from browser.viewer_support import (
     COUNT_PICTURES,
     NODES,
     assert_no_finding_of_axe,
+    deleting,
     open_document,
     screenshots,
     shoot,
@@ -61,6 +62,11 @@ def app_with(**options: Any) -> Generator[Running]:
         options.setdefault("command", _COMMAND)
         with running(address, **options) as app:
             yield app
+
+
+# A picture of a page is drawn by a process of its own, which takes a loaded or
+# a slower machine longer than what is only laid out.
+_DRAWN = 30_000
 
 
 def replayed(gate: Path | None = None) -> bytes:
@@ -158,7 +164,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         laid_out, read = steps_of(1)
         step(gate, laid_out)
         expect(page.locator('.paper[data-page="1"] g.waiting').first).to_be_attached()
-        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible(timeout=_DRAWN)
         expect(page.locator('.page[data-page="1"] .unread').first).to_be_visible()
         expect(page.get_by_role("button", name="Page 1, being read")).to_be_visible()
         expect(page.get_by_role("button", name="Page 2, waiting")).to_be_visible()
@@ -185,11 +191,12 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         assert_no_finding_of_axe(tab)
         shoot(tab, screenshots(browser_name, "read-1440-light"))
 
+        only = deleting(tab, browser_name, page.url.rsplit("doc=", 1)[1])
         page.get_by_role("link", name="Documents").click()
         shelf = page.get_by_role("region", name="Your documents")
         expect(shelf).to_contain_text("statement-march.pdf")
         expect(shelf).to_contain_text("until you delete them")
-        expect(shelf.locator("img").first).to_be_visible()
+        expect(shelf.locator("img").first).to_be_visible(timeout=_DRAWN)
         shelf.get_by_role("button", name="Delete statement-march.pdf").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("your corrections")
@@ -201,7 +208,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         shelf.get_by_role("button", name="Delete statement-march.pdf").click()
         dialog.get_by_role("button", name="Delete", exact=True).click()
         expect(shelf).to_have_count(0)
-    assert tab.errors == []
+    only()
     assert tab.violations() == []
 
 
@@ -258,6 +265,96 @@ def test_a_reading_is_stopped_and_read_again(
     assert tab.errors == []
 
 
+@pytest.mark.parametrize("view", ["&view=one", ""])
+def test_what_was_asked_for_and_not_done_is_said_in_each_view(
+    open_tab: Open, tmp_path: Path, view: str
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+
+    def refuse(route: Route) -> None:
+        if route.request.method == "GET":
+            route.continue_()
+        else:
+            last = route.request.url.rsplit("/", 1)[1]
+            asked = "delete" if route.request.method == "DELETE" else last
+            route.fulfill(status=507, json={"error": f"Refused: {asked}."})
+
+    acts = re.compile(r".*/api/documents/[0-9a-f]{64}(/stop|/read)?$")
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_contain_text("Reading page 2 of 3")
+        document = page.url.rsplit("doc=", 1)[1]
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
+
+        def said(asked: str) -> Locator:
+            words = f"It could not be done: Refused: {asked}."
+            return page.get_by_role("alert").filter(has_text=words)
+
+        stop = page.get_by_role("button", name="Stop").first
+        page.route(acts, refuse)
+        stop.click()
+        expect(said("stop")).to_be_visible()
+        page.unroute(acts)
+        stop.click()
+        again = page.get_by_role("button", name="Read it again").first
+        expect(again).to_be_visible()
+        expect(said("stop")).to_have_count(0)
+
+        page.route(acts, refuse)
+        again.click()
+        expect(said("read")).to_be_visible()
+        page.get_by_role("button", name="Delete").first.click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Delete", exact=True).click()
+        expect(said("delete")).to_be_visible()
+    assert all("status of 507" in one for one in tab.errors)
+    assert tab.violations() == []
+
+
+@pytest.mark.parametrize("where", ["list", "list, all", "&view=one", ""])
+def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
+    open_tab: Open, browser_name: str, tmp_path: Path, where: str
+) -> None:
+    tab = open_tab()
+    held: list[Route] = []
+
+    def late(route: Route) -> None:
+        if route.request.method == "DELETE":
+            held.append(route)
+        else:
+            route.continue_()
+
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed()))
+        expect(dock_heading(page)).to_have_text(READ)
+        document = page.url.rsplit("doc=", 1)[1]
+        only = deleting(tab, browser_name, document)
+        page.route(re.compile(r".*/api/documents(/[0-9a-f]{64})?$"), late)
+        if where.startswith("list"):
+            page.get_by_role("link", name="Documents").click()
+            name = "Delete all" if where == "list, all" else "Delete statement.pdf"
+        else:
+            page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{where}")
+            name = "Delete"
+        page.get_by_role("button", name=name, exact=True).first.click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name=re.compile("^Delete")).click()
+        said = page.get_by_role("status").filter(has_text="Deleting…")
+        expect(said).to_be_visible()
+        held[0].continue_()
+        expect(
+            page.get_by_role("heading", name="Drop a document here.")
+        ).to_be_visible()
+        expect(said).to_have_count(0)
+    only()
+    assert tab.violations() == []
+
+
 def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
     open_tab: Open, browser_name: str, tmp_path: Path
 ) -> None:
@@ -282,8 +379,8 @@ def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
         expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
         expect(page.get_by_role("button", name="Read it again")).to_be_visible()
         # What was not read can still be looked at.
-        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
-        expect(page.locator(".thumb img").first).to_be_visible()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible(timeout=_DRAWN)
+        expect(page.locator(".thumb img").first).to_be_visible(timeout=_DRAWN)
         shoot(again, screenshots(browser_name, "stopped-with-the-app-1440-light"))
         for made in tmp_path.glob("go.*"):
             made.unlink()
@@ -855,8 +952,8 @@ def test_reading_it_again_keeps_what_was_read_on_the_screen(
 
         expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
         expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
-        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
-        expect(page.locator(".thumb img").first).to_be_visible()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible(timeout=_DRAWN)
+        expect(page.locator(".thumb img").first).to_be_visible(timeout=_DRAWN)
         # Until the new reading has found a page's parts.
         step(gate, steps_of(1)[0])
         expect(page.locator('.page[data-page="2"] .part')).to_have_count(0)

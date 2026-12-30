@@ -197,7 +197,9 @@ export function touches(finding, entries, tableAt) {
   const changed = (index.places.get(element) ?? [])
     .map((entry) => entry.place)
     .filter((place) => block === undefined || place.block === block);
-  if (!rows?.length && !columns?.length) return changed.length > 0;
+  if (!rows?.length && !columns?.length)
+    // As in `answered`, a change of one place is no change of a table as a whole.
+    return changed.some((place) => !tableAt?.(element, place.block));
   if (missing_above && rows?.length && answered(finding, index, tableAt)) return true;
   const table = block === undefined ? undefined : tableAt?.(element, block);
   return (rows?.length ? rows : [null]).some((row) =>

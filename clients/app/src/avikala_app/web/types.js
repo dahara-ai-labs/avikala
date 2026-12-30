@@ -41,13 +41,26 @@
  * @property {"waiting" | "reading" | "done" | "failed"} state
  * @property {true} [in_part] Of a `failed` page: some of it was read.
  *
- * @typedef {Record<FindingKind, number>} Counts
+ * @typedef {Record<FindingKind, number> & { gathered?: number }} Counts `gathered`
+ *   counts the places said under their check, which are in no kind.
+ *
+ * @typedef {object} Unjudged A place that a check could not judge, said under the
+ *   check and not marked.
+ * @property {number} page
+ * @property {string} [element]
+ * @property {number} [block]
+ * @property {number} [table] Which of the page's tables, from 1.
+ * @property {true} [several] The element holds more than one table.
+ * @property {string} rule
+ * @property {true} [named] Named by its place without being asked for.
+ * @property {string} reason
  *
  * @typedef {object} Check
  * @property {string} id
  * @property {string} name
- * @property {"done" | "could_not_run"} state
+ * @property {"done" | "incomplete" | "could_not_run"} state
  * @property {string} [why]
+ * @property {Unjudged[]} [unjudged] In a document, not in the list of them.
  *
  * @typedef {object} DocumentShape `GET /api/documents/{id}`.
  * @property {string} id
@@ -102,6 +115,13 @@
  * @property {true} [header]
  * @property {number} [row_span]
  * @property {number} [column_span]
+ * @property {CellPart[]} [parts] Where some of it is raised, lowered or struck out,
+ *   all of it in pieces; `text` says the same with the marks in plain signs.
+ *
+ * @typedef {object} CellPart
+ * @property {string} text
+ * @property {"raised" | "lowered"} [position]
+ * @property {true} [struck]
  *
  * @typedef {object} Table
  * @property {number} rows
@@ -143,6 +163,9 @@
  * @property {string} [found]
  * @property {string} [expected]
  * @property {true} [missing_above] A row may be missing above the first of `rows`.
+ * @property {true} [whole_document] About every page, and listed on the first.
+ * @property {number} [missing_after] A column of the table may be missing after this
+ *   one, 0 before the first.
  *
  * @typedef {object} PageShape `GET /api/documents/{id}/pages/{n}`.
  * @property {number} number
@@ -175,6 +198,7 @@
  * @typedef {object} EarlierChange One change of an earlier reading.
  * @property {Correction | RowAdded | LookedAt} change
  * @property {number} [page] Where it was, if that is known.
+ * @property {true} [whole_document] It answered a finding about every page.
  * @property {string} [part] The type of the element.
  *
  * @typedef {object} EarlierReadings `GET /api/documents/{id}/corrections/earlier`:
@@ -196,6 +220,35 @@
  *   500 and 507 for a file or a folder that cannot be read or written.
  * @property {string} error Why, in words the screen can show.
  * @property {CorrectionsFile} [current] The file as it is kept, with a 409.
+ */
+
+/**
+ * @typedef {object} CheckedFinding
+ * @property {string} [replaces] The ID of a finding of what was read.
+ * @property {FindingKind} [was] Its kind.
+ * @property {{ element: string, block: number }} [table] The table it is of.
+ * @property {"holds" | "gone" | "found" | "not_judged" | "not_checked" | "kept"
+ *   | "new"} outcome What became of it: nothing else says that a sum holds.
+ * @property {Finding} [finding] Absent where it holds or is gone.
+ *
+ * @typedef {object} Checked The tables checked again on the corrected figures.
+ * @property {number} revision Of the corrections that were checked.
+ * @property {{ element: string, block: number }[]} tables
+ * @property {CheckedFinding[]} findings
+ *
+ * @typedef {object} Line One thing a file says of itself.
+ * @property {"failed" | "doubtful" | "does_not_add_up" | "could_not_be_judged"
+ *   | "corrected" | "none"} kind
+ * @property {string} text
+ *
+ * @typedef {object} Offer What there is to take away of a document.
+ * @property {number} changes
+ * @property {number} left
+ * @property {Line[]} changed
+ * @property {Line[]} read
+ * @property {number} tables
+ * @property {string} [no_excel] Why there is no Excel file of them.
+ * @property {string} [no_csv] Why there are no CSV files of them.
  */
 
 export {};

@@ -47,9 +47,44 @@ export function forget(id) {
   if (held.delete(id)) tell();
 }
 
+// Those that this window is deleting, or may have deleted where no answer came:
+// what goes with them goes on the person's word, and is not said. Each with
+// whether its delete is still on its way.
+/** @type {Map<string, boolean>} */
+const ordered = new Map();
+
+/** These are to be deleted, as the person said. @param {string[]} ids */
+export function ordering(ids) {
+  for (const id of ids) ordered.set(id, true);
+}
+
+/** The app has said what became of them. @param {string[]} ids */
+export function answered(ids) {
+  for (const id of ids) ordered.delete(id);
+}
+
+/** No answer came: they may have been deleted. @param {string[]} ids */
+export function unanswered(ids) {
+  for (const id of ids) if (ordered.has(id)) ordered.set(id, false);
+}
+
+/** The app has these: a delete of theirs that got no answer did not happen.
+ * @param {string[]} ids */
+export function stillThere(ids) {
+  for (const id of ids) if (ordered.get(id) === false) ordered.delete(id);
+}
+
+/** @param {string} id */
+export const isOrdered = (id) => ordered.has(id);
+
+// The names of those that were deleted with a change that was not saved, by
+// their ID: kept here, so that going to another page does not take the word away.
+/** @type {Map<string, string>} */
+const went = new Map();
+
 /**
  * Let go of what is held of documents that the app says were deleted; the names
- * of those of which something was not saved.
+ * of those of which something was not saved, which are said until closed.
  *
  * @param {string[]} ids
  */
@@ -57,10 +92,21 @@ export function forgetDeleted(ids) {
   const lost = [];
   for (const id of ids) {
     const found = held.get(id);
-    if (found) lost.push(found.name);
+    if (found && !ordered.has(id)) {
+      lost.push(found.name);
+      went.set(id, found.name);
+    }
     forget(id);
   }
   return lost;
+}
+
+/** What went with a deleted document and is not closed yet: ID and name. */
+export const wentWith = () => [...went];
+
+/** @param {string} id */
+export function closeWent(id) {
+  went.delete(id);
 }
 
 /** The documents with changes that are not saved, and whether they are on their

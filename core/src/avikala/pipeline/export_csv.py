@@ -3,8 +3,9 @@
 ``to_csv`` gives the files by their names: ``tables.csv`` lists the tables,
 ``table-NNN.csv`` holds each table that was read, ``findings.csv`` the findings,
 ``left_out.csv`` the text of a table's element that is not in its table,
-``corrections.csv`` the corrections if any were given, and ``guarded.csv`` the
-cells that were given an apostrophe. They are UTF-8 with its byte order mark,
+``corrections.csv`` the corrections if any were given, ``notes.csv`` what a
+caller says of them all, and ``guarded.csv`` the cells that were given an
+apostrophe. They are UTF-8 with its byte order mark,
 separated by commas, and every field is quoted. A cell holds the text as read, or
 as corrected: CSV has no types, so nothing is made a number. A merged cell's text
 is in its first place.
@@ -21,13 +22,13 @@ from collections import Counter
 from collections.abc import Sequence
 
 from avikala.pipeline.export import (
-    APPLIED,
     LEFT_OUT,
+    WHOLE_DOCUMENT,
+    AddedRow,
     Correction,
     ExportError,
     ExportFinding,
     ExtraSheet,
-    Kind,
     NumberedTable,
     Placed,
     Prepared,
@@ -35,6 +36,9 @@ from avikala.pipeline.export import (
     area,
     left_lines,
     prepare,
+    settled_line,
+    status_of,
+    summary,
 )
 from avikala.pipeline.table_grid import Table
 from avikala.result import Result
@@ -65,14 +69,16 @@ _AFTER_SEPARATOR = re.compile(rf'([;\t\r\n])(?=[{_UNSEEN}"]*[{_TRIGGERS}])')
 def to_csv(
     source: Result | Sequence[SheetTable],
     findings: Sequence[ExportFinding] | None = None,
-    corrections: Sequence[Correction] | None = None,
+    corrections: Sequence[Correction | AddedRow] | None = None,
     *,
     apply_corrections: bool = True,
     extra_sheets: Sequence[ExtraSheet] = (),
+    notes: Sequence[str] = (),
 ) -> dict[str, bytes]:
     """The CSV files of ``source``, a result or tables of a caller's own, by
     their names. See ``export.prepare`` for ``findings``, ``corrections`` and
-    ``apply_corrections``.
+    ``apply_corrections``. ``notes`` are what the caller says of the whole, in a
+    file of their own.
 
     Raises ``ExportError`` for tables of more cells than are written."""
     prepared = prepare(
@@ -94,6 +100,10 @@ def to_csv(
                     cells[column - 1] = safe
         files[name] = _written(rows)
 
+    if settled := settled_line(prepared.findings):
+        notes = [*notes, settled]
+    if notes:
+        add("notes.csv", [["Note"], *([note] for note in notes)])
     add("tables.csv", _index(prepared))
     # One table at a time, so that no two grids are held at once.
     for numbered in prepared.tables:
@@ -112,6 +122,16 @@ def to_csv(
     if guarded:
         files["guarded.csv"] = _written([["File", "Row", "Column"], *guarded])
     return files
+
+
+def refusal(tables: Sequence[SheetTable]) -> str:
+    """Why ``tables`` are more than the CSV files take; nothing where they are
+    not."""
+    try:
+        _refuse(tables)
+    except ExportError as error:
+        return str(error)
+    return ""
 
 
 def _refuse(tables: Sequence[SheetTable]) -> None:
@@ -179,12 +199,11 @@ def _index(prepared: Prepared) -> list[list[str]]:
     corrected = Counter(
         applied.table.number
         for applied in prepared.corrections or ()
-        if applied.table is not None and applied.outcome == APPLIED
+        if applied.table is not None and applied.applied
     )
     for numbered in prepared.tables:
         table = numbered.table
         source = numbered.source
-        kinds = [p.finding.kind for p in findings.get(numbered.number, [])]
         rows.append(
             [
                 str(numbered.number),
@@ -196,12 +215,7 @@ def _index(prepared: Prepared) -> list[list[str]]:
                 str(table.column_count) if table else "",
                 numbered.status,
                 str(corrected[numbered.number]),
-                ", ".join(
-                    f"{count} {kind.words.lower()}"
-                    for kind in Kind
-                    if (count := kinds.count(kind))
-                )
-                or "none",
+                summary(findings.get(numbered.number, [])),
                 table.caption if table else "",
             ]
         )
@@ -226,6 +240,7 @@ def _left_out(prepared: Prepared) -> list[list[str]]:
 
 
 def _findings(prepared: Prepared) -> list[list[str]]:
+    stands = any(status_of(placed.finding) for placed in prepared.findings)
     rows = [
         [
             "Table",
@@ -238,6 +253,7 @@ def _findings(prepared: Prepared) -> list[list[str]]:
             "Reason",
             "Found",
             "Expected",
+            *(["Now"] if stands else []),
         ]
     ]
     for placed in prepared.findings:
@@ -245,7 +261,7 @@ def _findings(prepared: Prepared) -> list[list[str]]:
         rows.append(
             [
                 str(placed.table.number) if placed.table else "",
-                str(finding.page or ""),
+                WHOLE_DOCUMENT if finding.page is None else str(finding.page),
                 finding.element_id,
                 ", ".join(map(str, finding.rows)),
                 ", ".join(map(str, finding.columns)),
@@ -254,6 +270,7 @@ def _findings(prepared: Prepared) -> list[list[str]]:
                 finding.reason,
                 finding.found,
                 finding.expected,
+                *([status_of(finding)] if stands else []),
             ]
         )
     return rows
@@ -276,16 +293,21 @@ def _corrections(prepared: Prepared) -> list[list[str]]:
     ]
     for applied in prepared.corrections or ():
         correction = applied.correction
+        if isinstance(correction, AddedRow):
+            column, said, now = "", "", " | ".join(correction.texts)
+        else:
+            column = str(correction.column or "")
+            said, now = correction.read, correction.now
         rows.append(
             [
                 str(applied.table.number) if applied.table else "",
                 str(applied.page or ""),
                 correction.element_id,
-                str(correction.row or ""),
-                str(correction.column or ""),
+                str(applied.row or ""),
+                column,
                 applied.read,
-                correction.read,
-                correction.now,
+                said,
+                now,
                 correction.at,
                 applied.outcome,
             ]

@@ -139,6 +139,47 @@ span.since {
   text-align: end;
 }
 
+/* Why something was not done lies over what stands by the word, for a while, so
+   that nothing moves for it. */
+.masthead .saving-place {
+  position: relative;
+}
+
+.masthead .why {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 6;
+  width: max-content;
+  max-width: min(44ch, 50vw);
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  background: var(--panel);
+  border: 1px solid var(--ink);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* On a phone the word has no room beside it: under the masthead, across it. */
+@media (max-width: 899px) {
+  .app .masthead {
+    position: relative;
+  }
+
+  .app .masthead .saving-place {
+    position: static;
+  }
+
+  .app .masthead .why {
+    inset-inline: var(--s2);
+    top: 100%;
+    translate: none;
+    width: auto;
+    max-width: none;
+  }
+}
+
 .unsaved {
   display: flex;
   flex-wrap: wrap;

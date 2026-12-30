@@ -23,6 +23,7 @@ from browser.viewer_support import (
     median,
     screenshots,
     shoot,
+    typefaces_in,
 )
 from marks_support import finding, paragraph, recording, table
 from opened_support import element, files, plain_pages
@@ -66,6 +67,7 @@ def _open(tab: Tab, app: Running, document: str, rest: str = "") -> Page:
     page = tab.page
     page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{rest}")
     expect(page.locator(".app .masthead")).to_be_visible()
+    typefaces_in(page)
     return page
 
 

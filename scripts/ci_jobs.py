@@ -130,6 +130,7 @@ EVERY_JOB = (
     "core/tests/simulator_support.py",
     "core/tests/valkey_support.py",
     "core/tests/local_engine_support.py",
+    "core/tests/xlsx_reader.py",
     "benchmarks/tests/hub_support.py",
     "clients/mcp/tests/mcp_calls.py",
     "clients/mcp/tests/mcp_perimeter.py",

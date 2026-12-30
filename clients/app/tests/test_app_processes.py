@@ -23,7 +23,7 @@ pytest.importorskip(
     "termios", reason="document processes are started and ended by POSIX means"
 )
 
-from avikala_app import findings, pictures, processes, reading
+from avikala_app import files, findings, pictures, processes, reading
 from avikala_app.processes import DocumentProcess, DocumentProcessError, serve
 
 _STANDIN = [sys.executable, str(Path(__file__).with_name("standin_process.py"))]
@@ -506,7 +506,7 @@ def test_on_linux_the_kernel_is_asked_to_end_the_process_with_its_server(
     assert watching == ([True] if parent_is_the_server else [])
 
 
-@pytest.mark.parametrize("of", [pictures, findings, reading])
+@pytest.mark.parametrize("of", [pictures, findings, reading, files])
 def test_a_process_takes_its_modules_from_where_the_app_has_them(
     of: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

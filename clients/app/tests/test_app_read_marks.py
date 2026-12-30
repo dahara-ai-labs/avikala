@@ -3,6 +3,7 @@ it is read, they run on what was read when the reading ends, and of one not read
 its end nothing says that no problem was found. The corrections of one reading stay
 beside its result."""
 
+import hashlib
 import json
 import sys
 import threading
@@ -15,11 +16,13 @@ import pytest
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
 import checks_standin
+from avikala.result import Result
 from avikala_app import content, findings
 from avikala_app.engine import EngineAddress
 from avikala_app.keep import NotKeptError
 from document_support import STANDIN_READING, a_page, scripted, text_pages
 from engine_support import StandInEngine, standin_engine
+from findings_support import opened_document
 from library_support import (
     answered,
     document,
@@ -30,6 +33,7 @@ from library_support import (
     taken,
     until,
 )
+from opened_support import element, files
 from webapp_support import Running, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
@@ -98,7 +102,9 @@ def test_nothing_is_said_to_be_checked_while_it_is_read_and_then_it_is_marked(
     assert midway_findings == []
     assert refused == 404
     assert ended["state"] == "finished"
-    assert [one["id"] for one in ended["checks"]] == ["reading", "tables"]
+    ids = [one["id"] for one in ended["checks"]]
+    # The last is the pipeline's own, from the result of the reading.
+    assert ids == ["reading", "tables", "lost_column"]
     assert ended["checks"][0]["state"] == "done"
     # The stand-in cuts off the first text it is asked for.
     [failed] = [one for one in found if one["kind"] == "failed"]
@@ -134,7 +140,11 @@ def test_of_a_reading_that_was_stopped_nothing_says_that_no_problem_was_found(
 
     assert stopped["state"] == "stopped"
     assert [one["id"] for one in stopped["checks"]] == ["reading", "tables"]
-    assert {one["state"] for one in stopped["checks"]} == {"could_not_run"}
+    # What was read was checked, so the check of tables ran in part.
+    assert [one["state"] for one in stopped["checks"]] == [
+        "could_not_run",
+        "incomplete",
+    ]
     assert "did not finish" in stopped["checks"][0]["why"]
     assert stopped["checks"][0]["name"] == "Every part found was read"
     # What the reading ended before is neither a failure nor a finding.
@@ -493,3 +503,41 @@ def test_checks_that_fail_in_any_way_leave_the_list_and_the_document(
     assert found["state"] == entry["state"] == "stopped"
     assert {one["state"] for one in found["checks"]} == {"could_not_run"}
     assert entry["checks"] == found["checks"]
+
+
+def test_what_is_taken_of_a_reading_that_was_stopped_says_what_it_lacks(
+    tmp_path: Path,
+) -> None:
+    with (
+        standin_engine("--gate", "--nothing-cut-off") as engine,
+        running(_engine(engine), flags=_IN_TURN) as app,
+    ):
+        id_ = taken(app, text_pages(3))
+        _answers(engine, app, id_, done=1)
+        early = app.call(f"/api/documents/{id_}/downloads/json")
+        assert post(app, f"/api/documents/{id_}/stop").status == 200
+        engine.release()
+        document(app, id_)
+        made = app.call(f"/api/documents/{id_}/downloads/json")
+        theirs = app.call(f"/api/documents/{id_}/downloads/corrections")
+
+    # Nothing is given of a document that is still being read.
+    assert early.status == 409
+    assert made.status == 200, made.body
+    assert "%28partly%20read%29" in str(made.headers["content-disposition"])
+    result = Result.model_validate_json(made.body)
+    failed = {one.page for one in result.elements if one.status.value == "failed"}
+    assert failed >= {3}
+    digest = hashlib.sha256(made.body).hexdigest()
+    if theirs.status == 200:
+        assert json.loads(theirs.body)["result"] == f"sha256:{digest}"
+
+
+def test_a_result_that_changed_on_disk_is_not_given(tmp_path: Path) -> None:
+    document_, result = files(tmp_path, text_pages(1), [element(1)])
+    with running(opened=(document_, result), folder=tmp_path / "kept") as app:
+        opened_document(app)
+        result.write_bytes(result.read_bytes() + b" ")
+        answer = app.call("/api/documents/opened/downloads/json")
+
+    assert answer.status != 200

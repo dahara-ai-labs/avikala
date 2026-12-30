@@ -276,6 +276,8 @@ test("a file just over 100 MB is under the limit, and is sent", async () => {
       limit: async () => 104_857_600,
       changed: () => {},
       open,
+      unsaved: () => [],
+      again: async () => undefined,
       noKey: () => {},
     });
     taking.give([/** @type {any} */ ({ name: "scan.pdf", size: 101_000_000 })]);
@@ -283,6 +285,44 @@ test("a file just over 100 MB is under the limit, and is sent", async () => {
 
   assert.equal(await opened, "abc");
   assert.deepEqual(sent, ["/api/documents"]);
+});
+
+test("a document given again is asked about, and a refused reading is said", async () => {
+  const sent = [];
+  const send = async (_, init) => {
+    sent.push(init.headers["X-Document-Unsaved"]);
+    const held = { changed: 0, left: 0 };
+    return new Response(JSON.stringify({ id: "abc", held }), { status: 201 });
+  };
+  const asked = [];
+  const opened = [];
+  const state = await new Promise((done, late) => {
+    setTimeout(late, 2000, new Error("nothing was refused")).unref();
+    const taking = intake({
+      key: () => "key",
+      send,
+      limit: async () => 100,
+      changed: (state) => {
+        if (state.notice) done(state);
+      },
+      open: (id) => opened.push(id),
+      unsaved: () => ["abc", "def"],
+      again: async (id, held, unsaved) => {
+        asked.push([id, held, unsaved]);
+        return "Another copy of the app on this computer is reading it.";
+      },
+      noKey: () => {},
+    });
+    taking.give([/** @type {any} */ ({ name: "scan.pdf", size: 10 })]);
+  });
+
+  assert.deepEqual(sent, ["abc,def"]);
+  assert.deepEqual(asked, [["abc", { changed: 0, left: 0 }, true]]);
+  assert.equal(
+    state.notice,
+    "scan.pdf was not read again. Another copy of the app on this computer is reading it.",
+  );
+  assert.deepEqual(opened, []);
 });
 
 test("the list says where each document stands", () => {

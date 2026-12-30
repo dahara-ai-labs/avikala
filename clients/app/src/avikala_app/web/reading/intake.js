@@ -11,6 +11,8 @@ import { tooLarge } from "./words.js";
  * @typedef {object} Taking
  * @property {string | null} name The file being sent, while one is.
  * @property {{ name: string, error: DocumentError }[]} refused
+ * @property {string} [notice] Why a document that was to be read again was not.
+ * @property {boolean} [seen] Whether the list has shown that.
  */
 
 /**
@@ -20,12 +22,16 @@ import { tooLarge } from "./words.js";
  * @param {() => Promise<number | undefined>} options.limit The most bytes of one.
  * @param {(state: Taking) => void} options.changed
  * @param {(id: string) => void} options.open
- * @param {(id: string, held: import("../types.js").HeldBack) => Promise<void>} options.again
- *   Ask whether a document that was given again is to be read again, where the app
- *   waits for that as something was changed in it.
+ * @param {() => string[]} options.unsaved The IDs of the documents of which a
+ *   change is held that is not saved.
+ * @param {(id: string, held: import("../types.js").HeldBack, unsaved: boolean) =>
+ *   Promise<string | undefined>} options.again Ask whether a document that was
+ *   given again is to be read again, where the app waits for that as something was
+ *   changed in it; why it was not read, where it was to be.
  * @param {() => void} options.noKey
  */
-export function intake({ key, send, limit, changed, open, again, noKey }) {
+export function intake(options) {
+  const { key, send, limit, changed, open, unsaved, again, noKey } = options;
   /** @type {Taking} */
   const state = { name: null, refused: [] };
   /** @type {File[]} */
@@ -36,7 +42,8 @@ export function intake({ key, send, limit, changed, open, again, noKey }) {
     sending = true;
     /** @type {string | undefined} */
     let first;
-    /** @type {{ id: string, held: import("../types.js").HeldBack }[]} */
+    /** @type {{ id: string, name: string, held: import("../types.js").HeldBack,
+     *   unsaved: boolean }[]} */
     const asked = [];
     const most = await limit();
     for (let file = waiting.shift(); file; file = waiting.shift()) {
@@ -48,10 +55,19 @@ export function intake({ key, send, limit, changed, open, again, noKey }) {
         refuse({ code: "document_too_large", message: tooLarge(file.size, most) });
         continue;
       }
-      const found = await upload(key(), send, file);
+      const held = unsaved();
+      const found = await upload(key(), send, file, held);
       if (found.kind === "ok") {
         first ??= found.id;
-        if (found.held) asked.push({ id: found.id, held: found.held });
+        if (found.held) {
+          const { id } = found;
+          asked.push({
+            id,
+            name: file.name,
+            held: found.held,
+            unsaved: held.includes(id),
+          });
+        }
       } else if (found.kind === "refused") refuse(found.error);
       else if (found.kind === "no_key") {
         waiting.length = 0;
@@ -68,24 +84,37 @@ export function intake({ key, send, limit, changed, open, again, noKey }) {
     state.name = null;
     changed(state);
     // One question at a time, and what is dropped meanwhile waits for the answer.
-    for (const { id, held } of asked) await again(id, held);
+    for (const one of asked) {
+      const why = await again(one.id, one.held, one.unsaved);
+      if (why) {
+        state.notice = `${one.name} was not read again. ${why}`;
+        state.seen = false;
+      }
+    }
     sending = false;
+    if (state.notice) changed(state);
     if (waiting.length) return pass();
-    if (first && state.refused.length === 0) open(first);
+    // Where something is said, the page stays where it is said.
+    if (first && state.refused.length === 0 && !state.notice) open(first);
   }
 
   return {
     state,
     /** @param {File[]} files */
     give(files) {
-      if (!sending) state.refused = [];
+      if (!sending) {
+        state.refused = [];
+        state.notice = undefined;
+      }
       waiting.push(...files);
       if (!sending) pass();
     },
-    /** Forget what was refused, as the page is left. */
+    /** Forget what was refused, and what has been seen, as the page is left. */
     clear() {
-      if (state.refused.length === 0) return;
+      const seen = state.notice !== undefined && state.seen;
+      if (state.refused.length === 0 && !seen) return;
       state.refused = [];
+      if (seen) state.notice = undefined;
       changed(state);
     },
   };

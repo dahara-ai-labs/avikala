@@ -2,7 +2,7 @@
 // stands on a page, what a row is called, and what is said of them. Nothing here
 // touches the page, so that it can be tested by itself.
 
-import { isFigure } from "../table/grid.js";
+import { columnName, isFigure } from "../table/grid.js";
 import { cutText } from "../text/limits.js";
 
 /** @typedef {import("../types.js").Finding} Finding */
@@ -62,6 +62,38 @@ export const FROM_BEFORE = "Worked out before your change, and not again since."
 export const REST_AS_READ =
   "You changed part of what it names, and said the rest is right as read.";
 
+/** Said of a mark that stays as it was although its table was checked again. */
+export const UNSETTLED = "Checked again: your change does not settle this.";
+
+// Of a finding that the check of tables said of the corrected figures that it
+// holds, or is gone: its word, and what is said of it.
+const AGAIN = {
+  holds: ["Adds up now", "Checked again: with your change, the figures add up."],
+  gone: [
+    "No longer found",
+    "Checked again: with your change, this is no longer found.",
+  ],
+};
+
+/** @param {string | undefined} state */
+const held = (state) =>
+  state === "holds" || state === "gone" ? AGAIN[state] : undefined;
+
+/**
+ * What is said of a finding since its part was changed, or nothing.
+ *
+ * @param {Finding & { state?: string, again?: boolean, unsettled?: boolean }} finding
+ */
+export function sinceWords(finding) {
+  const again = held(finding.state);
+  if (again) return again[1];
+  if (finding.unsettled && finding.state !== "looked_at") return UNSETTLED;
+  if (finding.state === "changed") return NOT_CHECKED;
+  return finding.again && finding.state !== "looked_at"
+    ? "Checked again since you changed the figures."
+    : "";
+}
+
 /**
  * What a finding is drawn and told as: its kind, one of ours whatever the string,
  * or what a person has answered it with.
@@ -70,16 +102,19 @@ export const REST_AS_READ =
  * @returns {ShownKind}
  */
 export function kindOf(finding) {
-  if (finding.state === "changed") return "corrected";
+  if (finding.state === "changed" || held(finding.state)) return "corrected";
   if (finding.state === "looked_at") return "settled";
   return Object.hasOwn(WORDS, finding.kind) ? finding.kind : "could_not_be_judged";
 }
 
 /** The word for it. @param {Finding & { state?: string }} finding */
-export const wordOf = (finding) =>
-  finding.state === "looked_at" && finding.kind === "failed"
+export const wordOf = (finding) => {
+  const again = held(finding.state);
+  if (again) return again[0];
+  return finding.state === "looked_at" && finding.kind === "failed"
     ? "Left unread"
     : WORDS[kindOf(finding)];
+};
 
 /** The most pressing kind of these, or none. @param {Finding[]} found */
 export const worst = (found) =>
@@ -202,6 +237,8 @@ function placed(finding, at, element, limits) {
   const row = finding.rows?.[0];
   const column = finding.columns?.[0];
   if (row === undefined && column === undefined) return whole;
+  // A row that a person added is drawn by no number of the reading.
+  if (row === undefined && finding.rows_added?.length) return whole;
   const table = block.kind === "table" ? block.table : undefined;
   if (!table || (row ?? 1) > table.rows) return { ...whole, why: "no_row" };
   if (column === undefined) return { ...whole, level: "row", row };
@@ -313,10 +350,8 @@ export function rowName(table, rows, columns) {
   if (row === undefined) {
     const [column] = columns;
     if (column === undefined || column > table.columns) return undefined;
-    const head = table.cells.find(
-      (cell) => cell.row <= table.header_rows && cell.column === column && cell.text,
-    );
-    return head ? `the column “${short(head.text)}”` : `column ${column}`;
+    const head = columnName(table, column);
+    return head ? `the column “${short(head)}”` : `column ${column}`;
   }
   if (row > table.rows) return undefined;
   const { words, shared } = wordsOfRows(table);
@@ -338,6 +373,8 @@ export function lookFirst(found) {
   /** @type {Map<number, Finding[]>} */
   const pages = new Map();
   for (const one of places(found)) {
+    // One about the whole document is on no page to look at.
+    if (one.whole_document) continue;
     const of = pages.get(one.page);
     if (of) of.push(one);
     else pages.set(one.page, [one]);
@@ -432,7 +469,7 @@ export function announcement(finding, where, at) {
   const reason = cutText(finding.reason, 1000).text;
   return [
     `${head.join(", ")}.`,
-    kind === "corrected" ? NOT_CHECKED : "",
+    sinceWords(finding),
     "rest" in finding && finding.rest ? REST_AS_READ : "",
     "since" in finding && finding.since ? FROM_BEFORE : "",
     reason,

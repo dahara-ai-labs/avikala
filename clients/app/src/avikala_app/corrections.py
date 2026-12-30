@@ -56,6 +56,7 @@ from avikala_app.shapes import (
     EarlierReading,
     EarlierReadings,
     Element,
+    Finding,
     FormulaBlock,
     HeldBack,
     Listed,
@@ -390,13 +391,18 @@ def _places(read: AsRead, entries: Sequence[Entry]) -> _Places:
                 places.elements[element.id] = part
         for finding in page.findings:
             if finding.id in findings:
-                places.findings[finding.id] = page.number
+                # 0: about the whole document, which is on no one page.
+                number = 0 if finding.whole_document else page.number
+                places.findings[finding.id] = number
     return places
 
 
 def _placed(entry: Entry, places: _Places) -> EarlierChange:
     if isinstance(entry, LookedAt):
-        return EarlierChange(change=entry, page=places.findings.get(entry.finding))
+        page = places.findings.get(entry.finding)
+        if page == 0:
+            return EarlierChange(change=entry, whole_document=True)
+        return EarlierChange(change=entry, page=page)
     part = places.elements.get(_element_of(entry) or "")
     if part is None:
         return EarlierChange(change=entry)
@@ -718,7 +724,10 @@ def _changed(
         table = block.table
         changes = dict(cells.get(number, {}))
         made = [
-            cell.model_copy(update={"text": changes.pop((cell.row, cell.column))})
+            # What a person typed is plain text, with no parts of what was read.
+            cell.model_copy(
+                update={"text": changes.pop((cell.row, cell.column)), "parts": None}
+            )
             if (cell.row, cell.column) in changes
             else cell
             for cell in table.cells
@@ -786,6 +795,14 @@ def apply(read: AsRead, entries: Sequence[Entry]) -> Corrected:
 # --- For the list of documents ---
 
 
+def _on_table(document: _Document, mark: Finding) -> bool:
+    """Whether the finding stands on a table that is drawn as a grid."""
+    element = document.elements.get(mark.element or "")
+    return element is not None and isinstance(
+        _block(element, mark.block or 1), TableBlock
+    )
+
+
 def _changed_in_part(read: AsRead, entries: Sequence[Entry]) -> set[str]:
     """The findings on a part of which something that they name was changed."""
     texts = [entry for entry in entries if isinstance(entry, Correction)]
@@ -804,8 +821,10 @@ def _changed_in_part(read: AsRead, entries: Sequence[Entry]) -> set[str]:
     found: set[str] = set()
     for page in read.pages:
         for mark in page.findings:
+            whole = not mark.rows and not mark.columns and _on_table(document, mark)
             for block, rows, columns in changed.get(mark.element or "", []):
-                if mark.block not in (None, block):
+                # A table as a whole is changed by no change of one place.
+                if mark.block not in (None, block) or whole:
                     continue
                 if rows is None or columns is None:  # A text, or a caption.
                     named = not mark.rows and not mark.columns

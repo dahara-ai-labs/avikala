@@ -303,8 +303,9 @@ def test_a_finding_is_held_to_a_place_that_is_there(tmp_path: Path) -> None:
         "p1-2",
     ]
     (check,) = [one for one in document.checks if one.id == "everywhere"]
+    # It ran, and not all of what it found is listed.
     assert (check.state, check.why) == (
-        "could_not_run",
+        "incomplete",
         "It named a page that the document does not have.",
     )
     assert document.findings.doubtful == 8
@@ -316,6 +317,7 @@ def test_more_findings_than_are_listed_are_said_to_be(tmp_path: Path) -> None:
         document = opened_document(app)
 
     assert document.findings.doubtful == 5_000
+    assert document.checks[-1].state == "incomplete"
     assert document.checks[-1].why == (
         "It gave more than 5,000 findings, and only the first 5,000 are listed."
     )
@@ -421,8 +423,9 @@ def test_a_table_that_cannot_be_read_is_named_at_its_place(tmp_path: Path) -> No
         "This table was not checked: it could not be read as rows and columns."
     )
     (tables,) = [one for one in document.checks if one.id == "tables"]
+    # It ran on the other: in part, and not "could not run".
     assert (tables.state, tables.why) == (
-        "could_not_run",
+        "incomplete",
         "1 table could not be read, so it was not checked. The other tables were "
         "checked.",
     )
@@ -1075,7 +1078,9 @@ def test_a_table_that_is_drawn_is_checked_or_said_not_to_be(
     assert flagged == marked
     assert said - flagged == unchecked
     (tables,) = [one for one in document.checks if one.id == "tables"]
-    assert tables.state == ("could_not_run" if unchecked else "done")
+    # In part where a table was checked as well, and else not at all.
+    short = "incomplete" if marked else "could_not_run"
+    assert tables.state == (short if unchecked else "done")
     assert bool(tables.why) == bool(unchecked)
 
 

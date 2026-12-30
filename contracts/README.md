@@ -100,7 +100,7 @@ The checks there are now:
   | `small_table` | `could_not_be_judged` | It was read with fewer than three rows or two columns. |
   | `no_grid` | `could_not_be_judged` | It was not read as rows and columns. |
   | `no_picture` | `could_not_be_judged` | The part was not found as a table, such as a table of contents or the text of a page read as a picture. |
-  | `further_table` | `could_not_be_judged` | The element holds more than one table. Its picture shows them together, so none of them was compared with it. |
+  | `further_table` | `could_not_be_judged` | The element holds more than one table. A picture would show them together, so none of them is compared with it, whatever its picture shows. |
 
   It is `incomplete` where nothing was read of a page, and past 1,000 findings. It `could_not_run` where nothing at all was read, and where each page is read whole (a single-stage recogniser).
 

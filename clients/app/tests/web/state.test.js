@@ -6,6 +6,7 @@ import {
   askAgainIn,
   headline,
   listedWords,
+  missedHead,
   refusal,
   screen,
   sinceChanged,
@@ -484,7 +485,7 @@ test("nothing is said to be without a problem, or dealt with, after a change", (
             assert.match(all, /what you changed/i, what);
             assert.doesNotMatch(short, /No problem found|look/, what);
             if (!["failed", "opening", "waiting"].includes(state))
-              assert.match(short, /Changed by you, not checked since/, what);
+              assert.match(short, /Changed by you/, what);
           }
         }
       }
@@ -492,19 +493,20 @@ test("nothing is said to be without a problem, or dealt with, after a change", (
   }
 });
 
-test("a check that did not run is said ahead of every mark dealt with", () => {
-  const said = verdict({
-    state: "finished",
-    findings: NONE,
-    checks: [READ, NOT_RUN],
-    dealt: { changed: 0, left: 1 },
-  });
+test("where a check did not run, not every mark is said to be dealt with", () => {
+  for (const state of ["could_not_run", "incomplete"]) {
+    const said = verdict({
+      state: "finished",
+      findings: NONE,
+      checks: [READ, { ...NOT_RUN, state }],
+      dealt: { changed: 0, left: 1 },
+    });
 
-  assert.equal(said.head, "Not everything was checked");
-  assert.match(
-    said.text,
-    /^Not checked: .*Every mark is dealt with\. 1 left as read\./,
-  );
+    assert.equal(said.head, "Not everything was checked");
+    assert.doesNotMatch(said.text, /Every mark is dealt with/);
+    // What was answered is still counted, after what was not checked.
+    assert.match(said.text, /^(Not checked|Not every table).* 1 left as read\./);
+  }
 });
 
 test("the list says what was marked, not what needs a look, once any is answered", () => {
@@ -516,4 +518,204 @@ test("the list says what was marked, not what needs a look, once any is answered
   };
 
   assert.equal(listedWords(listed), "4 places marked. 4 left as read");
+});
+
+test("of a document that a person changed, no problem found is never said", () => {
+  const said = verdict({
+    state: "finished",
+    findings: NONE,
+    checks: [READ],
+    dealt: { changed: 0, left: 0, edited: true },
+  });
+
+  assert.equal(said.head, "Checked again");
+  assert.match(said.text, /With your changes, these checks found nothing\./);
+  assert.doesNotMatch(`${said.head} ${said.text}`, /No problem found/);
+});
+
+const PART = {
+  id: "lost_column",
+  name: "Whether a table may have lost a column",
+  state: "incomplete",
+  why: "Nothing was read of page 2.",
+};
+const TOTALS = { ...PART, id: "tables", name: NOT_RUN.name, why: "One was not." };
+const OTHER = { ...PART, id: "other", name: "Other", why: "Some of it." };
+
+test("a check that ran on only some of it says so, of what", () => {
+  const said = (check) => verdict(read({}, [READ, check]));
+  const looked = "What was checked: every part found was read.";
+
+  assert.deepEqual(said(PART), {
+    head: "Not everything was checked",
+    text: `Not every table could be checked for a lost column. ${PART.why} ${looked}`,
+    first: false,
+  });
+  assert.equal(
+    said(TOTALS).text,
+    `Not every table could be checked. ${TOTALS.why} ${looked}`,
+  );
+  assert.equal(said(OTHER).text, `Checked only in part: other. ${OTHER.why} ${looked}`);
+  assert.equal(
+    verdict(read({ doubtful: 1 }, [READ, NOT_RUN, PART])).text,
+    "Not everything was checked: shape and stated totals of tables. The page was " +
+      `read whole. Not every table could be checked for a lost column. ${PART.why} ` +
+      "1 doubtful.",
+  );
+  assert.equal(
+    verdict(read({ doubtful: 1 }, [READ, PART])).text,
+    `Not every table could be checked for a lost column. ${PART.why} 1 doubtful.`,
+  );
+});
+
+test("no state but done ever ends in no problem found", () => {
+  const states = ["done", "incomplete", "could_not_run"];
+  for (const one of states) {
+    for (const two of states) {
+      for (const doubtful of [0, 1]) {
+        const why = (state) => (state === "done" ? undefined : "Why.");
+        const checks = [
+          { ...READ, state: one, why: why(one) },
+          { ...PART, state: two, why: why(two) },
+        ];
+        const whole = one === "done" && two === "done" && !doubtful;
+        const said = verdict(read({ doubtful }, checks));
+        const short = listedWords(read({ doubtful }, checks));
+        const what = `${one} ${two} ${doubtful}`;
+        assert.equal(said.head === "No problem found", whole, what);
+        assert.equal(short === "No problem found", whole, what);
+        if (one !== "done" || two !== "done") {
+          assert.match(short, /Not everything was checked/, what);
+          assert.match(
+            `${said.head} ${said.text}`,
+            /Not every|only in part|Not checked/,
+          );
+        }
+        // What was checked only in part is not listed as checked.
+        if (two !== "done" && !doubtful)
+          assert.doesNotMatch(said.text, /What was checked: .*lost a column/, what);
+      }
+    }
+  }
+});
+
+test("after a change a check that ran in part is among those not run again", () => {
+  const added = sinceChanged([PART, NOT_RUN]).at(-1);
+
+  assert.equal(
+    added.why,
+    "Not run again since you changed it: whether a table may have lost a column.",
+  );
+});
+
+const places = (...rules) =>
+  rules.map((rule, at) => ({ page: 1, element: `t${at}`, rule, reason: "R." }));
+const gathered = (unjudged, more = {}) => ({
+  id: "lost_column",
+  name: "Whether a table may have lost a column",
+  state: "done",
+  unjudged,
+  ...more,
+});
+const SMALL = gathered(places(...Array(12).fill("small_table")));
+const TWELVE = "12 small tables were not checked for a lost column.";
+const CAVEAT = "A mistake that these checks cannot see is still possible.";
+
+test("places said under their check keep no problem to what was checked", () => {
+  const document = read({ gathered: 12 }, [READ, SMALL]);
+
+  assert.deepEqual(verdict(document), {
+    head: "No problem found in what was checked",
+    text:
+      "What was checked: every part found was read; whether a table may have lost " +
+      `a column. ${TWELVE} ${CAVEAT}`,
+    first: false,
+  });
+  assert.equal(listedWords(document), "No problem found in what was checked");
+  assert.equal(
+    verdict(read({ gathered: 1 }, [gathered(places("small_table"))])).text,
+    "What was checked: whether a table may have lost a column. " +
+      `1 small table was not checked for a lost column. ${CAVEAT}`,
+  );
+  // Not all of them small: they are called tables.
+  const mixed = gathered(places("small_table", "sideways"));
+  assert.match(
+    verdict(read({ gathered: 2 }, [mixed])).text,
+    /\. 2 tables were not checked for a lost column\. /,
+  );
+});
+
+test("they stand beside a mark, and are no place that needs a look", () => {
+  const said = verdict(read({ doubtful: 1, gathered: 12 }, [READ, SMALL]));
+
+  assert.equal(said.head, "One place needs a look");
+  assert.equal(said.text, `1 doubtful. ${TWELVE}`);
+  assert.equal(
+    listedWords(read({ doubtful: 1, gathered: 12 }, [READ, SMALL])),
+    "1 place needs a look",
+  );
+});
+
+test("they are said however else the checks and the reading stand", () => {
+  const short = gathered(SMALL.unjudged, { state: "incomplete", why: "Page 2." });
+  const states = ["finished", "reading", "stopped", "failed"];
+  for (const state of states) {
+    for (const checks of [[SMALL], [short, NOT_RUN], sinceChanged([SMALL])]) {
+      for (const could_not_be_judged of [0, 1]) {
+        const findings = { ...NONE, could_not_be_judged, gathered: 12 };
+        const said = verdict({ state, findings, checks });
+
+        assert.match(said.text, /12 small tables were not checked/);
+        assert.notEqual(said.head, "No problem found");
+      }
+    }
+  }
+});
+
+test("the line counts tables, however many rules name one", () => {
+  const twice = gathered([
+    { page: 1, element: "t1", rule: "small_table", reason: "R." },
+    { page: 1, element: "t1", rule: "further_table", reason: "R." },
+    { page: 2, element: "t1", rule: "small_table", reason: "R." },
+  ]);
+
+  assert.match(
+    verdict(read({ gathered: 3 }, [twice])).text,
+    /\. 2 tables were not checked for a lost column\. /,
+  );
+});
+
+test("a part that holds several tables is not called one table", () => {
+  const said = (unjudged) =>
+    verdict(read({ gathered: unjudged.length }, [gathered(unjudged)])).text;
+  const several = { page: 1, element: "a", rule: "further_table", several: true };
+  const small = { page: 1, element: "b", rule: "small_table" };
+
+  assert.match(said([several]), /\. Tables in 1 part were not checked for a lost/);
+  assert.match(said([several, small]), /\. Tables in 2 parts were not checked for a/);
+  assert.match(said([small]), /\. 1 small table was not checked for a lost column\./);
+});
+
+test("what was not checked reads as not checked, in sentences that each begin", () => {
+  const reading = {
+    id: "reading",
+    name: "Every part found was read",
+    state: "could_not_run",
+    why: "The reading did not finish.",
+  };
+  const changed = {
+    id: "changed",
+    name: "What you changed",
+    state: "could_not_run",
+    why: "No check has run on it.",
+  };
+  const said = verdict(read({ doubtful: 1 }, [reading, NOT_RUN, changed])).text;
+
+  assert.equal(
+    said,
+    "Not everything was checked: whether every part found was read. The reading " +
+      "did not finish. Shape and stated totals of tables. The page was read whole. " +
+      "What you changed was not checked. No check has run on it. 1 doubtful.",
+  );
+  assert.equal(missedHead(reading), "Not checked: whether every part found was read.");
 });

@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.0.0",
+  "pages": [{"number": 1, "width": 595, "height": 842, "unit": "point"}],
+  "markdown": "The Old Sawmill, Ferry Road, Saltby SB3 1AL. Registered 5520143.\n\n# Invoice 2026-0318\n\nFor Aldous Tea Rooms, 31 Quay Parade, Saltby SB1 2RD\n\nDate 18 March 2026. To be paid by 17 April 2026.\n\n<table><tr><th>Item</th><th>Quantity</th><th>Price</th><th>Amount</th></tr><tr><td>Oak counter top, oiled, 2.4 m</td><td>1</td><td>684.00</td><td>684.00</td></tr><tr><td>Wall shelf in ash, 1.2 m</td><td>6</td><td>72.50</td><td>435.00</td></tr><tr><td>Shelf bracket, steel</td><td>12</td><td>8.75</td><td>105.00</td></tr><tr><td>Fitting on site, hours</td><td>9</td><td>46.00</td><td>414.00</td></tr><tr><td>Delivery within Saltby</td><td>1</td><td>35.00</td><td>35.00</td></tr><tr><td colspan=\"3\">Net total</td><td>1,673.00</td></tr><tr><td colspan=\"3\">Tax at 20 %</td><td>334.60</td></tr><tr><td colspan=\"3\">To pay</td><td>2,007.60</td></tr></table>\n\nPlease pay into account 00820316, sort code 09-00-41, and give the number of the invoice. Timber stays ours until it is paid for. We mend what we made for ten years, so keep this page.\n",
+  "elements": [
+    {
+      "id": "p1-1",
+      "type": "page_header",
+      "page": 1,
+      "bounding_box": [0.0866, 0.0632, 0.362, 0.1109],
+      "reading_order": 0,
+      "status": "succeeded",
+      "layout_label": "header",
+      "text": "Fennick & Thole, joiners"
+    },
+    {
+      "id": "p1-2",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.7217, 0.0656, 0.9134, 0.1097],
+      "reading_order": 1,
+      "status": "succeeded",
+      "layout_label": "text",
+      "text": "The Old Sawmill, Ferry Road, Saltby SB3 1AL. Registered 5520143."
+    },
+    {
+      "id": "p1-3",
+      "type": "title",
+      "page": 1,
+      "bounding_box": [0.0866, 0.1555, 0.3148, 0.1808],
+      "reading_order": 2,
+      "status": "succeeded",
+      "layout_label": "doc_title",
+      "text": "Invoice 2026-0318"
+    },
+    {
+      "id": "p1-4",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.0866, 0.193, 0.3355, 0.2252],
+      "reading_order": 3,
+      "status": "succeeded",
+      "layout_label": "text",
+      "text": "For Aldous Tea Rooms, 31 Quay Parade, Saltby SB1 2RD"
+    },
+    {
+      "id": "p1-5",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.7098, 0.193, 0.9134, 0.2252],
+      "reading_order": 4,
+      "status": "succeeded",
+      "layout_label": "text",
+      "text": "Date 18 March 2026. To be paid by 17 April 2026."
+    },
+    {
+      "id": "p1-6",
+      "type": "table",
+      "page": 1,
+      "bounding_box": [0.0866, 0.2559, 0.9134, 0.5291],
+      "reading_order": 5,
+      "status": "succeeded",
+      "layout_label": "table",
+      "text_format": "html",
+      "text": "<table><tr><th>Item</th><th>Quantity</th><th>Price</th><th>Amount</th></tr><tr><td>Oak counter top, oiled, 2.4 m</td><td>1</td><td>684.00</td><td>684.00</td></tr><tr><td>Wall shelf in ash, 1.2 m</td><td>6</td><td>72.50</td><td>435.00</td></tr><tr><td>Shelf bracket, steel</td><td>12</td><td>8.75</td><td>105.00</td></tr><tr><td>Fitting on site, hours</td><td>9</td><td>46.00</td><td>414.00</td></tr><tr><td>Delivery within Saltby</td><td>1</td><td>35.00</td><td>35.00</td></tr><tr><td colspan=\"3\">Net total</td><td>1,673.00</td></tr><tr><td colspan=\"3\">Tax at 20 %</td><td>334.60</td></tr><tr><td colspan=\"3\">To pay</td><td>2,007.60</td></tr></table>"
+    },
+    {
+      "id": "p1-7",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.0866, 0.5602, 0.6496, 0.6075],
+      "reading_order": 6,
+      "status": "succeeded",
+      "layout_label": "text",
+      "text": "Please pay into account 00820316, sort code 09-00-41, and give the number of the invoice. Timber stays ours until it is paid for. We mend what we made for ten years, so keep this page."
+    },
+    {
+      "id": "p1-8",
+      "type": "page_footer",
+      "page": 1,
+      "bounding_box": [0.0866, 0.9209, 0.2773, 0.9393],
+      "reading_order": 7,
+      "status": "succeeded",
+      "layout_label": "footer",
+      "text": "Thank you for asking us."
+    }
+  ]
+}

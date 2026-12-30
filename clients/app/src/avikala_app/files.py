@@ -1,0 +1,1327 @@
+"""The files a person takes away (C318, task 14.9): Markdown, Excel, CSV and
+JSON of a document, and their corrections.
+
+``JSON`` is the result as read, byte for byte where the document was read to its
+end, and the corrections are a second file: what a machine read and what a person
+wrote are never mixed. Markdown, Excel and CSV have the corrections in them, or
+are as read where that is asked for, and say which. The writers are the
+pipeline's own (``markdown``, ``export_xlsx``, ``export_csv``).
+
+A file never looks complete where it is not. Each says what was not read, what is
+still marked and what was not checked, and the screen says the same before a file
+is taken, from the same lines (``offer``). Of a reading that ended early, what was
+found and not read, and each page not read, stands in the result as a part that
+failed.
+
+``python -m avikala_app.files`` makes them, and checks tables again, in a process
+of its own (C305).
+"""
+
+import hashlib
+import html.entities
+import io
+import json
+import re
+import sys
+import unicodedata
+import zipfile
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from dataclasses import dataclass, replace
+from functools import cached_property
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import Field
+
+from avikala.pipeline import export_csv, export_xlsx
+from avikala.pipeline.export import (
+    AddedRow as SheetRow,
+)
+from avikala.pipeline.export import (
+    Correction as SheetCorrection,
+)
+from avikala.pipeline.export import (
+    ExportError,
+    ExportFinding,
+    ExtraSheet,
+    Kind,
+    SheetTable,
+)
+from avikala.pipeline.export_csv import to_csv
+from avikala.pipeline.export_xlsx import to_xlsx
+from avikala.pipeline.figure_lines import (
+    COLUMN_CHECK,
+    LANGUAGE_CHECK,
+    LATIN_LINE,
+    LATIN_ONLY,
+)
+from avikala.pipeline.markdown import shown_elements, to_markdown
+from avikala.pipeline.table_changes import to_html
+from avikala.pipeline.table_grid import Table, read_table
+from avikala.result import (
+    Element,
+    ElementError,
+    ElementStatus,
+    ElementType,
+    Result,
+    TextFormat,
+)
+from avikala.result import Finding as ResultFinding
+from avikala_app import corrected, corrections
+from avikala_app.content import (
+    by_page,
+    drawn,
+    made_of,
+    page_of,
+    uncollected,
+)
+from avikala_app.processes import command_of, serve
+from avikala_app.shapes import (
+    Block,
+    Check,
+    CheckedFinding,
+    CheckedTable,
+    CodeBlock,
+    Correction,
+    CorrectionsFile,
+    DownloadKind,
+    Finding,
+    FormulaBlock,
+    Gaps,
+    Line,
+    LookedAt,
+    Offer,
+    Page,
+    RowAdded,
+    Shape,
+    SourceBlock,
+    TableBlock,
+    TextBlock,
+)
+from avikala_app.shapes import Element as Shown
+from avikala_app.sources import AsRead
+from avikala_app.split import split
+
+COMMAND = command_of("avikala_app.files")
+
+_NOT_READ_PART = "not read: the reading ended before this part was read"
+_NOT_READ_PAGE = "not read: the reading ended before this page was read"
+# So many pages are named, and the rest counted.
+_NAMED_PAGES = 12
+
+type Entry = Correction | RowAdded | LookedAt
+
+
+class Asked(Shape):
+    """What the server asks of the process."""
+
+    do: Literal["offer", "file", "check"]
+    result: str
+    """The file of the result as read."""
+    sha256: str
+    size: int
+    document: str
+    """``sha256:`` and the hash of the document."""
+    name: str
+    made_up: bool = False
+    revision: int = 1
+    entries: list[Entry] = Field(default_factory=list[Entry])
+    findings: list[Finding] = Field(default_factory=list[Finding])
+    """Those of the result as read."""
+    checks: list[Check] = Field(default_factory=list[Check])
+    gaps: Gaps = Field(default_factory=Gaps)
+    unsaved: bool = False
+    """Changes made on the screen are not saved, and so are in no file."""
+    earlier: bool = False
+    """Changes of an earlier reading are not on this one."""
+    unreadable: bool = False
+    """The file of the corrections cannot be read."""
+    kind: DownloadKind | None = None
+    as_read: bool = False
+
+
+def completed(result: Result, gaps: Gaps) -> Result:
+    """``result`` with a failed element for each part that was found and not
+    read, and for each page of which nothing was found; itself where nothing is
+    missing."""
+    if not gaps.parts and not gaps.pages:
+        return result
+    pages = by_page(result)
+    taken = {element.id for element in result.elements}
+    for part in gaps.parts:
+        if part.id not in taken:
+            taken.add(part.id)
+            pages[part.page - 1].append(
+                _failed(part.id, part.type, part.label, part.page, part.box, part=True)
+            )
+    for number in gaps.pages:
+        if not pages[number - 1]:
+            whole = (0.0, 0.0, 1.0, 1.0)
+            pages[number - 1].append(
+                _failed(f"p{number}-0", "other", None, number, whole, part=False)
+            )
+    elements: list[Element] = []
+    for page in pages:
+        for element in sorted(page, key=_position):
+            elements.append(element.model_copy(update={"reading_order": len(elements)}))
+    return result.model_copy(update={"elements": tuple(elements)})
+
+
+def _position(element: Element) -> int:
+    """Where an element stands among those of its page: the number its ID ends
+    in, which the pipeline gives in reading order."""
+    number = element.id.rpartition("-")[2]
+    return int(number) if number.isdigit() else 0
+
+
+def _failed(
+    identifier: str,
+    kind: str,
+    label: str | None,
+    page: int,
+    box: tuple[float, float, float, float],
+    *,
+    part: bool,
+) -> Element:
+    return Element(
+        id=identifier,
+        type=ElementType(kind),
+        layout_label=label,
+        page=page,
+        bounding_box=box,
+        reading_order=0,
+        status=ElementStatus.FAILED,
+        error=ElementError(message=_NOT_READ_PART if part else _NOT_READ_PAGE),
+    )
+
+
+# --- The document as it is taken ---
+
+
+@dataclass(frozen=True)
+class Taken:
+    """A document with all that goes into its files."""
+
+    asked: Asked
+    result: Result
+    """With what was not read standing in it as failed."""
+    content: bytes
+    """The file of it as it was read."""
+
+    @cached_property
+    def pages(self) -> list[Page]:
+        """As the app shows them, with the findings of what was read."""
+        by_number: dict[int, list[Finding]] = {}
+        for finding in self.asked.findings:
+            by_number.setdefault(finding.page, []).append(finding)
+        return [
+            page_of(number, elements).model_copy(
+                update={"findings": by_number.get(number, [])}
+            )
+            for number, elements in enumerate(by_page(self.result), 1)
+        ]
+
+    @property
+    def values(self) -> list[Correction | RowAdded]:
+        return [one for one in self.asked.entries if not isinstance(one, LookedAt)]
+
+    @property
+    def left(self) -> list[LookedAt]:
+        return [one for one in self.asked.entries if isinstance(one, LookedAt)]
+
+    @cached_property
+    def applied(self) -> corrections.Corrected:
+        read = self.asked
+        return corrections.apply(
+            AsRead(read.document, read.result, self.pages), read.entries
+        )
+
+    @cached_property
+    def checked(self) -> corrected.Checked:
+        return corrected.check_again(
+            self.result.elements, self.asked.entries, self.asked.findings
+        )
+
+    def standing(self, *, as_read: bool) -> list[corrected.Standing]:
+        """Where each finding stands in a version. As read, only an answer of
+        "right as read" is one."""
+        entries: Sequence[Entry] = self.left if as_read else self.asked.entries
+        checked = corrected.Checked([]) if as_read else self.checked
+        return corrected.stands(
+            self.asked.findings, entries, checked, corrected.table_of(self.pages)
+        )
+
+
+def taken(asked: Asked) -> Taken | None:
+    """The document that ``asked`` is of, or ``None`` if the result's file is
+    another now."""
+    try:
+        with Path(asked.result).open("rb") as file:
+            data = file.read(asked.size + 1)
+    except OSError:
+        return None
+    if hashlib.sha256(data).hexdigest() != asked.sha256:
+        return None
+    read = Result.model_validate_json(data)
+    return Taken(asked, completed(read, asked.gaps), data)
+
+
+# --- What a file says of itself ---
+
+
+def _pages_said(numbers: Iterable[int]) -> str:
+    """``page 3``, ``pages 1 and 2``, ``pages 1, 2 and 3``; past a dozen, the
+    rest counted."""
+    held = sorted(set(numbers))
+    if len(held) == 1:
+        return f"page {held[0]}"
+    named = [str(number) for number in held[:_NAMED_PAGES]]
+    if more := len(held) - len(named):
+        return f"pages {', '.join(named)} and {more} more"
+    return f"pages {', '.join(named[:-1])} and {named[-1]}"
+
+
+def _on(findings: Sequence[Finding]) -> str:
+    """Where ``findings`` are: their pages, and the whole document."""
+    pages = [one.page for one in findings if not one.whole_document]
+    said = [_pages_said(pages)] if pages else []
+    if len(pages) < len(findings):
+        said.append("the whole document")
+    return " and on ".join(said)
+
+
+# The characters that reorder the text around them, by the names that the screen
+# shows them under (C310).
+_REORDERING = dict(
+    zip(
+        "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
+        ("LRE", "RLE", "PDF", "LRO", "RLO", "LRI", "RLI", "FSI", "PDI"),
+        strict=True,
+    )
+)
+
+
+def _shown(text: str) -> str:
+    """``text`` with the characters that would be acted on written out, so that a
+    file shows them: those that reorder text, and control characters."""
+    return "".join(
+        f"[{_REORDERING[one]}]"
+        if one in _REORDERING
+        else f"[U+{ord(one):04X}]"
+        if unicodedata.category(one) == "Cc" and one not in "\t\n\r"
+        else one
+        for one in text
+    )
+
+
+def _shown_table(table: Table) -> Table:
+    """``table`` with its texts as ``_shown`` writes them."""
+    return replace(
+        table,
+        caption=_shown(table.caption),
+        cells=tuple(
+            replace(
+                cell,
+                text=_shown(cell.text),
+                parts=tuple(
+                    replace(part, text=_shown(part.text)) for part in cell.parts
+                ),
+            )
+            for cell in table.cells
+        ),
+    )
+
+
+def _count(number: int, one: str, more: str) -> str:
+    return f"{number:,} {one if number == 1 else more}"
+
+
+def _not_read(taken: Taken, *, as_read: bool) -> list[Line]:
+    pages = (
+        [page.elements for page in taken.pages]
+        if as_read
+        else [page.elements for page in taken.applied.pages]
+    )
+    whole: set[int] = set(taken.asked.gaps.pages)
+    parts: list[int] = []
+    for number, elements in enumerate(pages, 1):
+        for element in elements:
+            if element.status != "failed":
+                continue
+            if _whole_page_failed(element):
+                whole.add(number)
+            else:
+                parts.append(number)
+    made: list[Line] = []
+    if whole:
+        were = "was" if len(whole) == 1 else "were"
+        said = _pages_said(whole)
+        made.append(Line(kind="failed", text=f"{said.capitalize()} {were} not read."))
+    if in_part := set(taken.asked.gaps.in_part) - whole:
+        were = "was" if len(in_part) == 1 else "were"
+        said = _pages_said(in_part)
+        made.append(
+            Line(kind="failed", text=f"{said.capitalize()} {were} read only in part.")
+        )
+    if parts:
+        what = _count(len(parts), "part was", "parts were")
+        where = _pages_said(parts)
+        made.append(Line(kind="failed", text=f"{what} not read, on {where}."))
+    return made
+
+
+def _whole_page_failed(element: Shown) -> bool:
+    """Whether it stands for a page of which nothing was read."""
+    return (
+        element.type == "other"
+        and element.label is None
+        and element.box
+        == [
+            0,
+            0,
+            1,
+            1,
+        ]
+    )
+
+
+def _marked(taken: Taken, *, as_read: bool) -> list[Line]:
+    still = [one for one in taken.standing(as_read=as_read) if one.state == "open"]
+    made: list[Line] = []
+    judged = [
+        one.finding
+        for one in still
+        if one.finding.kind in ("does_not_add_up", "doubtful")
+    ]
+    if judged:
+        sums = any(one.kind == "does_not_add_up" for one in judged)
+        what = _count(len(judged), "place is", "places are")
+        where = _on(judged)
+        made.append(
+            Line(
+                kind="does_not_add_up" if sums else "doubtful",
+                text=f"{what} still marked, on {where}: something there does not add "
+                "up or is doubtful.",
+            )
+        )
+    if unjudged := [one for one in still if one.finding.kind == "could_not_be_judged"]:
+        what = _count(len(unjudged), "place", "places")
+        made.append(
+            Line(kind="could_not_be_judged", text=f"{what} could not be judged.")
+        )
+    return made
+
+
+# What is said of a check that ran, but not on everything, where plainer words
+# than its name can say it (as the screen does).
+_IN_PART = {
+    "lost_column": "Not every table could be checked for a lost column.",
+    "tables": "Not every table could be checked.",
+}
+
+
+def _lower(name: str) -> str:
+    return name[:1].lower() + name[1:]
+
+
+def _missed(check: Check) -> str:
+    """That a check did not look at all it should have, with why."""
+    # The check of what was read says what is so, and would read as the opposite.
+    reading = check.id == "reading"
+    name = "whether every part found was read" if reading else _lower(check.name)
+    if check.state == "incomplete":
+        head = _IN_PART.get(check.id, f"Checked only in part: {name}.")
+    else:
+        head = f"Not checked: {name}."
+    return f"{head} {check.why or ''}".strip()
+
+
+def _gathered(check: Check) -> str:
+    """The places that a check could not judge and that are not marked, said once
+    for the document; nothing where there is none."""
+    places = check.unjudged or []
+    if not places:
+        return ""
+    small = "small " if all(one.rule == "small_table" for one in places) else ""
+    tables = len({(one.page, one.element) for one in places})
+    were = "table was" if tables == 1 else "tables were"
+    return f"{tables:,} {small}{were} not checked for a lost column."
+
+
+def _unchecked(taken: Taken, *, as_read: bool) -> list[Line]:
+    made = [
+        Line(kind="could_not_be_judged", text=text)
+        for check in taken.asked.checks
+        for text in (
+            _missed(check) if check.state != "done" else "",
+            _gathered(check),
+        )
+        if text
+    ]
+    if as_read or not taken.values:
+        return made
+    covered = set(taken.checked.tables)
+    changed = {
+        (one.row_added.element, one.row_added.block)
+        if isinstance(one, RowAdded)
+        else (one.place.element, one.place.block)
+        for one in taken.values
+        if isinstance(one, RowAdded) or one.place.row is not None
+    }
+    others = sum(
+        1
+        for one in taken.values
+        if isinstance(one, Correction)
+        and (
+            one.place.row is None or (one.place.element, one.place.block) not in covered
+        )
+    )
+    others += sum(
+        1
+        for one in taken.values
+        if isinstance(one, RowAdded)
+        and (one.row_added.element, one.row_added.block) not in covered
+    )
+    if again := len(changed & covered):
+        if again == len(changed):
+            said = "Each table you changed was checked again."
+        else:
+            were = "was" if again == 1 else "were"
+            said = f"{again:,} of the {len(changed):,} tables you changed {were} "
+            said += "checked again."
+        made.append(Line(kind="corrected", text=said))
+    if others:
+        what = _count(others, "change of yours was", "changes of yours were")
+        made.append(Line(kind="corrected", text=f"{what} not checked."))
+    return made
+
+
+_ANSWERED = {
+    "looked_at": "Left as read by you",
+    "changed": "Changed by you",
+    "holds": "Adds up with your change",
+    "gone": "No longer found with your change",
+}
+# So many answers are written out one by one in the Markdown, and the rest
+# counted.
+_ANSWERS_WRITTEN = 50
+
+
+def _answers(taken: Taken, *, as_read: bool) -> list[corrected.Standing]:
+    """The findings that a person's answers or changes have closed."""
+    return [one for one in taken.standing(as_read=as_read) if one.state != "open"]
+
+
+def _answered(taken: Taken, *, as_read: bool) -> list[Line]:
+    """How many marked places the person dealt with, so that none goes unsaid."""
+    done = _answers(taken, as_read=as_read)
+    made: list[Line] = []
+    for states, one_word, more, said in (
+        (("looked_at",), "marked place", "marked places", " that you left as read"),
+        (("changed",), "marked place", "marked places", " that you changed"),
+        (("holds", "gone"), "mark", "marks", ": no longer found with your change"),
+    ):
+        if found := [each.finding for each in done if each.state in states]:
+            what = _count(len(found), one_word, more)
+            made.append(Line(kind="corrected", text=f"{what}{said}, on {_on(found)}."))
+    return made
+
+
+def _settled(taken: Taken, *, as_read: bool) -> list[Line]:
+    """How many findings are open and how many settled, in the words the export
+    says it in, so that no doubt goes without a word."""
+    standing = taken.standing(as_read=as_read)
+    settled = sum(one.state != "open" for one in standing)
+    if not settled:
+        return []
+    opened = len(standing) - settled
+    said = f"{opened:,}" if opened else "none"
+    text = f"Findings: {said} open, {settled:,} settled."
+    # Those are not in the list of findings, so are not in its number.
+    if under := sum(len(check.unjudged or []) for check in taken.asked.checks):
+        what = "place could" if under == 1 else "places could"
+        are = "is said under its" if under == 1 else "are said under their"
+        text += f" Besides these, {under:,} {what} not be judged and {are} check."
+    return [Line(kind="corrected", text=text)]
+
+
+def lines(taken: Taken, *, as_read: bool) -> list[Line]:
+    """What a file of this version says of itself, the most pressing first."""
+    asked = taken.asked
+    made: list[Line] = []
+    changes = len(taken.values)
+    if asked.made_up:
+        said = "A sample written by hand, not read by a recogniser."
+        made.append(Line(kind="none", text=said))
+    if asked.unreadable:
+        said = "The file of your changes cannot be read, so none of them is in it."
+        made.append(Line(kind="failed", text=said))
+    elif as_read and changes:
+        what = "change is" if changes == 1 else f"{changes:,} changes are"
+        made.append(Line(kind="corrected", text=f"As read: your {what} not in it."))
+    elif changes:
+        what = _count(changes, "change", "changes")
+        made.append(Line(kind="corrected", text=f"With your {what}."))
+    else:
+        made.append(Line(kind="none", text="As read, with no changes of yours."))
+    if asked.unsaved:
+        said = "Changes made on the screen that are not saved are not in it."
+        made.append(Line(kind="failed", text=said))
+    made += _not_read(taken, as_read=as_read)
+    made += _marked(taken, as_read=as_read)
+    made += _answered(taken, as_read=as_read)
+    made += _unchecked(taken, as_read=as_read)
+    if not as_read and taken.applied.not_applied:
+        count = len(taken.applied.not_applied)
+        what = _count(count, "change does", "changes do")
+        said = f"{what} not fit what was read, and is not in it."
+        made.append(Line(kind="failed", text=said))
+    if asked.earlier:
+        said = "Changes of an earlier reading of the document are not in it."
+        made.append(Line(kind="corrected", text=said))
+    return made
+
+
+def offer(taken: Taken) -> Offer:
+    sheets = _sheets(taken, as_read=True)
+    tables = sum(one.table is not None for one in sheets)
+    return Offer(
+        no_excel=export_xlsx.refusal(sheets) or None,
+        no_csv=export_csv.refusal(sheets) or None,
+        changes=len(taken.values),
+        left=len(taken.left),
+        changed=lines(taken, as_read=False),
+        read=lines(taken, as_read=True),
+        tables=tables,
+    )
+
+
+def _notes(taken: Taken, *, as_read: bool, counted: bool = True) -> list[str]:
+    """What a file says at its top. ``counted`` adds how many findings are open and
+    settled, which the writers of the table files say for themselves."""
+    said = [
+        f"From {taken.asked.name}, read by Avikala.",
+        *(line.text for line in lines(taken, as_read=as_read)),
+        *([one.text for one in _settled(taken, as_read=as_read)] if counted else []),
+    ]
+    return [_shown(one) for one in said]
+
+
+# --- Markdown ---
+
+
+def _paragraph(text: str) -> str:
+    """``text`` as the pipeline writes a paragraph of it, so that nothing in it
+    is taken for markup."""
+    element = Element(
+        id="p1-1",
+        type=ElementType.PARAGRAPH,
+        page=1,
+        bounding_box=(0.0, 0.0, 1.0, 1.0),
+        reading_order=0,
+        status=ElementStatus.SUCCEEDED,
+        text=text,
+    )
+    return to_markdown([element]).rstrip("\n")
+
+
+# A character reference, which a renderer of Markdown reads as its character.
+# As a browser reads them in HTML: a numbered one of any length, with its closing
+# semicolon or without, and a named one with it.
+_REFERENCE = re.compile(
+    r"&(?:(#[xX][0-9a-fA-F]+|#[0-9]+);?|([a-zA-Z][a-zA-Z0-9]{1,31});)"
+)
+# The marks of the direction of text, which the screen leaves as they are.
+_DIRECTIONS = "\u061c\u200e\u200f"
+
+
+def _referred(name: str) -> str:
+    """The character that a reference of this name stands for, or nothing."""
+    if not name.startswith("#"):
+        return html.entities.html5.get(f"{name};", "")
+    hexadecimal = name[1] in "xX"
+    digits = name[2 if hexadecimal else 1 :].lstrip("0")
+    if len(digits) > len(str(sys.maxunicode)):
+        return ""
+    number = int(digits or "0", 16 if hexadecimal else 10)
+    return chr(number) if number <= sys.maxunicode else ""
+
+
+def _unreferred(markdown: str, *, table: bool) -> str:
+    """``markdown`` with no reference to a character that reorders or controls
+    text: it is shown as the screen shows it, in a table by its name, where the
+    app reads the reference as its character, and else as it is written."""
+
+    def made(found: re.Match[str]) -> str:
+        one = _referred(found[1] or found[2])
+        written = f"&amp;{found[0][1:]}"
+        control = len(one) == 1 and unicodedata.category(one) == "Cc"
+        if one in _REORDERING or (control and one not in "\t\n\r"):
+            return _shown(one) if table else written
+        if one and one in _DIRECTIONS and not table:
+            return written
+        return found[0]
+
+    return _REFERENCE.sub(made, markdown)
+
+
+def _latin(result: Result) -> bool:
+    return any(
+        one.check == LANGUAGE_CHECK and one.rule == LATIN_ONLY
+        for one in result.findings
+    )
+
+
+def _parts(
+    elements: Sequence[Element], result: Result
+) -> Iterator[tuple[Element, str]]:
+    """Each element that is shown, in order, with its Markdown as core's writer
+    gives it, with the findings and checks of the result handed over, so that its
+    lines are kept: of a table that may have lost a column, of another script
+    than the language named, and footnotes and side text in their places. They
+    are written one by one, so that what the app adds stands by its own part."""
+    findings: dict[str, list[ResultFinding]] = {}
+    for one in result.findings:
+        if one.element and one.rule != LATIN_ONLY:
+            findings.setdefault(one.element, []).append(one)
+    for element in shown_elements(elements):
+        written = to_markdown(
+            [element],
+            findings=findings.get(element.id, []),
+            checks=result.checks,
+        ).rstrip("\n")
+        if element.type is not ElementType.CODE:
+            written = _unreferred(written, table=written.startswith("<table"))
+        yield element, written
+
+
+def _lined(finding: Finding) -> bool:
+    """Whether core's writer gives a finding a line by its part."""
+    column = finding.check == COLUMN_CHECK and finding.kind == "doubtful"
+    return column or finding.check == LANGUAGE_CHECK
+
+
+def _body(
+    elements: Sequence[Element],
+    result: Result,
+    done: Sequence[corrected.Standing],
+    typed: Set[str],
+) -> str:
+    """The parts of the document, each with what is to be said by it: that it was
+    not read, or was typed by a person, and what was answered of the line that
+    stands under it."""
+    answered: dict[str, str] = {}
+    for one in done:
+        if _lined(one.finding):
+            key = "" if one.finding.whole_document else one.finding.element or ""
+            answered[key] = f"*{_ANSWERED[one.state]}.*"
+    blocks: list[str] = []
+    if _latin(result):
+        blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
+        blocks.append(answered.get("", ""))
+    for element, written in _parts(elements, result):
+        blocks.append(written)
+        failed = element.status is ElementStatus.FAILED
+        # Where the writer says a failed part only in a comment, which is not
+        # seen where the Markdown is shown, a line is put after it.
+        if failed and written and "\n[" not in written:
+            blocks.append(f"*{_said_of(element)}*")
+        if element.id in typed:
+            blocks.append("*Typed by you: this part was not read.*")
+        blocks.append(answered.get(element.id, ""))
+    return "\n\n".join(block for block in blocks if block)
+
+
+_KIND_WORDS = {
+    "does_not_add_up": "Does not add up",
+    "doubtful": "Doubtful",
+    "could_not_be_judged": "Could not be judged",
+    "failed": "Not read",
+}
+
+
+def _numbered(what: str, numbers: Sequence[int]) -> str:
+    if len(numbers) == 1:
+        return f"{what} {numbers[0]}"
+    named = ", ".join(map(str, numbers[:-1]))
+    return f"{what}s {named} and {numbers[-1]}"
+
+
+def _at(finding: Finding, elements: Mapping[str, Element]) -> str:
+    """The place of one finding, as it is named before what it says."""
+    if finding.whole_document:
+        return "the whole document"
+    said = [f"page {finding.page}"]
+    if element := elements.get(finding.element or ""):
+        what = "table" if element.type is ElementType.TABLE else "part"
+        said.append(f"{what} {element.id}")
+    if finding.rows:
+        said.append(_numbered("row", finding.rows))
+    if finding.rows_added:
+        said.append("an added row")
+    if finding.columns:
+        said.append(_numbered("column", finding.columns))
+    return ", ".join(said)
+
+
+def _listed(
+    found: Sequence[corrected.Standing], elements: Mapping[str, Element], more: str
+) -> list[str]:
+    """One line for each of ``found`` with its place and reason, up to a number,
+    and the rest counted."""
+    made: list[str] = []
+    for one in found[:_ANSWERS_WRITTEN]:
+        if one.state == "open":
+            said = _KIND_WORDS[one.finding.kind]
+            if one.new:
+                said = f"Found after your changes. {said}"
+        else:
+            said = _ANSWERED[one.state]
+        place = _at(one.finding, elements)
+        line = _paragraph(_shown(f"{said}, {place}: {one.finding.reason}"))
+        made.append(_unreferred(line, table=False))
+    if (rest := len(found) - _ANSWERS_WRITTEN) > 0:
+        made.append(f"And {rest:,} more {more}.")
+    return made
+
+
+def markdown(taken: Taken, *, as_read: bool) -> bytes:
+    """The text of every page, in reading order, under what the file says of
+    itself. A part that was not read is said in its place, and what a person
+    answered of a finding is said at its line and at the top."""
+    elements = list(taken.result.elements) if as_read else list(_written_back(taken))
+    ordered = [
+        one.model_copy(
+            update={
+                "reading_order": order,
+                "text": None if one.text is None else _shown(one.text),
+            }
+        )
+        for order, one in enumerate(elements)
+    ]
+    by_id = {one.id: one for one in ordered}
+    standing = _as_written(taken, as_read=as_read)
+    # The most pressing first.
+    still = sorted(
+        (one for one in standing if one.state == "open"),
+        key=lambda one: list(_KIND_WORDS).index(one.finding.kind),
+    )
+    done = [one for one in standing if one.state != "open"]
+    typed = {
+        one.id
+        for one in taken.result.elements
+        if not as_read and one.status is ElementStatus.FAILED
+    } - {one.id for one in elements if one.status is ElementStatus.FAILED}
+    body = _body(ordered, taken.result, done, typed)
+    said = [_paragraph(line) for line in _notes(taken, as_read=as_read)]
+    said = [_unreferred(line, table=False) for line in said]
+    said += _listed(still, by_id, "places still marked")
+    said += _listed(done, by_id, "places that you answered")
+    head = [f"> {line}" for line in said]
+    text = "\n>\n".join(head) + "\n\n" + body + "\n"
+    return text.encode("utf-8", errors="replace")
+
+
+def _said_of(element: Element) -> str:
+    if element.layout_label is None and element.bounding_box == (0, 0, 1, 1):
+        return f"Page {element.page} was not read."
+    return f"A part of page {element.page} was not read."
+
+
+# --- The elements with the corrections in them ---
+
+
+def _source(block: Block) -> str:
+    """A block as it stands in the text of an element."""
+    match block:
+        case TextBlock():
+            level = block.heading
+            return f"{'#' * level} {block.written()}" if level else block.written()
+        case FormulaBlock():
+            return f"$$\n{block.latex}\n$$"
+        case CodeBlock():
+            longest = block.text.count("`") + 3
+            fence = "`" * (longest if "```" in block.text else 3)
+            return f"{fence}\n{block.text}\n{fence}"
+        case SourceBlock():
+            return block.text
+        case TableBlock():  # pragma: no cover - a table is written from its grid
+            raise ValueError("a table is written from its grid")
+
+
+def _written_back(taken: Taken) -> Iterable[Element]:
+    """The elements of the result, each that was changed written with the
+    changes."""
+    shown = {
+        element.id: element for page in taken.applied.pages for element in page.elements
+    }
+    read = {element.id: element for page in taken.pages for element in page.elements}
+    tables = {
+        (one.element, one.block): one.table
+        for one in corrected.changed_tables(taken.result.elements, taken.asked.entries)
+    }
+    for element in taken.result.elements:
+        now, was = shown[element.id], read[element.id]
+        if now is was or now == was:
+            yield element
+        else:
+            yield from _changed(element, was, now, tables)
+
+
+def _typed(element: Element, now: Shown) -> Element:
+    """A part that was not read, with what a person typed for it."""
+    block = now.blocks[0]
+    text = (
+        block.written()
+        if isinstance(block, TextBlock)
+        else block.latex
+        if isinstance(block, FormulaBlock)
+        else block.text
+        if isinstance(block, CodeBlock | SourceBlock)
+        else ""
+    )
+    text_format = {
+        ElementType.FORMULA: TextFormat.LATEX,
+        ElementType.TABLE: TextFormat.MARKDOWN,
+    }.get(element.type)
+    return element.model_copy(
+        update={
+            "status": ElementStatus.SUCCEEDED,
+            "error": None,
+            "text": text,
+            "text_format": text_format,
+        }
+    )
+
+
+def _table_text(
+    table: Table | None,
+    block: Block,
+    was: Block,
+    tables: dict[tuple[str, int], Table],
+    at: tuple[str, int],
+) -> str | None:
+    """A changed table as HTML; ``None`` where it was not changed."""
+    if block == was or not isinstance(block, TableBlock) or table is None:
+        return None
+    changed = tables.get(at, table)
+    return to_html(replace(changed, caption=block.table.caption or ""))
+
+
+def _changed(
+    element: Element,
+    was: Shown,
+    now: Shown,
+    tables: dict[tuple[str, int], Table],
+) -> Iterable[Element]:
+    if element.status is ElementStatus.FAILED:
+        yield _typed(element, now)
+        return
+    made = made_of(element)
+    blocks = drawn(element)
+    text = element.text or ""
+    if made == "parts":
+        parts = split(text)
+        written = [part.source for part in parts]
+        for number, (block, old) in enumerate(zip(now.blocks, was.blocks, strict=True)):
+            if block == old:
+                continue
+            table = blocks[number][1]
+            as_table = _table_text(table, block, old, tables, (element.id, number + 1))
+            written[number] = as_table or _source(block)
+        yield element.model_copy(update={"text": "\n\n".join(written)})
+        return
+    block, old = now.blocks[0], was.blocks[0]
+    if made != "table":
+        source = (
+            block.latex
+            if isinstance(block, FormulaBlock)
+            else block.text
+            if isinstance(block, CodeBlock)
+            else block.written()
+            if isinstance(block, TextBlock)
+            else text
+        )
+        yield element.model_copy(update={"text": source})
+        return
+    if isinstance(old, SourceBlock):
+        yield element.model_copy(update={"text": _source(block)})
+        return
+    # The table, and each part that stands after it, which is a block of its own.
+    parts = split(text)
+    cut = len(parts) - (len(now.blocks) - 1)
+    written_table = _table_text(blocks[0][1], block, old, tables, (element.id, 1))
+    if written_table is None:
+        source = "\n\n".join(part.source for part in parts[:cut])
+        yield element.model_copy(update={"text": source})
+    else:
+        yield element.model_copy(
+            update={"text": written_table, "text_format": TextFormat.HTML}
+        )
+    for number, part in enumerate(parts[cut:], 1):
+        block, old = now.blocks[number], was.blocks[number]
+        source, text_format = part.source, TextFormat.MARKDOWN
+        if block != old:
+            # A further table is written from its grid, as the first.
+            at = (element.id, number + 1)
+            grid = _table_text(blocks[number][1], block, old, tables, at)
+            if grid is None:
+                source = _source(block)
+            else:
+                source, text_format = grid, TextFormat.HTML
+        yield element.model_copy(
+            update={
+                "id": f"{element.id}-{number}",
+                "type": ElementType.OTHER,
+                "layout_label": None,
+                "text": source,
+                "text_format": text_format,
+            }
+        )
+
+
+# --- Tables: Excel and CSV ---
+
+
+def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
+    """The tables of the document, each grid the app shows by its block, as
+    read: the corrections are put in by the export itself."""
+    typed = {one.place.element for one in taken.values if isinstance(one, Correction)}
+    short = {
+        one.element
+        for one in taken.asked.findings
+        if one.check == COLUMN_CHECK and one.kind == "doubtful"
+    }
+    made: list[SheetTable] = []
+    for element in sorted(taken.result.elements, key=lambda one: one.reading_order):
+        place = (element.id, element.page, element.bounding_box)
+        a_table = element.type is ElementType.TABLE
+        if element.status is ElementStatus.FAILED:
+            if a_table:
+                why = element.error.message if element.error else ""
+                why = why.removeprefix("not read: ")
+                if element.id in typed and not as_read:
+                    why = "what was typed for it is on the Corrections sheet"
+                made.append(SheetTable(*place, None, not_read=f"not read: {why}"))
+            continue
+        blocks = drawn(element)
+        grids = 0
+        for number, (block, table) in enumerate(blocks, 1):
+            if isinstance(block, TableBlock) and table is not None:
+                table = replace(table, caption=block.table.caption or "")
+                made.append(
+                    SheetTable(
+                        *place,
+                        table,
+                        block=number,
+                        may_have_lost_a_column=element.id in short,
+                    )
+                )
+                grids += 1
+        if grids or not (a_table or made_of(element) == "table"):
+            continue
+        # Shown as text: read as the pipeline reads it, as the command does.
+        text = _shown(element.text or "")
+        table = read_table(text, element.text_format or TextFormat.HTML)
+        why = "" if table else "not read: it is not a table that can be read"
+        made.append(
+            SheetTable(
+                *place,
+                table,
+                block=1,
+                not_read=why,
+                may_have_lost_a_column=element.id in short,
+            )
+        )
+    return [
+        replace(
+            one,
+            table=None if one.table is None else _shown_table(one.table),
+            not_read=_shown(one.not_read),
+        )
+        for one in made
+    ]
+
+
+def _sheet_changes(
+    taken: Taken, sheets: Sequence[SheetTable]
+) -> list[SheetCorrection | SheetRow]:
+    """The corrections as the export takes them."""
+    grids = {
+        (one.element_id, one.block): one
+        for one in sheets
+        if one.table is not None and one.block is not None
+    }
+    pages = {element.id: element.page for element in taken.result.elements}
+    made: list[SheetCorrection | SheetRow] = []
+    for entry in taken.values:
+        if isinstance(entry, RowAdded):
+            row = entry.row_added
+            made.append(
+                SheetRow(
+                    element_id=row.element,
+                    block=row.block,
+                    before=row.before,
+                    texts=tuple(map(_shown, entry.now)),
+                    at=entry.at,
+                    page=pages.get(row.element),
+                )
+            )
+            continue
+        place = entry.place
+        # Of a grid, a cell or its caption; of anything else, no table's.
+        block = place.block if (place.element, place.block) in grids else None
+        made.append(
+            SheetCorrection(
+                element_id=place.element,
+                block=block,
+                row=place.row,
+                column=place.column,
+                read=_shown(entry.read),
+                now=_shown(entry.now),
+                at=entry.at,
+                page=pages.get(place.element),
+            )
+        )
+    return made
+
+
+_STATUS = {
+    "open": "",
+    "looked_at": "Left as read by you",
+    "changed": "You changed what it names",
+}
+
+
+def _status(one: corrected.Standing) -> str:
+    """Where a finding stands, as its row in a table says it."""
+    if one.state == "holds":
+        said = "Adds up with your change"
+    elif one.state == "gone":
+        said = "No longer found with your change"
+    else:
+        said = _STATUS[one.state]
+    if one.new:
+        return "; ".join(filter(None, ("Found after your changes", said)))
+    return said
+
+
+def _as_written(taken: Taken, *, as_read: bool) -> list[corrected.Standing]:
+    """Where each finding stands, its rows numbered as the tables are written:
+    with the added ones among them."""
+    rows: dict[tuple[str, int], tuple[int | str, ...]] = (
+        {}
+        if as_read
+        else {
+            (one.element, one.block): one.rows
+            for one in corrected.changed_tables(
+                taken.result.elements, taken.asked.entries
+            )
+        }
+    )
+    made: list[corrected.Standing] = []
+    for one in taken.standing(as_read=as_read):
+        finding = one.finding
+        if names := rows.get((finding.element or "", finding.block or 0)):
+            named = [*(finding.rows or []), *(finding.rows_added or [])]
+            written = sorted(names.index(row) + 1 for row in named if row in names)
+            update = {"rows": written or None, "rows_added": None}
+            one = replace(one, finding=finding.model_copy(update=update))
+        made.append(one)
+    return made
+
+
+def _sheet_findings(
+    taken: Taken, sheets: Sequence[SheetTable], *, as_read: bool
+) -> list[ExportFinding]:
+    """Every finding, where it stands, its rows as the tables are written."""
+    grids = {
+        (one.element_id, one.block)
+        for one in sheets
+        if one.table is not None and one.block is not None
+    }
+    made: list[ExportFinding] = []
+    for one in _as_written(taken, as_read=as_read):
+        finding = one.finding
+        key = (finding.element or "", finding.block or 0)
+        made.append(
+            ExportFinding(
+                kind=Kind(finding.kind),
+                page=None if finding.whole_document else finding.page,
+                element_id=finding.element or "",
+                block=finding.block if key in grids else None,
+                rows=tuple(finding.rows or ()),
+                columns=tuple(finding.columns or ()),
+                # As the workbook calls it, which counts what it judged of.
+                check="table" if finding.check == "tables" else finding.check,
+                reason=_shown(finding.reason),
+                found=_shown(finding.found or ""),
+                expected=_shown(finding.expected or ""),
+                status=_status(one),
+                settled=one.state != "open",
+            )
+        )
+    # The places said under their check, and not marked, are findings too.
+    made += [
+        ExportFinding(
+            kind=Kind.COULD_NOT_BE_JUDGED,
+            page=place.page,
+            element_id=place.element or "",
+            block=place.block if (place.element, place.block) in grids else None,
+            check=check.id,
+            reason=_shown(place.reason),
+        )
+        for check in taken.asked.checks
+        for place in check.unjudged or []
+    ]
+    return made
+
+
+_STATES = {"done": "Done", "incomplete": "In part", "could_not_run": "Could not run"}
+
+
+def _checks_sheet(taken: Taken) -> ExtraSheet:
+    """What was checked of the document as it was read, and how far."""
+    rows = [
+        (
+            _shown(check.name),
+            _STATES[check.state],
+            _shown(check.why or _gathered(check)),
+        )
+        for check in taken.asked.checks
+    ]
+    return ExtraSheet("Checks", [("Check", "State", "Why"), *rows])
+
+
+def _tables_of(taken: Taken, *, as_read: bool) -> dict[str, Any]:
+    """What both exports are given."""
+    sheets = _sheets(taken, as_read=as_read)
+    # As read, nothing a person typed is in any sheet or file.
+    changes = [] if as_read else _sheet_changes(taken, sheets)
+    # The export says how many are settled itself.
+    return {
+        "source": sheets,
+        "findings": _sheet_findings(taken, sheets, as_read=as_read),
+        "corrections": changes or None,
+        "apply_corrections": not as_read,
+        "notes": _notes(taken, as_read=as_read, counted=False),
+        "extra_sheets": [_checks_sheet(taken)],
+    }
+
+
+def xlsx(taken: Taken, *, as_read: bool) -> bytes:
+    return to_xlsx(**_tables_of(taken, as_read=as_read))
+
+
+def csv_zip(taken: Taken, *, as_read: bool) -> bytes:
+    """The CSV files, in one zip."""
+    made = to_csv(**_tables_of(taken, as_read=as_read))
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in made.items():
+            # With no time of its own, so that the same gives the same.
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, content)
+    return held.getvalue()
+
+
+def result_file(taken: Taken) -> bytes:
+    """The result as read: the file as it is, byte for byte. Of a reading that did
+    not reach the end, what was not read stands in it as failed elements, as the
+    pipeline writes a part it could not read, so that a program sees it."""
+    if not (taken.asked.gaps.parts or taken.asked.gaps.pages):
+        return taken.content
+    result = taken.result
+    text = to_markdown(result.elements, findings=result.findings, checks=result.checks)
+    return result.model_copy(update={"markdown": text}).model_dump_json().encode()
+
+
+def corrections_file(taken: Taken) -> bytes:
+    """The corrections, which name the JSON they go with by its hash."""
+    asked = taken.asked
+    made = CorrectionsFile(
+        schema_version=corrections.SCHEMA_VERSION,
+        document=asked.document,
+        result=f"sha256:{hashlib.sha256(result_file(taken)).hexdigest()}",
+        revision=asked.revision,
+        corrections=asked.entries,
+    )
+    return (made.model_dump_json(exclude_none=True, indent=1) + "\n").encode()
+
+
+def file_of(taken: Taken, kind: DownloadKind, *, as_read: bool) -> bytes:
+    match kind:
+        case "json":
+            return result_file(taken)
+        case "corrections":
+            return corrections_file(taken)
+        case "markdown":
+            return markdown(taken, as_read=as_read)
+        case "xlsx":
+            return xlsx(taken, as_read=as_read)
+        case "csv":
+            return csv_zip(taken, as_read=as_read)
+
+
+def checked_again(taken: Taken) -> dict[str, object]:
+    checked = taken.checked
+    read = {finding.id: finding for finding in taken.asked.findings}
+
+    def made(one: corrected.Again) -> CheckedFinding:
+        was = read.get(one.replaces or "")
+        of = was or one.finding
+        assert of is not None  # noqa: S101 - one of them is there
+        assert of.element is not None  # noqa: S101 - and it is a table's
+        table = CheckedTable(element=of.element, block=of.block or 1)
+        return CheckedFinding(
+            replaces=one.replaces,
+            was=was.kind if was else None,
+            table=table,
+            outcome=one.outcome,
+            finding=one.finding,
+        )
+
+    return {
+        "tables": [
+            CheckedTable(element=element, block=block).model_dump()
+            for element, block in checked.tables
+        ],
+        "findings": [
+            made(one).model_dump(mode="json", exclude_none=True)
+            for one in checked.findings
+        ],
+    }
+
+
+# --- The process's end ---
+
+
+def handle(request: dict[str, Any]) -> tuple[dict[str, object], bytes]:
+    """One request of the server's."""
+    with uncollected():
+        asked = Asked.model_validate_json(json.dumps(request))
+        found = taken(asked)
+        if found is None:
+            return {"changed": True}, b""
+        match asked.do:
+            case "offer":
+                return {"offer": offer(found).model_dump(mode="json")}, b""
+            case "check":
+                return {"checked": checked_again(found)}, b""
+            case "file":
+                assert asked.kind is not None  # noqa: S101 - the server's
+                try:
+                    return {}, file_of(found, asked.kind, as_read=asked.as_read)
+                except ExportError as error:
+                    # It names limits and places, and quotes no document.
+                    return {"refused": str(error)}, b""
+
+
+def main() -> None:
+    serve(handle)
+
+
+if __name__ == "__main__":
+    main()

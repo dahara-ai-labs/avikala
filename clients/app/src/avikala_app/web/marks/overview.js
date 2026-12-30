@@ -4,7 +4,14 @@
 
 import { provide } from "../places.js";
 import { icon, sign } from "../signs.js";
-import { places as counted, inWords, unchecked, verdict } from "../state.js";
+import {
+  places as counted,
+  inWords,
+  missedHead,
+  unchecked,
+  unjudgedWords,
+  verdict,
+} from "../state.js";
 import { cutText, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -12,9 +19,9 @@ import {
   FROM_BEFORE,
   kindOf,
   lookFirst,
-  NOT_CHECKED,
   places,
   READ_KINDS,
+  sinceWords,
   summary,
   WORDS,
   wordOf,
@@ -23,12 +30,16 @@ import { what } from "./where.js";
 
 /** @typedef {import("./desk.js").Desk} Desk */
 /** @typedef {import("../types.js").Finding} Finding */
+/** @typedef {import("../types.js").Check} Check */
+/** @typedef {import("../types.js").Unjudged} Unjudged */
 
 // The pages named to look at first; the rest are in the list.
 const FIRST = 8;
 // The places the list draws at once, judged and not (C321).
 const JUDGED = 100;
 const UNJUDGED = 20;
+// Of the places said under a check, those named, and those only counted.
+const SAID = 100;
 
 /** A headline that holds a figure is not set in the display face. @param {string} text */
 export const headline = (text) =>
@@ -42,7 +53,10 @@ function head(desk) {
   if (total === 1) return "One page to look at";
   // Pages with something that still needs a look.
   const open = places(desk.findings).filter((one) => !("state" in one));
-  const marked = new Set(open.map((one) => one.page)).size;
+  const onPages = open.filter((one) => !one.whole_document);
+  const marked = new Set(onPages.map((one) => one.page)).size;
+  // What is left is about the document alone: no page is to be looked at for it.
+  if (open.length && !marked && desk.complete) return verdict(desk.document).head;
   if (!desk.complete) return "Places to look at";
   return `${inWords(marked)} of ${total} pages to look at`;
 }
@@ -71,8 +85,7 @@ export function notChecked(checks) {
   return html`<div class="unchecked">
     <h3>Not everything was checked</h3>
     <ul>${missed.map(
-      (check) => html`<li>${icon("none")}<span>Not checked:
-        ${check.name.charAt(0).toLowerCase() + check.name.slice(1)}.
+      (check) => html`<li>${icon("none")}<span>${missedHead(check)}
         <span dir="auto">${marked(cutText(check.why ?? "", 500).text)}</span></span></li>`,
     )}</ul>
   </div>`;
@@ -90,7 +103,7 @@ function item(desk, finding, at) {
   return html`<li data-key=${key}><button class="found-item" type="button"
     aria-current=${current ? "true" : nothing} @click=${() => desk.go(finding)}>
     ${sign(kind)}<span><strong>${wordOf(finding)}</strong>
-      ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
+      ${sinceWords(finding) ? html`<span class="since">${sinceWords(finding)}</span>` : nothing}
       ${"since" in finding && finding.since ? html`<span class="since">${FROM_BEFORE}</span>` : nothing}
       <span class="quiet" dir="auto">${name ? marked(name) : ""}</span><br />
       <span class="why" dir="auto">${marked(cutText(finding.reason, 300).text)}</span></span>
@@ -102,13 +115,18 @@ function byPage(desk, shown) {
   /** @type {Map<number, Finding[]>} */
   const pages = new Map();
   for (const one of shown) {
-    const of = pages.get(one.page);
+    // Those about the whole document are under their own heading, not their page.
+    const under = one.whole_document ? 0 : one.page;
+    const of = pages.get(under);
     if (of) of.push(one);
-    else pages.set(one.page, [one]);
+    else pages.set(under, [one]);
   }
   let at = 0;
   return [...pages].map(
-    ([number, of]) => html`<section><h3>Page ${number}</h3>
+    ([
+      number,
+      of,
+    ]) => html`<section><h3>${number ? `Page ${number}` : "The whole document"}</h3>
       <ul>${of.map((finding) => item(desk, finding, at++))}</ul></section>`,
   );
 }
@@ -149,6 +167,49 @@ function part(desk, which, list, size) {
   return { shown, ways };
 }
 
+/**
+ * What a check could not judge and is not marked for: one line, the places that are
+ * named by it, and the others where they are asked for, each with a way to it.
+ *
+ * @param {Desk} desk @param {Check} check
+ */
+function unseen(desk, check) {
+  const all = check.unjudged ?? [];
+  if (!all.length) return nothing;
+  const named = all.filter((place) => place.named);
+  const counted = all.filter((place) => !place.named);
+  const where = (/** @type {Unjudged} */ place) =>
+    `Page ${place.page}${place.table ? `, table ${place.table}` : ""}`;
+  const listed = (/** @type {Unjudged[]} */ places, /** @type {boolean} */ why) =>
+    html`<ul>${places.slice(0, SAID).map(
+      (place) => html`<li><button class="button plain" type="button"
+          @click=${() => desk.goToPart(place.page, place.element)}>${where(place)}</button>
+        ${why ? html`<span class="quiet" dir="auto">${marked(cutText(place.reason, 300).text)}</span>` : nothing}
+        ${
+          desk.unreached?.page === place.page &&
+          desk.unreached.element === place.element
+            ? html`<span class="quiet" role="status">It is not drawn here, as the page
+              is very large. The result holds it.</span>`
+            : nothing
+        }</li>`,
+    )}</ul>
+    ${
+      places.length > SAID
+        ? html`<p class="quiet">And ${told(places.length - SAID)} more.</p>`
+        : nothing
+    }`;
+  return html`<div class="gathered">
+    <p>${icon("none")}<span>${unjudgedWords(check)}</span></p>
+    ${named.length ? listed(named, true) : nothing}
+    ${
+      counted.length
+        ? html`<details><summary>${named.length ? "Show the others" : "Show where"}</summary>
+          ${listed(counted, false)}</details>`
+        : nothing
+    }
+  </div>`;
+}
+
 /** @param {Desk} desk */
 function panel(desk) {
   const { checks, findings } = desk.document;
@@ -164,6 +225,7 @@ function panel(desk) {
   // What a person has answered no longer needs a look first.
   const first = lookFirst(desk.findings.filter((one) => !("state" in one)));
   const done = checks.filter((check) => check.state === "done");
+  const said = checks.filter((check) => check.unjudged?.length);
   return html`<section class="found-panel" aria-label="What was found">
     <div class="overhead">
       ${headline(head(desk))}
@@ -189,7 +251,8 @@ function panel(desk) {
             }) => html`<li><button class="button" type="button"
               @click=${() => {
                 const found = desk.findings.find(
-                  (one) => one.page === page && kindOf(one) === kind,
+                  (one) =>
+                    !one.whole_document && one.page === page && kindOf(one) === kind,
                 );
                 if (found) desk.go(found);
               }}>${sign(kind)}Page ${page}<span class="quiet">${told(count)}
@@ -230,9 +293,10 @@ function panel(desk) {
         : nothing
     }
     ${
-      done.length
+      done.length || said.length
         ? html`<section class="checks"><h3>What was checked</h3>
           <ul>${done.map((check) => html`<li>${icon("check")}<span>${check.name}</span></li>`)}</ul>
+          ${said.map((check) => unseen(desk, check))}
         </section>`
         : nothing
     }

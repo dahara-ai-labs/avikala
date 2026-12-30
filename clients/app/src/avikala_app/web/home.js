@@ -2,7 +2,18 @@
 // engine, and the documents it holds, each with its first page.
 
 import { act, ask, documentPath, fetchPicture } from "./api.js";
-import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
+import { wentNotes } from "./corrections/gone.js";
+import {
+  answered,
+  forget,
+  forgetDeleted,
+  notSaved,
+  onNotSaved,
+  ordering,
+  stillThere,
+  unanswered,
+} from "./corrections/held.js";
+import { failureNotes, onFailure } from "./downloads/failed.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
@@ -63,8 +74,11 @@ export function openHome({ container, key, send, give, given }) {
   let closed = false;
   // Whether the app did not answer when the documents were last asked for.
   let silent = false;
-  /** @type {string | undefined} */
-  let notice;
+  // Also what came while another page was shown.
+  let notice = given.notice;
+  if (notice) given.seen = true;
+  // The deletes that are not answered yet.
+  let deleting = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   /** @type {Map<string, ReturnType<typeof pictureStore>>} */
@@ -124,8 +138,6 @@ export function openHome({ container, key, send, give, given }) {
   const behind = new Set(notSaved().map(({ id }) => id));
   // Which request for the list is the latest, so that an older answer is let go.
   let asked = 0;
-  /** @type {Set<string>} */
-  const deleted = new Set();
   /** The page while files are given, and where one was not taken. */
   function takenPage() {
     if (intake.name !== null) {
@@ -153,35 +165,45 @@ export function openHome({ container, key, send, give, given }) {
   /** @param {Listed} listed */
   async function remove(listed) {
     if (!(await confirmDelete(listed.name))) return;
+    ordering([listed.id]);
+    deleting += 1;
+    draw();
     const found = await act(key, send, "DELETE", documentPath(listed.id));
+    deleting -= 1;
     // Deleted on the person's word: what was not saved of it goes unsaid.
     if (found.kind === "ok" || found.kind === "missing") forget(listed.id);
+    if (found.kind === "gone") unanswered([listed.id]);
+    else answered([listed.id]);
     notice = whyNot(found);
     list();
   }
 
   async function removeAll() {
     if (!(await confirmDeleteAll())) return;
+    const all = documents.map((one) => one.id);
+    ordering(all);
+    deleting += 1;
+    draw();
     const found = await act(key, send, "DELETE", "/api/documents");
-    // Where another app holds one, the others are gone: the list says which.
-    if (found.kind === "ok") for (const one of documents) forget(one.id);
+    deleting -= 1;
+    if (found.kind === "gone") unanswered(all);
+    else {
+      // Where another app holds one, the others are gone: the list says which.
+      const left = found.kind === "ok" ? [] : await stillListed();
+      if (left) for (const id of all) if (!left.includes(id)) forget(id);
+      answered(all);
+    }
     notice = whyNot(found);
     list();
   }
 
-  /** Changes that were not saved of a document that was deleted from elsewhere. */
-  const gone = () =>
-    Array.from(
-      deleted,
-      (name) => html`<div class="unsaved field" data-kind="failed" role="alert">
-        ${sign("failed")}
-        <p><bdi>${marked(name)}</bdi> was deleted in another window, so what you had
-          changed in it was not saved, and is gone.</p>
-        <button class="button" type="button" @click=${() => {
-          deleted.delete(name);
-          draw();
-        }}>Close</button></div>`,
+  /** The IDs of the documents that the app has now; `null` where it does not say. */
+  async function stillListed() {
+    const found = /** @type {Awaited<ReturnType<typeof ask<Documents>>>} */ (
+      await ask(key, send, "/api/documents")
     );
+    return found.kind === "ok" ? found.value.documents.map((one) => one.id) : null;
+  }
 
   /** @param {Listed} listed */
   function entry(listed) {
@@ -219,6 +241,7 @@ export function openHome({ container, key, send, give, given }) {
         ${note ? html`<p class="quiet">${note}</p>` : nothing}
       </div>
       ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+      ${deleting && title !== "Samples" ? html`<p class="notice" role="status">Deleting…</p>` : nothing}
       <ul>${listed.map(entry)}</ul>
     </section>`;
   }
@@ -275,7 +298,8 @@ export function openHome({ container, key, send, give, given }) {
               : nothing
           }
         </header>
-        ${gone()}
+        ${wentNotes(draw)}
+        ${failureNotes(draw)}
         ${unsaved()}
         ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
@@ -347,8 +371,9 @@ export function openHome({ container, key, send, give, given }) {
     }
     documents = found.value.documents;
     known = true;
+    stillThere(documents.map((one) => one.id));
     // What was held of a document that was deleted goes with it.
-    for (const name of forgetDeleted(found.value.deleted ?? [])) deleted.add(name);
+    forgetDeleted(found.value.deleted ?? []);
     behind.clear();
     for (const { id } of notSaved()) behind.add(id);
     for (const [id, store] of stores) {
@@ -365,6 +390,8 @@ export function openHome({ container, key, send, give, given }) {
     if (unsettled) again = setTimeout(list, AGAIN);
   }
 
+  // A file whose screen was closed before it failed is said here too.
+  const unheard = onFailure(() => draw());
   // A save that arrives later changes what the list says.
   const unwatch = onNotSaved(() => {
     for (const { id } of notSaved()) behind.add(id);
@@ -382,12 +409,17 @@ export function openHome({ container, key, send, give, given }) {
     /** @param {Taking} next */
     taking(next) {
       intake = next;
+      if (next.notice) {
+        notice = next.notice;
+        next.seen = true;
+      }
       draw();
       // One of several may have been taken in while another was refused.
-      if (next.name === null && next.refused.length) list();
+      if (next.name === null && (next.refused.length || next.notice)) list();
     },
     close() {
       closed = true;
+      unheard();
       unwatch();
       clearTimeout(again);
       for (const store of stores.values()) store.close();

@@ -5,12 +5,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  columnName,
   covering,
   figureColumns,
+  figureText,
   freeColumns,
   isFigure,
   layout,
   move,
+  spoken,
   stepped,
   windowed,
 } from "../../src/avikala_app/web/table/grid.js";
@@ -278,4 +281,141 @@ test("the arrows reach every cell of every added row, and the way back", () => {
       }
     }
   }
+});
+
+test("a column is named by all its heading rows, and by no title over the table", () => {
+  const table = {
+    rows: 4,
+    columns: 3,
+    header_rows: 3,
+    cells: [
+      cell(1, 1, "Fixed assets", { header: true, column_span: 3 }),
+      cell(2, 1, "Item", { header: true, row_span: 2 }),
+      cell(2, 2, "2026", { header: true, column_span: 2 }),
+      cell(3, 2, "£000", { header: true }),
+      cell(3, 3, "", { header: true }),
+      cell(4, 1, "Vans"),
+      cell(4, 2, "12"),
+      cell(4, 3, "14"),
+    ],
+  };
+  assert.deepEqual(
+    [1, 2, 3].map((column) => columnName(table, column)),
+    ["Item", "2026 £000", "2026"],
+  );
+  // As a person put it, where they did.
+  const put = (/** @type {{ row: number, text: string }} */ one) =>
+    one.row === 2 ? `${one.text}!` : one.text;
+  assert.equal(columnName(table, 2, put), "2026! £000");
+  assert.equal(columnName({ ...table, header_rows: 0 }, 2), "");
+});
+
+test("a column's name is the words of the heading cells over it, over made tables", () => {
+  const next = chance(347);
+  for (let made = 0; made < 300; made += 1) {
+    const table = madeTable(next);
+    for (let column = 1; column <= table.columns; column += 1) {
+      const over = table.cells.filter(
+        (one) =>
+          one.row <= table.header_rows &&
+          (one.column_span ?? 1) < Math.max(2, table.columns) &&
+          one.column <= column &&
+          column < one.column + (one.column_span ?? 1),
+      );
+      assert.equal(
+        columnName(table, column),
+        [...new Set(over.map((one) => one.text))].join(" "),
+        JSON.stringify([column, table]),
+      );
+    }
+  }
+});
+
+/** What a screen reader is told of the pieces, as one line. */
+const told = (/** @type {ReturnType<typeof spoken>} */ { pieces }) =>
+  pieces
+    .map(({ before, text, after }) => `${before}${text}${after}`)
+    .join("")
+    .replace(/ +/g, " ")
+    .trim();
+
+test("raised, lowered and struck text is said as what it is", () => {
+  const said = (
+    /** @type {import("../../src/avikala_app/web/types.js").CellPart[]} */ p,
+  ) => told(spoken(p, 100));
+  assert.equal(
+    said([{ text: "10" }, { text: "6", position: "raised" }]),
+    "10 raised 6",
+  );
+  assert.equal(
+    said([{ text: "H" }, { text: "2", position: "lowered" }, { text: "O" }]),
+    "H lowered 2O",
+  );
+  assert.equal(
+    said([{ text: "850.00", struck: true }, { text: " 900.00" }]),
+    "struck out 850.00 end of struck text 900.00",
+  );
+  assert.equal(said([{ text: "5", struck: true }]), "struck out 5");
+  assert.equal(
+    said([
+      { text: "1", struck: true },
+      { text: "2", struck: true, position: "raised" },
+    ]),
+    "struck out 1 raised 2",
+  );
+  // A figure after a raised one is told apart from it.
+  assert.equal(
+    said([{ text: "x" }, { text: "2", position: "raised" }, { text: "5" }]),
+    "x raised 2 then 5",
+  );
+});
+
+test("every character of the parts is shown, or counted as cut", () => {
+  const next = chance(3470);
+  for (let made = 0; made < 300; made += 1) {
+    const parts = Array.from({ length: between(next, 1, 6) }, () => ({
+      text: "abc 12".slice(0, between(next, 1, 6)),
+      ...(next() < 0.4 ? { position: /** @type {const} */ ("raised") } : {}),
+      ...(next() < 0.4 ? { struck: /** @type {const} */ (true) } : {}),
+    }));
+    const all = parts.map((part) => part.text).join("");
+    const most = between(next, 0, 30);
+    const { pieces, left } = spoken(parts, most);
+    const shown = pieces.map((piece) => piece.text).join("");
+    assert.ok(all.startsWith(shown));
+    assert.equal(shown.length + left, all.length);
+    assert.ok(shown.length <= most);
+    for (const piece of pieces) {
+      const part = parts[pieces.indexOf(piece)];
+      assert.equal(piece.position, part.position);
+      assert.equal(piece.struck, part.struck === true);
+    }
+  }
+});
+
+test("a column of figures is told by what is printed in the line of each cell", () => {
+  const cellOf = (/** @type {string} */ text, parts) => ({
+    row: 1,
+    column: 1,
+    text,
+    ...(parts ? { parts } : {}),
+  });
+  assert.equal(figureText(cellOf("1,200.00")), "1,200.00");
+  assert.equal(
+    figureText(
+      cellOf("1,200^2", [{ text: "1,200" }, { text: "2", position: "raised" }]),
+    ),
+    "1,200",
+  );
+  assert.equal(
+    figureText(
+      cellOf("~~850.00~~ 900.00", [
+        { text: "850.00", struck: true },
+        { text: " 900.00" },
+      ]),
+    ),
+    "900.00",
+  );
+  // All of it struck or raised: there is nothing else to go by.
+  assert.equal(figureText(cellOf("~~5~~", [{ text: "5", struck: true }])), "5");
 });

@@ -21,6 +21,12 @@ import { live, panel, progress, progressWords, readAt, sentWords } from "./words
 // Above this many pages one bar stands for them all.
 const SEGMENTS = 40;
 
+/** What is said of what a person asked for.
+ * @param {string} [notice] @param {string} [doing] */
+const outcome = (notice, doing) => html`
+  ${doing ? html`<p class="notice" role="status">${doing}</p>` : nothing}
+  ${notice ? html`<p class="notice" role="alert">${notice}</p>` : nothing}`;
+
 /** How far the reading is. @param {DocumentShape} document */
 function bar(document) {
   const { done, total } = progress(document);
@@ -41,10 +47,11 @@ function bar(document) {
  * @param {DocumentShape} told.document
  * @param {string} [told.now] The name of the one being read now.
  * @param {string} [told.notice] Why what was asked for was not done.
+ * @param {string} [told.doing] What was asked for and is not answered yet.
  * @param {string} told.copied The command that was just copied.
  * @param {Acts} told.acts
  */
-export function readingPanel({ document, now, notice, copied, acts }) {
+export function readingPanel({ document, now, notice, doing, copied, acts }) {
   const said = panel(document, now);
   if (!said) return null;
   const { head, text, also, action, command } = said;
@@ -64,7 +71,7 @@ export function readingPanel({ document, now, notice, copied, acts }) {
           </button></div>`
         : nothing
     }
-    ${notice ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+    ${outcome(notice, doing)}
     <div class="acts">
       ${
         action === "read"
@@ -83,15 +90,16 @@ export function readingPanel({ document, now, notice, copied, acts }) {
  * @param {DocumentShape} document
  * @param {Acts} acts
  * @param {string} [notice]
+ * @param {string} [doing]
  */
-export const finishedActs = (document, acts, notice) =>
+export const finishedActs = (document, acts, notice, doing) =>
   html`${
     document.findings.failed
       ? html`<button class="button" type="button" @click=${acts.read}>Read it again</button>`
       : nothing
   }
   <button class="button plain" type="button" @click=${acts.remove}>Delete</button>
-  ${notice ? html`<p class="notice" role="alert">${notice}</p>` : nothing}`;
+  ${outcome(notice, doing)}`;
 
 provide("progress", (context) => {
   const { document, chosen, stop } = /**

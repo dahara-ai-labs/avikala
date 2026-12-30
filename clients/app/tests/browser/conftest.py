@@ -58,6 +58,25 @@ _LATE = """((most) => {
 })"""
 
 
+# CI runs the tests of each browser in two halves, side by side: 1 or 2, and all of
+# them if unset. Every other test, so that the long files are shared out.
+_HALF = os.environ.get("AVIKALA_APP_HALF", "")
+if _HALF not in ("", "1", "2"):
+    raise pytest.UsageError(f"AVIKALA_APP_HALF is 1 or 2, not {_HALF!r}")
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    if not _HALF:
+        return
+    here = [one for one in items if one.path.is_relative_to(Path(__file__).parent)]
+    others = here[int(_HALF) % 2 :: 2]
+    config.hook.pytest_deselected(items=others)
+    left_out = set(others)
+    items[:] = [one for one in items if one not in left_out]
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "browser_name" in metafunc.fixturenames:
         metafunc.parametrize("browser_name", BROWSERS, scope="module")

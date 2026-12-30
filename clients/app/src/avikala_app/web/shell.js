@@ -71,15 +71,18 @@ const taking = intake({
   open: (id) => {
     location.hash = `doc=${encodeURIComponent(id)}`;
   },
-  again: (id, held) => askAgain(key, send, id, held),
+  unsaved: () => notSaved().map(({ id }) => id),
+  again: (id, held, unsaved) => askAgain(key, send, id, held, unsaved),
   noKey: showNoKey,
 });
 
 /** @param {File[]} files */
 function give(files) {
   // What is being taken in, and what is not, is said on the home page.
-  if (wanted().id) location.hash = "";
-  taking.give(files);
+  if (!wanted().id) return taking.give(files);
+  // Once the document is left, so that what was not saved of it is known.
+  addEventListener("hashchange", () => taking.give(files), { once: true });
+  location.hash = "";
 }
 
 watchDrops(window, {
