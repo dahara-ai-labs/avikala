@@ -795,13 +795,21 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     };
   }
 
+  // The screen is on its way, so that a second press opens no other.
+  let taking = false;
+
   /** Open the files of the document. What is typed or on its way is saved first;
    * what still is not is said there. */
   async function download() {
-    if (document.querySelector("dialog.take")) return;
+    if (taking || document.querySelector("dialog.take")) return;
     // A field that a key still waits for would open behind the screen.
     fixes.unwish();
-    await fixes.settled();
+    taking = true;
+    try {
+      await fixes.settled();
+    } finally {
+      taking = false;
+    }
     if (leaving.signal.aborted || !shown) return;
     openDownloads({
       key,
