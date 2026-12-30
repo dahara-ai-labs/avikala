@@ -252,6 +252,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   // Whether the line at hand is kept in sight as what is around it changes: from when
   // it is shown until the person scrolls away from it, or goes to a page.
   let kept = false;
+  // Where the app itself left the text, and a table's own frame in it, scrolled to.
+  /** @type {WeakMap<Element, number>} */
+  const placed = new WeakMap();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   /** @type {EngineAt | undefined} The engine of this start of the app. */
@@ -435,6 +438,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       // What was changed stays in sight beside the way on.
       const changed = view === "side" ? textNode() : null;
       changed?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      placedHere();
       bringCell();
       placePanel();
       return;
@@ -1487,7 +1491,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     one(".texts").addEventListener(
       "scroll",
       (event) => {
-        if (event.target !== event.currentTarget) ribbon();
+        const { target, currentTarget } = event;
+        if (kept) lookedAway(/** @type {Element} */ (target));
+        if (target !== currentTarget) ribbon();
       },
       { ...listen, capture: true, passive: true },
     );
@@ -1965,6 +1971,11 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
    */
   function steady(change) {
     const pane = one(".texts");
+    // Before the browser has told of a scroll, and before anything is moved here.
+    if (kept) {
+      const frame = lineAtHand().cell?.closest(".frame");
+      for (const scrolled of [frame, pane]) if (scrolled) lookedAway(scrolled);
+    }
     const top = pane.getBoundingClientRect().top;
     // At the very top nothing is above what is seen.
     const anchor = pane.scrollTop
@@ -1981,6 +1992,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       const moved = anchor.getBoundingClientRect().top - was;
       if (Math.abs(moved) >= 0.5) pane.scrollTop += moved;
     }
+    placedHere();
     // A long and wide table may have got a frame of its own, which cuts the line off.
     keepLine();
   }
@@ -2477,6 +2489,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       const frame = node.matches("td, th") ? node.closest(".frame.tall") : null;
       bring(one(".texts"), /** @type {HTMLElement} */ (frame ?? node), 0.36);
       if (node.matches("td, th")) bringWithin(node);
+      placedHere();
       keepLine();
     }
     const element = chosen && elementAt(chosen);
@@ -2501,8 +2514,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   function keepLine() {
     if (!kept || view !== "side" || !(chosen || current)) return;
     const pane = one(".texts");
-    const cell = pane.querySelector(".edit") ?? textNode();
-    const line = cell?.closest("tr") ?? cell;
+    const { cell, line } = lineAtHand();
     if (!cell || !line) return;
     downWithin(line);
     const room = pane.getBoundingClientRect();
@@ -2513,6 +2525,38 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     if (line === cell && found.height > room.bottom - top) return;
     if (under > 0) pane.scrollTop += Math.ceil(Math.min(under, found.top - top));
     else if (found.top < top) pane.scrollTop -= Math.ceil(top - found.top);
+    placedHere();
+  }
+
+  /** The cell or part that is typed in, or else the marked one, and its line. */
+  function lineAtHand() {
+    const cell = one(".texts").querySelector(".edit") ?? textNode();
+    return { cell, line: cell?.closest("tr") ?? cell };
+  }
+
+  /** Note where the app has scrolled to, to know it from where a person goes. */
+  function placedHere() {
+    const pane = one(".texts");
+    placed.set(pane, pane.scrollTop);
+    const frame = lineAtHand().cell?.closest(".frame");
+    if (frame) placed.set(frame, frame.scrollTop);
+  }
+
+  /**
+   * Take a scroll that is not the app's own, and that leaves the line cut or out of
+   * sight, for the person's, also where no wheel, bar or key says so: a search in the
+   * page and a screen reader scroll too. One that keeps the line in sight may be the
+   * browser's, which holds still what is shown as what is above it changes.
+   *
+   * @param {Element} scrolled The pane, or a table's own frame.
+   */
+  function lookedAway(scrolled) {
+    const { line } = lineAtHand();
+    if (!line || !scrolled.contains(line)) return;
+    if (Math.abs(scrolled.scrollTop - (placed.get(scrolled) ?? 0)) < 1) return;
+    const view = scrolled.getBoundingClientRect();
+    const found = line.getBoundingClientRect();
+    if (found.top < view.top - 1 || found.bottom > view.bottom + 1) kept = false;
   }
 
   /** The height of the headings that are held over `node`, a cell below them.

@@ -733,6 +733,43 @@ def test_what_a_person_scrolled_away_from_is_not_brought_back(open_tab: Open) ->
         assert page.evaluate("document.querySelector('.texts').scrollTop") == 0
 
 
+@pytest.mark.parametrize(
+    "jump",
+    [
+        # To the document's first page, as a search in the page or a screen reader.
+        "document.querySelector('.texts .page').scrollIntoView()",
+        # Within the table's own frame.
+        "document.querySelector('.texts .frame.tall tbody tr').scrollIntoView()",
+    ],
+)
+def test_a_jump_away_from_the_line_by_other_means_is_not_taken_back(
+    open_tab: Open, jump: str
+) -> None:
+    """Neither wheel nor key nor bar says that a person went there."""
+    tab = open_tab(width=1280, height=800)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=2.1")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _line_is_whole(page)
+        page.evaluate(jump)
+        page.wait_for_timeout(200)
+        where = """() => [".texts", ".texts .frame.tall:has([aria-current])"]
+          .map((one) => document.querySelector(one).scrollTop)"""
+        stood = page.evaluate(where)
+        assert max(page.evaluate(_COVERED)) > 1, "the jump led nowhere"
+        page.evaluate(
+            "document.querySelector('.dock .reason').style.paddingBottom = '40px'"
+        )
+        page.wait_for_timeout(300)
+        assert page.evaluate(where) == stood
+        # The next step takes the line up again.
+        page.keyboard.press("k")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
+        _line_is_whole(page)
+    _clean(tab)
+
+
 # Whether what has the focus is an entry of the list, in sight, that holds ``words``.
 _AT = """(words) => {
   const held = document.activeElement;
