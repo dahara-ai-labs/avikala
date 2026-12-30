@@ -105,8 +105,9 @@ class AvikalaLoader(BaseLoader):
     first piece is given, with the source, the SHA-256 of the document's bytes
     and its ``avikala.pipeline.details.Details``. It runs in the thread that runs
     the load, under ``aload`` in the event loop's, so it must be quick, and it is
-    no coroutine function. What it raises ends the load. It is not called for a
-    document that was not read, or whose details could not be taken out.
+    no coroutine or generator function. What it raises ends the load. It is not
+    called for a document that was not read, or whose details could not be taken
+    out.
     ``personal`` names the kinds of personal value that this list is to hold,
     such as ``("email",)``; the pieces are the same with it or without.
     """
@@ -142,10 +143,10 @@ class AvikalaLoader(BaseLoader):
                 f"personal names kinds, each one of {', '.join(PERSONAL_KINDS)}, "
                 'as in ("email",)'
             )
-        if on_details is not None and not _is_function(on_details):
+        if on_details is not None and not _runs_when_called(on_details):
             raise TypeError(
-                "on_details is a function, and not a coroutine function, of the "
-                "source, the document's SHA-256 and its details"
+                "on_details is a function of the source, the document's SHA-256 and "
+                "its details, and no coroutine or generator function"
             )
         if named and on_details is None:
             raise ValueError(
@@ -208,11 +209,21 @@ class AvikalaLoader(BaseLoader):
             self._on_details(*told)
 
 
-def _is_function(given: object) -> bool:
-    """Whether ``given`` can be called and waited for by calling it alone."""
-    # An object's own `__call__` may be the coroutine function.
-    called = (given, type(given).__call__) if callable(given) else ()
-    return bool(called) and not any(map(inspect.iscoroutinefunction, called))
+# A call of one of these gives something to wait for or to step through, and runs
+# nothing of it.
+_NOT_RUN_BY_A_CALL = (
+    inspect.iscoroutinefunction,
+    inspect.isgeneratorfunction,
+    inspect.isasyncgenfunction,
+)
+
+
+def _runs_when_called(given: object) -> bool:
+    if not callable(given):
+        return False
+    # An object's own `__call__` may be such a function.
+    called = (given, type(given).__call__)
+    return not any(is_one(each) for each in called for is_one in _NOT_RUN_BY_A_CALL)
 
 
 class _Load:

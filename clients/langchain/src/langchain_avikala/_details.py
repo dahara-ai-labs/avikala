@@ -3,8 +3,9 @@ metadata, and the list for ``on_details``.
 
 The rules and the flat facts are the pipeline's own
 (``avikala.pipeline.details``), so that the command and the loader say the same
-of the same result. The pieces never hold a detail's value but as the edges of a
-range of dates, and are the same whatever personal values the list is to have.
+of the same result. The keys made here hold no detail's value but the edges of a
+range of dates; a piece's text and its ``section`` are as the document was read.
+The pieces are the same whatever personal values the list is to have.
 """
 
 import logging

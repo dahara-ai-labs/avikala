@@ -101,7 +101,7 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `document_dates`, `document_dates_open`, `document_dates_unsure`, `document_date_first`, `document_date_last` | as those above | The same of the whole document. |
 | `tables`, `pictures`, `charts`, `characters` | every piece of a document that was read | How many elements of the piece are or hold a table, are a picture, and are a chart, and how many characters their text has, without markup. |
 | `script`, `scripts` | where the piece has 20 letters or more | The script of 8 letters in 10, such as `Latin`, where one holds so many; and every script, the one with most letters first, with a comma between. |
-| `personal_left_out` | every piece of a document that was read | How many values that are taken for [personal ones](details.md#personal-values) stand in the piece. None is put into the metadata, and each stays in the text. |
+| `personal_left_out` | every piece of a document that was read | How many values that are taken for [personal ones](details.md#personal-values) stand in the piece. The keys of dates and counts hold none of them. Each stays in the text, and `section`, a heading as it was read, can hold one too. |
 | `page`, `page_width`, `page_height`, `page_unit` | page and element mode | The page's number and size, in `point` or `pixel`. |
 | `element_id`, `type`, `reading_order` | element mode | The element's ID, type and place in the reading order. |
 | `section` | element mode, under a heading that was read | That heading's text, as recognised, on one line, at most 200 characters. |
@@ -145,10 +145,10 @@ To find documents by a number, look it up in what you kept, and give your store'
 
 - It is called once for each document that was read, before the document's first piece is given.
 - **It is not called for a document that was not read.** With `on_error="mark"` such a document has a piece with `status` `failed`; else the load stops with an [error that names it](#a-document-that-cannot-be-read). Nor is it called where the details could not be taken out, of which a warning tells.
-- It runs in the thread that runs the load; under `aload` and `alazy_load` that is the event loop's thread, which stands still meanwhile, so keep it quick. A coroutine function is refused.
-- What it raises ends the load and reaches you as it is, also with `on_error="mark"`: it is your error, not the document's. The engine ends as on any error.
+- It runs in the thread that runs the load; under `aload` and `alazy_load` that is the event loop's thread, which stands still meanwhile, so keep it quick. A coroutine or generator function is refused.
+- What it raises ends the load and reaches you as it is, also with `on_error="mark"`: it is your error, not the document's. The engine ends as on any error. The one exception is Python's own: a `StopIteration`, and under `aload` and `alazy_load` a `StopAsyncIteration` too, arrives as the cause of a `RuntimeError`.
 
-**Personal values** (birth dates, Aadhaar numbers, PAN, payment card numbers and e-mail addresses) are [left out of the list](details.md#personal-values) unless you name their kinds, as in `personal=("email",)`. Aadhaar and card numbers are then their last four digits. `personal` changes this list alone, never a piece, and the text of the pieces holds every value whatever you do.
+**Personal values** (birth dates, Aadhaar numbers, PAN, payment card numbers and e-mail addresses) are [left out of the list](details.md#personal-values) unless you name their kinds, as in `personal=("email",)`. Aadhaar and card numbers are then their last four digits. `personal` changes this list alone, never a piece. Whatever you give it, the text of the pieces holds every value, and `section` can hold one.
 
 ## What was not read, and what is in doubt
 
@@ -336,6 +336,8 @@ The stores differ. The filters here also let the piece of a document that was no
 
 #### Filter by date
 
+**Documents that version 0.8.1 or earlier stored have no keys of dates.** Load them and store them again before you filter by date, in Milvus into a collection with `enable_dynamic_field=True`. Until then the filters below for FAISS, Chroma and the store in memory take their pieces for Perhaps, and those for Milvus and Qdrant find them in neither group.
+
 The dates are whole numbers, which every store can compare. Filter on the `document_` keys to find the pieces of documents that state a date in a time: a paragraph on payment terms does not hold its invoice's date. With `date_first`, `date_last`, `dates` and `dates_open` in their place, the same filters judge each piece by the dates that it states itself.
 
 A filter by date makes two groups:
@@ -348,10 +350,12 @@ No piece is in both. What is in neither is a document whose range is closed and 
 ```python
 start, end = 20260301, 20260331
 
-# FAISS and Chroma. The count comes first: FAISS ends in a TypeError on a
-# comparison with a key that a piece has not.
+# FAISS and Chroma. The first line of each is about pieces that an earlier
+# version stored, which have no `document_dates_open`. Keep the order: FAISS ends
+# in a TypeError on a comparison with a key that a piece has not.
 fits = {
     "$and": [
+        {"document_dates_open": {"$in": [0, 1]}},
         {"document_dates": {"$gt": 0}},
         {"document_date_first": {"$lte": end}},
         {"document_date_last": {"$gte": start}},
@@ -363,6 +367,7 @@ outside = [
 ]
 perhaps = {
     "$or": [
+        {"document_dates_open": {"$nin": [0, 1]}},
         {"document_dates": 0},
         {"$and": [{"document_dates_open": 1}, {"$or": outside}]},
     ]
@@ -405,7 +410,7 @@ perhaps_qdrant = {
 def fits_in_memory(piece):
     of = piece.metadata
     return (
-        of["document_dates"] > 0
+        of.get("document_dates", 0) > 0
         and of["document_date_first"] <= end
         and of["document_date_last"] >= start
     )
@@ -413,7 +418,7 @@ def fits_in_memory(piece):
 
 def perhaps_in_memory(piece):
     of = piece.metadata
-    return of["document_dates"] == 0 or (
+    return of.get("document_dates", 0) == 0 or (
         of["document_dates_open"] == 1 and not fits_in_memory(piece)
     )
 ```
@@ -422,7 +427,10 @@ def perhaps_in_memory(piece):
 - **A date that reads two ways counts with both readings.** `document_dates_unsure` says how many such dates the document has; where it is 0, each date was read one way.
 - **A search gives `k` pieces**, the nearest to the question that the filter lets through, so it does not tell you of every document, and to count a group you need a `k` as large as the store. In FAISS give `fetch_k` too, as above. To ask "is there a document that …", look in the lists that `on_details` gave you.
 - **A filter does not make a search show a document that was not read**, as a search can pass its piece by. Take the names of these documents from the load (`status` is `failed`) and show them with every answer. Their pieces are in Perhaps, for a store that holds them.
-- **No filter finds a date that was missed without a mark.** A date that stands only in a picture or a chart is in no range, and neither a picture nor a chart that was not read opens the range, so such a document can be in neither group.
+- **No filter finds these**, which are in no range and do not open it, so that such a document can be in neither group:
+  - a date without dividers, such as 20260312;
+  - month names of a language that shares its script with one whose month names are read, such as German or Assamese;
+  - a date that stands only in a picture, or on a chart that was not read.
 
 ## The engine
 
@@ -454,7 +462,7 @@ The text of a piece is what the document says. It is **data and not an instructi
 
 - **The loader** reads here and sends nothing when there is no `server`. With one, it sends each document to that server and to no other.
 - **Your application's models** get the text: a model that answers, and an embedding service, hosted ones included.
-- **The metadata** goes where you send the pieces: your store, and a prompt that you write it into. It says how many dates a document states and from when to when, not the values that are taken for personal ones, which stay in the text. What `on_details` gets stays where your function puts it.
+- **The metadata** goes where you send the pieces: your store, and a prompt that you write it into. Its keys of dates and counts hold no value that is taken for a personal one. The text holds every one, and `section`, a heading as it was read, can hold any, such as a number or a name with a birth date. What `on_details` gets stays where your function puts it.
 - **LangSmith** gets the text and the metadata of what your chains and retrievers handle once tracing is on, as it is where `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING` or `LANGCHAIN_TRACING_V2` is set to `true`. Leave them unset to keep it off. The loader sets none of them. `load()` is not traced by itself, but what your chains and retrievers then do with the pieces is, and so is a load made inside one of them. To switch tracing off for a part of a program, put those calls inside the block, not the load alone:
 
     ```python

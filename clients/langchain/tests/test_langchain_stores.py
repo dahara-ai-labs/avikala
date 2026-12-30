@@ -200,6 +200,23 @@ def dated(request: pytest.FixtureRequest) -> list[Document]:
     ]
 
 
+def _stored_earlier() -> list[Document]:
+    """The pieces of a document as version 0.8.1 stored them, with no key of a
+    date or a count."""
+    later = ("date", "document_date", "tables", "pictures", "charts", "characters")
+    later += ("script", "personal_left_out")
+    return [
+        Document(
+            id=piece.id,
+            page_content=piece.page_content,
+            metadata={
+                k: v for k, v in piece.metadata.items() if not k.startswith(later)
+            },
+        )
+        for piece in _dated("page", "earlier", "Signed 2026-03-12.")
+    ]
+
+
 def _named(given: list[Document], *names: str) -> set[str]:
     return {str(p.id) for p in given if Path(str(p.metadata["source"])).stem in names}
 
@@ -237,6 +254,10 @@ def _check_the_documents(
     assert {str(p.id) for p in given} - fits - perhaps == _named(given, *NEITHER)
 
 
+# The stores whose filters on the page take a piece that an earlier version stored
+# for one that perhaps fits. In the others it is in neither group.
+EARLIER_IS_PERHAPS = ("faiss", "chroma")
+
 # Milvus alone makes columns from the first piece, so it is given both orders.
 ORDERS = [(store, False) for store in BY_DATE] + [("milvus", True)]
 
@@ -256,11 +277,16 @@ def test_the_documented_filters_by_date_give_the_two_groups(
     on_page = _on_the_page()
     of_the_document = [on_page[name] for name in BY_DATE[store]]
     of_the_piece = list(map(_of_the_piece, of_the_document))
+    earlier = _stored_earlier()
+    earlier_ids = {str(p.id) for p in earlier}
 
-    fits, perhaps, own_fits, own_perhaps = _found(
-        store, given, *of_the_document, *of_the_piece
-    )
+    found = _found(store, [*given, *earlier], *of_the_document, *of_the_piece)
 
+    for fits, perhaps in (found[:2], found[2:]):
+        assert not fits & earlier_ids
+        expected = earlier_ids if store in EARLIER_IS_PERHAPS else set[str]()
+        assert perhaps & earlier_ids == expected
+    fits, perhaps, own_fits, own_perhaps = (group - earlier_ids for group in found)
     _check_the_groups(dated, "document_", fits, perhaps)
     _check_the_documents(dated, fits, perhaps)
     _check_the_groups(dated, "", own_fits, own_perhaps)
@@ -270,17 +296,23 @@ def test_the_documented_filters_by_date_of_the_store_in_memory(
     dated: list[Document],
 ) -> None:
     on_page = _on_the_page()
+    earlier = _stored_earlier()
+    given = [*dated, *earlier]
     store = InMemoryVectorStore.from_documents(
-        dated, DeterministicFakeEmbedding(size=64)
+        given, DeterministicFakeEmbedding(size=64)
     )
 
     fits, perhaps = (
         {
             str(p.id)
-            for p in store.similarity_search("question", k=len(dated), filter=wanted)
+            for p in store.similarity_search("question", k=len(given), filter=wanted)
         }
         for wanted in (on_page["fits_in_memory"], on_page["perhaps_in_memory"])
     )
 
+    earlier_ids = {str(p.id) for p in earlier}
+    assert not fits & earlier_ids
+    assert perhaps >= earlier_ids
+    perhaps -= earlier_ids
     _check_the_groups(dated, "document_", fits, perhaps)
     _check_the_documents(dated, fits, perhaps)

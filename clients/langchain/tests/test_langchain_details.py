@@ -9,7 +9,7 @@ import hashlib
 import logging
 import pickle
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Generator, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Never
@@ -22,7 +22,15 @@ from avikala.result import Result
 from langchain_avikala import AvikalaLoader, _details, _ways
 from langchain_avikala._details import Stated
 from langchain_avikala._pieces import Mode, not_read, pieces
-from langchain_support import MODES, Engines, element, eventually, pdf, result_of
+from langchain_support import (
+    MODES,
+    Engines,
+    element,
+    eventually,
+    finding,
+    pdf,
+    result_of,
+)
 
 # On every piece of a document that was read.
 ON_EVERY_PIECE = (
@@ -160,6 +168,35 @@ def test_the_piece_of_a_page_itself_counts_nothing_of_its_elements() -> None:
     assert empty_page.metadata["dates"] == 0
     assert empty_page.metadata["characters"] == 0
     assert empty_page.metadata["document_dates"] == 1
+
+
+def test_the_piece_of_a_page_with_elements_does_not_count_them_again() -> None:
+    result = result_of(
+        [element(1, 1, "paragraph", "Signed 2026-03-12.")],
+        findings=[finding(1)],
+    )
+
+    _, about_the_page = of(result, "element")
+
+    assert about_the_page.metadata["type"] == "page"
+    assert about_the_page.metadata["dates"] == 0
+    assert about_the_page.metadata["characters"] == 0
+    assert about_the_page.metadata["document_dates"] == 1
+
+
+def test_a_heading_can_hold_a_personal_value_and_no_key_of_a_date_or_count() -> None:
+    heading = "PAN: ABCPD1234E"
+    result = result_of(
+        [
+            element(1, 1, "section_heading", heading),
+            element(1, 2, "paragraph", "Signed 2026-03-12."),
+        ]
+    )
+
+    _, under_it = of(result, "element")
+
+    assert under_it.metadata["section"] == heading
+    assert not [v for v in details_of(under_it).values() if "ABCPD" in str(v)]
 
 
 def test_a_whole_document_s_own_dates_are_the_document_s() -> None:
@@ -341,22 +378,57 @@ class ToldLater:
         pass
 
 
+def told_in_turn(source: str, sha: str, details: Details) -> Generator[None]:
+    yield
+
+
+async def told_later_in_turn(
+    source: str, sha: str, details: Details
+) -> AsyncGenerator[None]:
+    yield
+
+
+class ToldInTurn:
+    def __call__(self, source: str, sha: str, details: Details) -> Generator[None]:
+        yield
+
+
 @pytest.mark.parametrize(
     "function",
-    [told_later, partial(told_later), ToldLater()],
-    ids=["function", "partial", "object"],
+    [
+        told_later,
+        partial(told_later),
+        ToldLater(),
+        told_in_turn,
+        partial(told_in_turn),
+        ToldInTurn(),
+        told_later_in_turn,
+    ],
+    ids=[
+        "coroutine",
+        "partial coroutine",
+        "coroutine object",
+        "generator",
+        "partial generator",
+        "generator object",
+        "async generator",
+    ],
 )
-def test_on_details_is_no_coroutine_function(function: Any) -> None:
-    with pytest.raises(TypeError, match="not a coroutine function"):
+def test_on_details_is_no_function_that_a_call_does_not_run(function: Any) -> None:
+    with pytest.raises(TypeError, match="coroutine or generator function"):
         AvikalaLoader("a.pdf", on_details=function)
 
 
 @pytest.fixture
 def two(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """Two documents, which a reader that needs no engine reads: each states a
-    date and an e-mail address."""
+    date, and three personal values, an e-mail address, a PAN and a birth date."""
     result = result_of(
-        [element(1, 1, "paragraph", "Sent 03/04/2026 by accounts@namuna.example")]
+        [
+            element(1, 1, "paragraph", "Sent 03/04/2026 by accounts@namuna.example"),
+            element(1, 2, "paragraph", "PAN: ABCPD1234E"),
+            element(1, 3, "paragraph", "Date of birth: 1990-05-12"),
+        ]
     )
 
     async def answer(self: _ways.Here, *given: object) -> Result:
@@ -396,8 +468,27 @@ def test_on_details_gets_each_document_s_list_before_its_first_piece(
     ]
     [(_, _, details), _] = told
     assert "date" in kinds(details)
-    assert "email" not in kinds(details)
-    assert [(left.kind, left.count) for left in details.left_out] == [("email", 1)]
+    assert not {"email", "pan", "birth_date"} & set(kinds(details))
+    assert left_out(details) == {"email": 1, "pan": 1, "birth_date": 1}
+
+
+def left_out(details: Details) -> dict[str, int]:
+    return {left.kind: left.count for left in details.left_out}
+
+
+def test_on_details_gets_the_personal_kinds_that_are_named_and_no_other(
+    two: list[str],
+) -> None:
+    told: Told = []
+
+    AvikalaLoader(two[0], on_details=teller(told), personal=("email",)).load()
+
+    [(_, _, details)] = told
+    assert "email" in kinds(details)
+    assert not {"pan", "birth_date"} & set(kinds(details))
+    assert left_out(details) == {"pan": 1, "birth_date": 1}
+    assert "ABCPD1234E" not in repr(details)
+    assert "1990" not in repr(details)
 
 
 def test_personal_changes_the_list_and_never_a_piece(two: list[str]) -> None:
@@ -407,9 +498,9 @@ def test_personal_changes_the_list_and_never_a_piece(two: list[str]) -> None:
     asked = AvikalaLoader(two, on_details=teller(told), personal=["email"]).load()
 
     assert [p.metadata for p in asked] == [p.metadata for p in plain]
-    assert plain[0].metadata["personal_left_out"] == 1
+    assert plain[0].metadata["personal_left_out"] == 3
     assert "email" in kinds(told[0][2])
-    assert told[0][2].left_out == ()
+    assert "email" not in left_out(told[0][2])
 
 
 def test_the_order_of_dates_reaches_the_pieces_and_the_list(two: list[str]) -> None:
@@ -543,6 +634,34 @@ def test_what_on_details_raises_ends_the_load_as_it_is(
     assert raised.value is theirs
     assert (called, given) == ([two[0]], [])
     assert not [r for r in caplog.records if "was not read" in r.getMessage()]
+
+
+@pytest.mark.parametrize(
+    ("stop", "awaited"),
+    [(StopIteration, False), (StopIteration, True), (StopAsyncIteration, True)],
+    ids=["load", "aload", "aload-async"],
+)
+def test_a_stop_that_on_details_raises_arrives_as_the_cause_of_a_runtime_error(
+    stop: type[Exception], awaited: bool, two: list[str]
+) -> None:
+    # Python makes it one in a generator: the page says so.
+    theirs = stop()
+
+    def told(*given: object) -> None:
+        raise theirs
+
+    loader = AvikalaLoader(two, on_details=told)
+
+    def load() -> None:
+        if awaited:
+            asyncio.run(loader.aload())
+        else:
+            loader.load()
+
+    with pytest.raises(RuntimeError) as raised:
+        load()
+
+    assert raised.value.__cause__ is theirs
 
 
 @pytest.mark.parametrize("awaited", [False, True], ids=["load", "aload"])
