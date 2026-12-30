@@ -1,0 +1,474 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is of another element or state. */
+
+/* B, "Gallery, our voice": the editor's desk after hours. The room is dark in either
+   theme, and what lies in the lamp's light is paper: the person's page, and what was
+   read from it. The ribbon runs between the two in its full colour. The names of the
+   marks and the headlines speak in the serif, in the mark's own colour. What is
+   pressed is ivory in the room and ink on paper, so that blue stays the pencil's. */
+
+:root[data-look="b"] {
+  --room: light-dark(#1b1b1c, #0b0b0c);
+  --ground: var(--room);
+  --panel: var(--room);
+  --round: 4px;
+  --lit: 0 2px 6px rgb(0 0 0 / 0.5), 0 18px 50px rgb(0 0 0 / 0.45);
+  --veil-of: #000000;
+  --veil: calc(0.13 + var(--dark) * 0.07);
+
+  --ink: light-dark(#1b1b1c, #f6f3ec);
+  --ink-2: light-dark(#5f5f63, #aeaca7);
+  --ink-3: light-dark(#86868b, #7d7c79);
+  --on-ink: light-dark(#ffffff, #1b1b1c);
+  --line: light-dark(#e2e2e4, #3b3b3d);
+  --line-strong: light-dark(#808085, #8d8c89);
+
+  --press: var(--ink);
+  --press-over: light-dark(#3d3d40, #ffffff);
+  --on-press: var(--on-ink);
+  --press-text: var(--ink);
+  --focus: light-dark(#1b1b1c, #f6f3ec);
+  --here: var(--ink);
+  --quiet-button: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.11));
+  --quiet-button-over: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.18));
+  --thumb: light-dark(#ffffff, #f6f3ec);
+  --thumb-tab: var(--quiet-button);
+
+  --failed: light-dark(#1b1b1c, #f6f3ec);
+  --doubtful: light-dark(#765800, #ffd60a);
+  --sums: light-dark(#c8280d, #ff6f55);
+  --unjudged: light-dark(#5e5e63, #b9b8b4);
+  --corrected: light-dark(#1b3fe0, #9db0ff);
+  --page-corrected: #1b3fe0;
+  --selected: var(--ink);
+  --tint: calc(9% + var(--dark) * 11%);
+  --field-failed: light-dark(#1b1b1c, #f6f3ec);
+  --on-failed: light-dark(#ffffff, #1b1b1c);
+  --field-unjudged: light-dark(#cfcfd2, #b9b8b4);
+  --field-edge: var(--ink);
+
+  body {
+    background: #1b1b1c;
+  }
+
+  /* The room: dark, whatever the theme. How dark is the theme's. */
+  .app,
+  .home,
+  .home .cover {
+    --room: #1b1b1c;
+    --glass: rgb(27 27 28 / 0.82);
+    --raised: #29292b;
+    --hover: #2f2f31;
+    --ground: var(--room);
+    --panel: var(--room);
+    color-scheme: dark;
+    background: var(--room);
+    color: var(--ink);
+  }
+
+  /* The sheets: paper in the light theme, and dimmed with the lamp in the dark. */
+  .textpane,
+  .stage .half-text,
+  dialog {
+    --panel: light-dark(#ffffff, #1d1d1f);
+    --raised: light-dark(#ffffff, #242426);
+    --hover: light-dark(#f3f3f4, #2e2e31);
+    --knock: var(--panel);
+    color-scheme: var(--theme);
+    background: var(--panel);
+    color: var(--ink);
+  }
+
+  .button.main {
+    font-weight: 600;
+  }
+
+  .switch.views a[aria-current] {
+    color: #1b1b1c;
+  }
+
+  /* --- The bar above --- */
+
+  .app .masthead {
+    min-height: 64px;
+
+    .name h1 {
+      font-size: 1.75rem;
+    }
+  }
+
+  /* --- The page and the text, two sheets on the desk --- */
+
+  .desk {
+    background: var(--room);
+  }
+
+  .textpane {
+    margin-right: 20px;
+    border-radius: 2px 2px 0 0;
+  }
+
+  .thumb {
+    font: 1rem / 1.2 var(--display);
+
+    /* A sign is on paper, as on the page. */
+    .signs .sign {
+      --failed: #1b1b1c;
+      --doubtful: #765800;
+      --sums: #c8280d;
+      --unjudged: #5e5e63;
+      --corrected: #1b3fe0;
+      --ink: #1b1b1c;
+      --knock: #ffffff;
+      background: #ffffff;
+    }
+  }
+
+  .paper {
+    box-shadow: var(--lit);
+  }
+
+  .texts .folio strong {
+    font-size: 5rem;
+  }
+
+  .texts .page {
+    padding-top: 24px;
+  }
+
+  .bands {
+    .now .body {
+      fill-opacity: 1;
+    }
+
+    .hover .body {
+      fill-opacity: 0.34;
+    }
+
+    .over {
+      fill-opacity: 0.16;
+    }
+
+    /* What was blacked out is a black tape, with an edge that is seen in the dark. */
+    .tie[data-kind="failed"] .body {
+      fill: #000000;
+      stroke: #8d8c89;
+      stroke-width: 1.5;
+    }
+
+    .now:not([data-kind]) {
+      --tone: #f6f3ec;
+    }
+  }
+
+  /* --- The mark at hand: on the desk, by the sheets --- */
+
+  .dock {
+    /* As wide as the sheet above it, whose edges its picture keeps to. */
+    margin-right: 20px;
+    padding: 24px 0 22px;
+    background: var(--room);
+
+    .head h2 {
+      font-size: 2.75rem;
+      letter-spacing: -0.026em;
+    }
+
+    .head h2.counted {
+      font-size: 1.875rem;
+    }
+
+    .way {
+      margin-inline: 0;
+      padding-inline: 0;
+      background: var(--room);
+    }
+
+    .peek {
+      box-shadow: var(--lit);
+    }
+  }
+
+  :is(.dock, .stage > header, .contents ol button).field[data-kind] {
+    --g-ink: #f6f3ec;
+    --g-ink-2: #b9b7b1;
+    --g-on-ink: #1b1b1c;
+    --g-ground: var(--room);
+    --g-line: #3b3b3d;
+    --g-line-strong: #8d8c89;
+    --g-hover: #2f2f31;
+  }
+
+  /* --- One at a time --- */
+
+  .one-sheet,
+  .stage {
+    background: var(--room);
+  }
+
+  .contents {
+    --folio: 3.6rem;
+
+    padding-inline: 12px 4px;
+
+    .folio {
+      font-size: 2.75rem;
+    }
+
+    /* In the list the one at hand keeps its full colour. */
+    ol button.field[data-kind] {
+      --g-ground: var(--field);
+      --g-ink: var(--on-field);
+      --g-ink-2: var(--on-field);
+
+      strong {
+        color: var(--on-field);
+      }
+
+      .sign[data-kind] {
+        --kind: var(--on-field);
+      }
+    }
+  }
+
+  .contents[data-digits="3"] {
+    --folio: 5.4rem;
+  }
+
+  .contents[data-digits="4"] {
+    --folio: 7.2rem;
+  }
+
+  .stage {
+    header h2 {
+      font-size: clamp(2.5rem, min(6vw, 9dvh), 5.5rem);
+      line-height: 0.96;
+    }
+
+    header .why {
+      font-size: 1.375rem;
+    }
+
+    .half-page {
+      background: var(--room);
+      padding-block: 0 22px;
+    }
+
+    /* Below the page's own picture, and as wide, so that the two are compared. */
+    .half-text {
+      margin: 0 clamp(16px, 4vw, 56px) 12px;
+      padding: 6px 12px 14px;
+      border-radius: 2px;
+    }
+
+    .end h2 {
+      font-size: clamp(2.75rem, 7vw, 6.5rem);
+    }
+
+    footer {
+      background: var(--room);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  .evidence {
+    box-shadow: none;
+  }
+
+  /* --- Lists and dialogs --- */
+
+  .found-panel {
+    background: var(--raised);
+    --knock: var(--raised);
+    box-shadow: -30px 0 80px rgb(0 0 0 / 0.5);
+  }
+
+  dialog.ask,
+  dialog.take,
+  .keys {
+    border-radius: 6px;
+  }
+
+  dialog.ask h2 {
+    font-size: 1.75rem;
+  }
+
+  dialog.take h2 {
+    font-size: 3.25rem;
+    letter-spacing: -0.03em;
+  }
+
+  dialog.take .formats h3 {
+    font-size: 1.5rem;
+  }
+
+  dialog.take .before,
+  .found-panel .unchecked {
+    border-radius: 4px;
+  }
+
+  /* --- The first screen: the lamp is on one page --- */
+
+  .home {
+    --logo: url("../logo/logo-on-midnight.svg");
+
+    .masthead {
+      min-height: 64px;
+
+      .logo {
+        width: 200px;
+      }
+    }
+  }
+
+  .home .cover:not(.refused) {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 31vw);
+    column-gap: clamp(24px, 4vw, 64px);
+    align-content: center;
+    padding-block: 48px;
+    overflow: hidden;
+
+    h1 {
+      font-size: clamp(3.25rem, min(9vw, 21dvh), 10.5rem);
+      line-height: 0.9;
+    }
+
+    & > * {
+      grid-column: 1;
+    }
+
+    .lead {
+      color: var(--ink-2);
+    }
+
+    .how {
+      margin-top: 14px;
+      color: var(--ink-2);
+    }
+
+    .lit {
+      grid-column: 2;
+      grid-row: 1 / span 3;
+      align-self: start;
+      height: 0;
+      min-height: 100%;
+    }
+
+    .lit .front {
+      display: block;
+      background: #ffffff;
+      box-shadow: var(--lit);
+      transition: translate 240ms var(--ease);
+
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+    }
+
+    .lit:hover .front {
+      translate: 0 -6px;
+    }
+  }
+
+  .issues {
+    position: relative;
+    padding-block: 22px 40px;
+    background: #29292b;
+
+    .front {
+      height: 104px;
+    }
+
+    a {
+      border-radius: 2px;
+    }
+
+    strong {
+      font-size: 1.25rem;
+    }
+  }
+
+  @media (max-width: 1240px) {
+    .app .masthead .name h1 {
+      font-size: 1.5rem;
+    }
+  }
+
+  @media (max-width: 899px) {
+    .app .masthead .name h1 {
+      font-size: 1.25rem;
+    }
+
+    .switch.tabs [aria-pressed="true"],
+    .switch.tabs a[aria-current] {
+      background: #f6f3ec;
+      color: #1b1b1c;
+    }
+
+    .textpane {
+      margin-right: 0;
+    }
+
+    .dock {
+      margin-right: 0;
+      padding: 16px 16px 14px;
+
+      .head h2 {
+        font-size: 2rem;
+      }
+
+      .way {
+        bottom: -14px;
+        margin-inline: -16px;
+        padding-inline: 16px;
+      }
+    }
+
+    .home .cover:not(.refused) {
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: 40px;
+
+      h1 {
+        font-size: 19vw;
+      }
+
+      .lit {
+        display: none;
+      }
+    }
+
+    .stage .half-text {
+      margin-inline: 0;
+    }
+  }
+}
+
+/* The dark theme turns the lamp down: a darker room, and paper that does not glare. */
+@media (prefers-color-scheme: dark) {
+  :root[data-look="b"]:not([data-theme="light"]) :is(.app, .home, .home .cover) {
+    --room: #0b0b0c;
+    --glass: rgb(11 11 12 / 0.82);
+    --raised: #1f1f21;
+    --hover: #28282a;
+  }
+
+  :root[data-look="b"]:not([data-theme="light"]) :is(body, .issues) {
+    background: #161617;
+  }
+}
+
+:root[data-look="b"][data-theme="dark"] {
+  :is(.app, .home, .home .cover) {
+    --room: #0b0b0c;
+    --glass: rgb(11 11 12 / 0.82);
+    --raised: #1f1f21;
+    --hover: #28282a;
+  }
+
+  :is(body, .issues) {
+    background: #161617;
+  }
+}

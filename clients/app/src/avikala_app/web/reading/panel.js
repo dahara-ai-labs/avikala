@@ -101,6 +101,29 @@ export const finishedActs = (document, acts, notice, doing) =>
   <button class="button plain" type="button" @click=${acts.remove}>Delete</button>
   ${outcome(notice, doing)}`;
 
+/**
+ * The same, from a button of its own above both views, which is there at a mark and
+ * on a narrow screen too.
+ *
+ * @param {DocumentShape} document
+ * @param {Acts} acts
+ * @param {string | undefined} notice
+ * @param {string | undefined} doing
+ */
+export const aboutDocument = (document, acts, notice, doing) =>
+  html`<div class="about">
+    <button class="button plain icon" type="button" aria-label="This document"
+      title="This document" popovertarget="about-document">${icon("more")}</button>
+    <div id="about-document" popover @click=${(/** @type {Event} */ event) =>
+      /** @type {HTMLElement} */ (event.currentTarget).hidePopover()}>
+      <button class="button plain" type="button" @click=${() => acts.read(document)}
+        >${icon("again")} Read it again</button>
+      <button class="button plain" type="button" @click=${acts.remove}
+        >${icon("bin")} Delete</button>
+    </div>
+    ${outcome(notice, doing)}
+  </div>`;
+
 provide("progress", (context) => {
   const { document, chosen, stop } = /**
     @type {{ document: DocumentShape, chosen: boolean, stop: () => void }} */ (context);

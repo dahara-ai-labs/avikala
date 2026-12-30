@@ -2,6 +2,7 @@
 // fractions of the result, with outlines that keep their width at every zoom. No box
 // is computed in pixels, so none can drift.
 
+import { gallery } from "../look/look.js";
 import { WORDS } from "../marks/model.js";
 import { icon, sign } from "../signs.js";
 import { html, nothing, svg } from "../vendor/lit-html/lit-html.js";
@@ -56,6 +57,13 @@ export function boxes(number, ratio, elements, marking) {
       const outline = (/** @type {string} */ name) =>
         svg`<rect class=${name} x=${x} y=${y} width=${width} height=${height} />`;
       return svg`<g class=${state} data-at=${at} data-kind=${kind ?? nothing}>
+        ${
+          // The light stays on the part at hand, and the rest of the page steps back.
+          gallery() && marking.chosen(at)
+            ? svg`<path class="veil" fill-rule="evenodd"
+                d=${`M0 0H1V1H0ZM${x} ${y}H${x + width}V${y + height}H${x}Z`} />`
+            : nothing
+        }
         ${outline("ring-halo")}
         ${kind ? [outline("halo"), outline("edge")] : outline("edge plain")}
         ${kind === "does_not_add_up" ? outline("core") : nothing}

@@ -15,6 +15,7 @@ import {
   unanswered,
 } from "./corrections/held.js";
 import { failureNotes, onFailure } from "./downloads/failed.js";
+import { gallery, look } from "./look/look.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
@@ -112,10 +113,21 @@ export function openHome({ container, key, send, give, given }) {
   const chooseButton = (words) =>
     html`<button class="button main" type="button" @click=${choose}>${words}</button>`;
 
+  /** The first sample, large, in the light: what a document looks like here. Its
+   * entry on the shelf is the way to it for the keyboard and a screen reader. */
+  function lit() {
+    const first = documents.find((one) => one.source === "recording");
+    if (look() !== "b" || !first) return nothing;
+    return html`<a class="lit" href=${`#doc=${encodeURIComponent(first.id)}`}
+      tabindex="-1" aria-hidden="true"><span class="front"><img alt=""
+        data-document=${first.id} data-wide="1100" hidden /></span></a>`;
+  }
+
   /** @param {Cover} cover */
   function coverPage({ title, lead, command, note, choose: chooses }) {
     return html`<main class=${chooses ? "cover takes" : "cover"}>
       ${heading(title)}
+      ${chooses ? lit() : nothing}
       ${lead ? html`<p class="lead">${lead}</p>` : nothing}
       ${chooses ? html`<div class="how">${chooseButton("Choose a file")}<p>${note}</p></div>` : nothing}
       ${
@@ -214,7 +226,8 @@ export function openHome({ container, key, send, give, given }) {
     ].filter(Boolean);
     return html`<li>
       <a href=${`#doc=${encodeURIComponent(listed.id)}`}>
-        <span class="front"><img alt="" data-document=${listed.id} hidden /></span>
+        <span class="front"><img alt="" data-document=${listed.id}
+          data-wide=${gallery() ? 560 : 200} hidden /></span>
         <span class="what">
           <strong dir="auto">${marked(listed.name)}</strong>
           <span class="quiet">${about.join(", ")}</span>
@@ -349,7 +362,8 @@ export function openHome({ container, key, send, give, given }) {
       const id = image.dataset.document ?? "";
       const listed = documents.find((one) => one.id === id);
       // An entry's place may hold another document after one is deleted.
-      if (image.dataset.shows === id) continue;
+      const wide = image.dataset.wide ?? "200";
+      if (image.dataset.shows === id && image.dataset.shown === wide) continue;
       if (image.dataset.shows) {
         stores.get(image.dataset.shows)?.release(image);
         delete image.dataset.shows;
@@ -366,7 +380,8 @@ export function openHome({ container, key, send, give, given }) {
         stores.set(id, store);
       }
       image.dataset.shows = id;
-      store.show(image, { page: 1, width: 200, thumb: true }, (url) => {
+      image.dataset.shown = wide;
+      store.show(image, { page: 1, width: Number(wide), thumb: true }, (url) => {
         if (!url || image.dataset.shows !== id) return;
         image.src = url;
         image.hidden = false;

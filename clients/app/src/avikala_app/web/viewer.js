@@ -37,11 +37,12 @@ import { where } from "./marks/where.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
+import { gallery } from "./look/look.js";
 import { place } from "./places.js";
 import { documentActs } from "./reading/acts.js";
 import { announce as say } from "./reading/announce.js";
 import { follow as followReading } from "./reading/follow.js";
-import { finishedActs, readingPanel } from "./reading/panel.js";
+import { aboutDocument, finishedActs, readingPanel } from "./reading/panel.js";
 import {
   live,
   announcement as readingAnnouncement,
@@ -989,6 +990,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           <div class="place" data-place="downloads">${place("downloads", opened, given)}</div>
           <div class="place" data-place="keys">${place("keys", opened, given)}</div>
           ${themeButton(refresh)}
+          ${
+            gallery() && shown?.source === "library" && shown.state === "finished"
+              ? aboutDocument(shown, own.acts, own.said.notice, own.said.doing)
+              : nothing
+          }
         </div>
       </header>
       <nav class="switch tabs" aria-label="What to show">
@@ -1098,9 +1104,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   const readingNow = () =>
     shown ? readingPanel({ document: shown, ...own.said, acts: own.acts }) : undefined;
 
+  /** Whether they stand below the text too: in the gallery they have a place of
+   * their own above both views, and only a reading with a part missing asks for more.
+   * @param {DocumentShape} opened */
+  const beside = (opened) => !gallery() || opened.findings.failed > 0;
+
   /** What can be done with a whole document of the library. */
   const actsNow = () =>
-    shown?.source === "library" && shown.state === "finished"
+    shown?.source === "library" && shown.state === "finished" && beside(shown)
       ? finishedActs(shown, own.acts, own.said.notice, own.said.doing)
       : undefined;
 
@@ -3058,5 +3069,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       document.title = "Avikala";
     },
     show: showView,
+    /** Everything drawn again, as after a change of the look. */
+    redraw: () => {
+      if (!shown) return;
+      refresh();
+      drawOne();
+    },
   };
 }
