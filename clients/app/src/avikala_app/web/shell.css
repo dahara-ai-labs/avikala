@@ -395,12 +395,15 @@ svg.icon {
       margin-right: auto;
     }
 
-    /* Under the names, where it has the whole width. */
+    /* Under the names, where it has the whole width; one line is held for it
+       before there are words, so that nothing below moves as they come. */
     .engine {
       flex-basis: 100%;
       order: 8;
       padding-bottom: 12px;
       font-size: var(--text-s);
+      min-height: 1lh;
+      box-sizing: content-box;
     }
   }
 
