@@ -32,6 +32,7 @@ import json
 import logging
 import re
 import sys
+import unicodedata
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -853,11 +854,11 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
             continue
         read += 1
         totals.update(total.answer for total in checked.totals)
-        figures = _figures_by_column(grid.table)
-        figured += bool(figures)
-        # Beside tables that are summed, only one with figures under one another
-        # is said to have been left: a single figure has no sum.
-        unsummed += not checked.totals and max(figures.values(), default=0) > 1
+        figured += _holds_figures(grid.table)
+        # Beside tables that are summed, only one with amounts under one another
+        # is said to have been left: numbers, dates and codes are not to be added,
+        # and a single amount has no sum.
+        unsummed += not checked.totals and _holds_amounts(grid.table)
         found += _of_shape(grid, checked)
         found += _of_totals(grid, grid.table, checked)
 
@@ -876,18 +877,59 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     return Answer(found, why, partly=read > 0, stated=stated)
 
 
-def _figures_by_column(table: Table) -> Counter[int]:
-    """How many cells below the headings are figures, in each column past the
-    first, in the digits of any script: of a table of them, that no total was
-    recognised is to be said."""
-    found: Counter[int] = Counter()
+def _cells_past_the_first(table: Table) -> Iterator[tuple[int, str]]:
+    """The text of each cell below the headings, past the first column, with its
+    column."""
     for row in range(table.header_rows, table.row_count):
         for column in range(1, table.column_count):
-            if (cell := table.at(row, column)) is None:
-                continue
-            digits = sum(one.isdecimal() for one in cell.text)
-            found[column] += digits > sum(one.isalpha() for one in cell.text)
-    return +found
+            if (cell := table.at(row, column)) is not None:
+                yield column, cell.text
+
+
+def _holds_figures(table: Table) -> bool:
+    """Whether such a cell is a figure, in the digits of any script: of a table of
+    them, that no total was recognised is to be said."""
+    return any(
+        sum(one.isdecimal() for one in text) > sum(one.isalpha() for one in text)
+        for _, text in _cells_past_the_first(table)
+    )
+
+
+def _holds_amounts(table: Table) -> bool:
+    """Whether a column has two amounts or more."""
+    found: set[int] = set()
+    for column, text in _cells_past_the_first(table):
+        if _is_amount(text):
+            if column in found:
+                return True
+            found.add(column)
+    return False
+
+
+# What is written beside an amount that says it is money, but for a currency sign,
+# and what says to which side of an account it goes.
+_CURRENCY = re.compile(
+    r"^(?:rs\.?|inr|tk\.?|usd|eur|gbp) *|(?: *(?:rs\.?|inr|tk\.?|usd|eur|gbp)|/-)$",
+    re.IGNORECASE,
+)
+_SIDE = re.compile(r" *(?:cr|dr)\.?$", re.IGNORECASE)
+_NUMBER = re.compile(r"\d(?:[\d.,' \u00a0]*\d)?")
+_DECIMALS = re.compile(r"([.,])\d{1,2}$")
+
+
+def _is_amount(text: str) -> bool:
+    """A figure with decimals, or one with a currency sign. Not a percentage, a
+    date or a code."""
+    rest, named = _CURRENCY.subn("", _SIDE.sub("", text.strip()))
+    signs = {one for one in rest if unicodedata.category(one) == "Sc"}
+    rest = "".join(one for one in rest if one not in signs).strip(" ()+-\u2212")
+    if not _NUMBER.fullmatch(rest):
+        return False
+    if named or signs:
+        return True
+    # Decimals, and not one of several parts, as the year of a date is.
+    decimals = _DECIMALS.search(rest)
+    return decimals is not None and decimals[1] not in rest[: decimals.start()]
 
 
 # What is said where no sums could be checked for want of a recognised total.

@@ -1217,3 +1217,53 @@ def test_a_table_left_unsummed_beside_one_that_is_summed_is_said(
         {"id": "tables", "name": name, "state": "done"},
         _SUMS | {"state": "incomplete", "why": said},
     ]
+
+
+_DETAILS = {
+    "western": [("Invoice number", "20260317"), ("Date", "17.03.2026"),
+                ("Customer number", "55102")],
+    "short year": [("Date", "17.03.26"), ("Due", "01.04.26"), ("Version", "1.2.3")],
+    "hindi": [("बिल नंबर", "२०२६०३१७"), ("तारीख", "१७.०३.२०२६"), ("ग्राहक", "५५१०२")],
+    "bengali": [("চালান নম্বর", "২০২৬০৩১৭"), ("তারিখ", "১৭.০৩.২০২৬"),
+                ("গ্রাহক", "৫৫১০২")],
+    "rates": [("VAT", "5.00%"), ("CGST", "2.50%"), ("Qty", "12")],
+    "one amount": [("Due", "1,234.50"), ("Order", "55102"), ("Lines", "3")],
+}  # fmt: skip
+
+
+def _beside_a_summed_table(tmp_path: Path, rows: list[tuple[str, str]]) -> Document:
+    summed = _table(*_GOODS, ("Total", "36.50"))
+    other = _table(("Detail", "Value"), *rows) | {"id": "p1-9", "reading_order": 1009}
+    return _findings(tmp_path, other, summed)[0]
+
+
+@pytest.mark.parametrize("rows", _DETAILS.values(), ids=_DETAILS)
+def test_the_details_of_an_invoice_are_not_said_to_be_left_unsummed(
+    tmp_path: Path, rows: list[tuple[str, str]]
+) -> None:
+    document = _beside_a_summed_table(tmp_path, rows)
+
+    assert [one.id for one in document.checks] == ["reading", "tables"]
+
+
+@pytest.mark.parametrize(
+    "amounts",
+    [
+        ["5.00", "2.50"],
+        ["12,50", "1.234,00"],
+        ["₹500", "₹1,23,456"],
+        ["Rs. 500", "450/-"],
+        ["१२.५०", "१,२३४.००"],  # noqa: RUF001
+        ["৳৫০০", "৳৪৫০"],
+        ["(5.00)", "-2.50"],
+        ["$5", "USD 20"],
+        ["5.00 Dr", "1,200.00 Cr"],
+    ],
+)
+def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(
+    tmp_path: Path, amounts: list[str]
+) -> None:
+    rows = [("a", amounts[0]), ("b", amounts[1])]
+    document = _beside_a_summed_table(tmp_path, rows)
+
+    assert [one.id for one in document.checks] == ["reading", "tables", "totals"]
