@@ -183,11 +183,10 @@ def test_the_numbers_agree_as_a_change_gives_a_mark_and_marks_are_settled(
         page.keyboard.press("j")
         page.keyboard.press("j")
         expect(walk).to_have_text("2 of 2")
-        # One answered, then the other: none is left to say.
+        # One answered, which leads to the other, then that: none is left to say.
         page.keyboard.press("a")
         expect(heading).to_contain_text("1 to look at")
         expect(header).to_contain_text("1 place was not read")
-        page.keyboard.press("k")
         expect(walk).to_have_text("1 of 2")
         page.keyboard.press("a")
         expect(heading).not_to_contain_text("to look at")
