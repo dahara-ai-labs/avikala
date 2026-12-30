@@ -624,8 +624,9 @@ svg.icon {
     }
   }
 
+  /* On the sign's side, which is the right whatever way the name runs. */
   li:has(.bin) strong {
-    padding-inline-end: 30px;
+    padding-right: 36px;
   }
 
   li {
@@ -674,6 +675,10 @@ svg.icon {
   .issues {
     --columns: 2;
     column-gap: 20px;
+  }
+
+  .issues li:has(.bin) strong {
+    padding-right: 44px;
   }
 
   .issues .front {

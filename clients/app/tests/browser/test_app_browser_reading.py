@@ -1940,6 +1940,48 @@ def test_delete_is_always_to_be_seen_at_each_document(
     assert tab.errors == []
 
 
+# Names from right to left, from left to right, and of both, long and short.
+_NAMES = [
+    "بینک-اسٹیٹمنٹ-مارچ-۲۰۲۶.pdf",
+    "بل.pdf",
+    "بینک کا کھاتہ statement March 2026 برائے مکان نمبر 14 Corn Street.pdf",
+    "Statement بینک اسٹیٹمنٹ مارچ of the joint savings account.pdf",
+    "statement-of-account-for-the-joint-savings-account-2026.pdf",
+]
+
+
+@pytest.mark.parametrize("width", [1440, 1100, 390, 320])
+def test_no_name_in_any_script_runs_under_the_sign_to_delete(
+    open_tab: Open, width: int
+) -> None:
+    """A press at the start of a name is to open the document."""
+    tab = open_tab(width=width, height=844)
+    with app_with() as app:
+        for at, name in enumerate(_NAMES):
+            held = _SAMPLE_INVOICE.read_bytes().replace(
+                b"%%EOF", b"%%%%EOF\n%%%d" % at, 1
+            )
+            read(app, taken(app, scripted([{"replay": "invoice"}], held), name))
+        page = home(tab, app)
+        entries = page.get_by_role("region", name="Your documents").get_by_role(
+            "listitem"
+        )
+        expect(entries).to_have_count(len(_NAMES))
+        for entry in entries.all():
+            over = entry.evaluate(
+                """(entry) => {
+              const name = document.createRange();
+              name.selectNodeContents(entry.querySelector("strong"));
+              const sign = entry.querySelector(".bin").getBoundingClientRect();
+              return [...name.getClientRects()].filter((one) =>
+                one.right > sign.left && one.left < sign.right
+                && one.bottom > sign.top && one.top < sign.bottom).length;
+            }"""
+            )
+            assert over == 0, entry.inner_text()
+    assert tab.errors == []
+
+
 def test_the_documents_pictures_are_as_large_as_shown_and_come_as_they_are_near(
     open_tab: Open,
 ) -> None:
