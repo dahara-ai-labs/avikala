@@ -61,10 +61,21 @@ test-python:
 test-mcp $AVIKALA_MCP_OTHER_SYSTEM=(if os_family() == "windows" { "posix" } else { "windows" }):
     uv run --locked pytest clients/mcp/tests --cov-config=clients/mcp/coverage.toml
 
+# Run the LangChain loader's tests alone, as CI's mcp job does on Windows, where
+# those that need the local engine are skipped
+test-langchain:
+    uv run --locked pytest clients/langchain/tests --no-cov
+
 # Run the tests of how the LangChain loader's local engine ends, which CI's mcp
 # job runs on macOS too, where alone the local engine runs
 test-langchain-engine:
     uv run --locked pytest clients/langchain/tests/test_langchain_engine.py --no-cov
+
+# Run the LangChain loader against three running servers, one whose jobs end
+# succeeded, one partial and one failed, counting the jobs of the first by its
+# metrics, as CI's contract-api job does with the Rust API and the worker
+test-langchain-target $AVIKALA_TEST_SERVER_SUCCEEDED $AVIKALA_TEST_SERVER_PARTIAL $AVIKALA_TEST_SERVER_FAILED $AVIKALA_TEST_SERVER_METRICS $AVIKALA_REQUIRE_SERVERS="1":
+    uv run --locked pytest clients/langchain/tests/test_langchain_target.py --no-cov
 
 # Run the worker's tests alone, as CI's worker job does (needs Docker)
 test-worker:

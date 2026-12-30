@@ -555,6 +555,66 @@ def test_the_mcp_jobs_run_the_loader_s_engine_tests_on_macos() -> None:
     )
 
 
+def test_the_mcp_job_runs_the_loader_s_other_tests_on_windows() -> None:
+    """On Linux the Python job runs them, and on Windows nothing else does."""
+    for job in ("mcp", "mcp-macos"):
+        (step,) = (
+            step
+            for step in _jobs()[job]["steps"]
+            if step.get("run") == "just test-langchain"
+        )
+        assert step["if"] == "runner.os == 'Windows'"
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+    assert "uv run --locked pytest clients/langchain/tests --no-cov" in justfile
+
+
+def test_contract_api_runs_the_loader_against_its_three_servers() -> None:
+    """The APIs of the three outcomes, and the metrics of the first; and the
+    recipe has the tests fail, rather than skip, without them."""
+    (step,) = (
+        step
+        for step in _jobs()["contract-api"]["steps"]
+        if step.get("run", "").startswith("just test-langchain-target ")
+    )
+    assert step["run"].split()[2:] == [
+        f"http://127.0.0.1:{port}" for port in (18101, 18102, 18103, 18301)
+    ]
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+    (recipe,) = (
+        line
+        for line in justfile.splitlines()
+        if line.startswith("test-langchain-target ")
+    )
+    assert recipe.endswith('$AVIKALA_REQUIRE_SERVERS="1":')
+
+
+@pytest.mark.parametrize(
+    ("job", "tests"),
+    [
+        (
+            "api",
+            (
+                "clients/langchain/tests/conftest.py",
+                "clients/langchain/tests/test_langchain_target.py",
+            ),
+        ),
+        ("kind", ("deploy/tests/test_kind_gateway_langchain.py",)),
+    ],
+)
+def test_a_change_of_the_loader_runs_the_jobs_that_test_it(
+    job: str, tests: tuple[str, ...]
+) -> None:
+    """`contract-api` reads with it against the API and the worker, and
+    `kubernetes-gateway` through the gateway."""
+    package = [*ROOT.glob("clients/langchain/src/**/*.py")]
+    found = _imported_in_turn([*package, *(ROOT / path for path in tests)])
+    loader = sorted(p for p in found if p.startswith("clients/langchain/"))
+    assert "clients/langchain/src/langchain_avikala/_server.py" in loader
+    if job == "api":
+        assert "clients/langchain/tests/langchain_support.py" in loader
+    assert ci_jobs.affecting(loader, job) == loader
+
+
 def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:
     plugins = [_in_the_repository(name) for name in _pytest_plugins()]
     roots = [

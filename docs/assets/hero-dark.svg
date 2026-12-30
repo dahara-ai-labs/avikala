@@ -13,7 +13,7 @@
 <text x="40" y="398" class="serif muted" font-size="18" font-style="italic">अविकल: Sanskrit for whole, with nothing missing. That is the aim.</text>
 <text x="40" y="450" class="sans ink" font-size="19" font-weight="600">Markdown, JSON, Excel</text>
 <circle cx="46" cy="507" r="5" fill="#E0B15C" class="pulse"/>
-<text x="60" y="512" class="sans ink" font-size="16" font-weight="600">v0.8.0 · free and open source</text>
+<text x="60" y="512" class="sans ink" font-size="16" font-weight="600">v0.8.1 · free and open source</text>
 <text x="60" y="536" class="sans muted" font-size="16">Runs on your own Mac, or beside an engine you run</text>
 <g transform="translate(-12,204)">
 <rect x="718" y="60" width="232" height="330" rx="6" fill="#1B1F38" opacity=".55"/>

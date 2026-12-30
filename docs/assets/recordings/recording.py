@@ -39,6 +39,8 @@ WRITTEN = (
     "invoice.xlsx",
     "check.json",
     "mcp_client.py",
+    "read.py",
+    "my.pdf",
 )
 
 

@@ -9,8 +9,14 @@ import pytest
 
 from avikala.local import engine
 from avikala.local.engine import Local
-from langchain_avikala import _engine, _host
-from langchain_support import Engines, end_all, everywhere, within
+from langchain_avikala import _engine
+from langchain_support import (
+    Engines,
+    end_all,
+    end_the_kept_thread,
+    everywhere,
+    within,
+)
 from local_engine_support import FileServer, file_server, stand_in_installed
 
 
@@ -20,15 +26,7 @@ def no_thread_is_left() -> Generator[None]:
     tracer, and from Python 3.12 on one thread with a tracer, though it waits,
     slows every thread of the process, a later test that takes a time among them."""
     yield
-    kept = _host._host  # pyright: ignore[reportPrivateUsage]
-    if kept is None:
-        return
-    kept.wait(kept.loop.shutdown_default_executor())
-    kept.loop.call_soon_threadsafe(kept.loop.stop)
-    kept.thread.join(30)
-    assert not kept.thread.is_alive()
-    kept.loop.close()
-    _host._host = None  # pyright: ignore[reportPrivateUsage]
+    end_the_kept_thread()
 
 
 @pytest.fixture
@@ -48,8 +46,10 @@ def local(served: FileServer, tmp_path: Path) -> Generator[Local]:
 
 
 @pytest.fixture
-def engines(local: Local, monkeypatch: pytest.MonkeyPatch) -> Generator[Engines]:
-    """The engines that are started, of which a test may leave none."""
+def stand_ins(local: Local, monkeypatch: pytest.MonkeyPatch) -> Generator[Engines]:
+    """The stand-ins in place of this computer's engine and layout model, and the
+    engines that are started, of which a test may leave none. A test that starts
+    none can ask for these on Windows too."""
     watched = Engines(local)
     monkeypatch.setattr(_engine, "installed", lambda: (local, everywhere()))
     monkeypatch.setattr(engine, "running", watched.running)
@@ -57,3 +57,13 @@ def engines(local: Local, monkeypatch: pytest.MonkeyPatch) -> Generator[Engines]
         monkeypatch.delenv(name, raising=False)
     yield watched
     within(30, watched.assert_none_left)
+
+
+@pytest.fixture
+def engines(stand_ins: Engines) -> Engines:
+    """``stand_ins``, for a test that starts the stand-in engine or has the loader
+    take this computer for one that could."""
+    if sys.platform == "win32":
+        # The pipeline asks such a computer for its memory as POSIX tells it.
+        pytest.skip("there is no local engine for Windows, nor a stand-in for it")
+    return stand_ins

@@ -37,6 +37,7 @@ from avikala.local.engine import Local
 from avikala.local.pins import PINS
 from avikala.local.setup import sized
 from avikala.pipeline import cli, models
+from avikala.result import Result
 from engine_server_support import engine_server, reads
 from layout_model_support import REQUIRE_LAYOUT_MODEL_VARIABLE
 from local_engine_support import file_server, standin_pins
@@ -58,6 +59,7 @@ PACKAGES = {
     PRODUCT["package"]: "core",
     f"{PRODUCT['package']}-app": "clients/app",
     MCP_COMMAND: "clients/mcp",
+    f"langchain-{PRODUCT['package']}": "clients/langchain",
 }
 
 
@@ -442,6 +444,31 @@ def test_exit_codes_are_read_from_a_sentence() -> None:
 # Python and the MCP client's entry
 
 
+@pytest.fixture(scope="module", autouse=True)
+def no_loader_thread_is_left() -> Generator[None]:
+    """End the thread that the LangChain loader keeps between loads: with
+    coverage it slows every later test, as its own tests' conftest.py says."""
+    from langchain_support import end_the_kept_thread
+
+    yield
+    end_the_kept_thread()
+
+
+def stand_in_loader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The LangChain loader reads the contract's example, whatever it is given:
+    it has tests of its own with a stand-in engine."""
+    from langchain_avikala import _ways
+
+    async def read(self: object, *given: object) -> Result:
+        return Result.model_validate_json(RESULT.read_bytes())
+
+    async def prepare(self: object) -> None:
+        return None
+
+    monkeypatch.setattr(_ways.Here, "read", read)
+    monkeypatch.setattr(_ways.Here, "prepare", prepare)
+
+
 def run_python(block: str, folder: Path) -> None:
     """Run a block on files of the examples, its engine a stand-in."""
     shutil.copyfile(DOCUMENT, folder / "my.pdf")
@@ -453,7 +480,10 @@ def run_python(block: str, folder: Path) -> None:
 
 
 @pytest.mark.parametrize("block", blocks(README, "python"))
-def test_a_python_block_runs(block: str, folder: Path) -> None:
+def test_a_python_block_runs(
+    block: str, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand_in_loader(monkeypatch)
     run_python(block, folder)
 
 

@@ -18,7 +18,7 @@ Decision IDs (D8, …) refer to [`plans/01-decisions.md`](01-decisions.md), and 
 | 16.1 This breakdown | #349 | — | 0.5 left | Done |
 | 16.2 The package, its pieces, and reading on this computer | #352 | this file agreed | 1–1.5 | Done, in one pull request with 16.3 and 16.4 |
 | 16.3 Reading through a server | #353 | 16.2 | 1 | Done, in the same pull request |
-| 16.4 Findings and checks, the example, the release | #354 | 16.3, and #346 on `main` | 1–1.5 | Done; released with `v0.8.0` |
+| 16.4 Findings and checks, the example, the release | #354 | 16.3, and #346 on `main` | 1–1.5 | Done; released with `v0.8.1` |
 
 **Hours** are hours of a working session with tests, review and fixes. Together they are 3.5 to 4.5. Waiting for CI and for a turn to merge is not in them. GitHub issues are the live record of status.
 
@@ -143,7 +143,7 @@ A table on page 7 that may have lost a column, in element mode:
 
 **No amendment of [ADR 0005](../docs/adr/0005-licence-and-terms-constraints.md) is needed.** Its first amendment allows an unmodified dependency under the MPL-2.0, which `meteorjson` is; `NOTICE` records it.
 
-**CI gets no new job.** The tests run in the `python` job's shard `rest`, on Linux, those of the engine's ends also in the MCP tool's job on macOS, where alone the local engine runs, and the wheel in the job `packages`. Changes to `uv.lock` and to the workflow run every job once: they go in one push each. Windows is not covered, and the documentation says so.
+**CI gets no new job.** The tests run in the `python` job's shard `rest`, on Linux, those of the engine's ends also in the MCP tool's job on macOS, where alone the local engine runs, and the wheel in the job `packages`. Added on 2026-12-30: on Windows the tests that need no local engine run in the MCP tool's job; `contract-api` reads through the API and the worker, with the simulator as the recogniser; and `kubernetes-gateway` reads through the gateway over TLS with an API key. Changes to `uv.lock` and to the workflow run every job once: they go in one push each. Not covered, as the documentation says: a server on Modal, and reading on Windows itself, which is not there yet.
 
 ## 16.2 The package, its pieces, and reading on this computer
 

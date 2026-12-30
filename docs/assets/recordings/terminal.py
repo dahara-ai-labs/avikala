@@ -1,5 +1,5 @@
 """Records the README's terminals from the tapes beside this file, with their
-stills: ``setup``, ``parse`` and ``mcp``.
+stills: ``setup``, ``parse``, ``mcp`` and ``langchain``.
 
     # The real recordings, of the installed release, in a made-up home:
     uv run --locked python docs/assets/recordings/terminal.py setup parse mcp \\
@@ -12,6 +12,13 @@ stills: ``setup``, ``parse`` and ``mcp``.
 ``setup`` downloads for real, into the made-up home, which ``parse`` and ``mcp``
 then read with: record them in this order, with the same ``--home``. The mcp
 recording's client is ``mcp_client.py``, run on the Python of the installed tool.
+
+``langchain`` shows ``read.py``, the program of the README, and runs it, in each
+of GitHub's two themes. Its ``--bin`` is the folder of an environment that
+``langchain-avikala`` is installed in:
+
+    uv run --locked python docs/assets/recordings/terminal.py langchain \\
+        --bin /some/project/.venv/bin
 
 The tapes (``*.tape.in``) name no product: the names come from
 ``showcase.toml``. Needs ``vhs`` (with ``ttyd`` and ``ffmpeg``) and
@@ -36,12 +43,14 @@ from pathlib import Path
 import recording
 import uvicorn
 
-SCENES = ("setup", "parse", "mcp")
+SCENES = ("setup", "parse", "mcp", "langchain")
+# The scenes that are recorded in each of GitHub's themes, and vhs's name for each.
+THEMED = {"langchain": {"light": "Github", "dark": "GitHub Dark"}}
 # A made-up home, so that no name of a person or a computer is on screen.
 HOME = Path("/tmp/demo-home")  # noqa: S108 - shown on screen, and holds no secret
 # How many times faster than it ran each real recording is played: said in the
 # README's captions.
-SPEED = {"setup": 6.0, "parse": 3.0, "mcp": 3.0}
+SPEED = {"setup": 6.0, "parse": 3.0, "mcp": 3.0, "langchain": 3.0}
 # The options of `parse` that the recording shows, beyond the two files.
 OPTIONS = {"--tables": "--tables invoice.xlsx", "--figures": "--figures pictures"}
 
@@ -63,10 +72,23 @@ def parse_options(help_text: str, *, dry: bool) -> list[str]:
     return [given for flag, given in OPTIONS.items() if flag not in missing]
 
 
+def takes(scene: str) -> tuple[str | None, ...]:
+    """The themes ``scene`` is recorded in; ``None`` for the one of a scene that
+    looks the same in both."""
+    return tuple(THEMED.get(scene, {None: ""}))
+
+
+def names(scene: str, shade: str | None) -> tuple[str, str]:
+    """The files of a recording and of its still."""
+    end = f"-{shade}" if shade else ""
+    return f"{scene}{end}.gif", f"{scene}-still{end}.png"
+
+
 def tape(
     scene: str,
     *,
     dry: Dry | None,
+    shade: str | None = None,
     home: Path = HOME,
     bin: Path | None = None,  # noqa: A002 - the folder of the commands
     options: Sequence[str] = tuple(OPTIONS.values()),
@@ -91,6 +113,8 @@ def tape(
         # "$HOME", as a typed tilde is not expanded in a vhs shell.
         "prepare": f'export {set_up}{path}; unset VIRTUAL_ENV; cd "$HOME"/demo; clear',
     }
+    if shade:
+        values |= {"shade": shade, "theme": THEMED[scene][shade]}
     written = (recording.RECORDINGS / f"{scene}.tape.in").read_text(encoding="utf-8")
     # Lines typed in turn, so that a long command wraps where it should.
     written = written.replace("@more@", typed(more))
@@ -204,7 +228,33 @@ def _dry_mcp(shims: Path, home: Path) -> Generator[Dry]:
         )
 
 
-DRY = {"setup": _dry_setup, "parse": _dry_parse, "mcp": _dry_mcp}
+@contextmanager
+def _dry_langchain(shims: Path, home: Path) -> Generator[Dry]:
+    """``python`` with a reading in the loader's place: the contract's example,
+    whatever the document holds."""
+    result = recording.ROOT / "contracts" / "examples" / "valid" / "two-stage-pdf.json"
+    _stand_in_command(
+        shims,
+        "python",
+        "import runpy, sys\n"
+        "from pathlib import Path\n"
+        "from avikala.result import Result\n"
+        "from langchain_avikala import _ways\n"
+        f"given = Path({str(result)!r}).read_bytes()\n"
+        "async def read(self, *given_): return Result.model_validate_json(given)\n"
+        "async def prepare(self): return None\n"
+        "_ways.Here.read, _ways.Here.prepare = read, prepare\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n",
+    )
+    yield Dry({}, shims)
+
+
+DRY = {
+    "setup": _dry_setup,
+    "parse": _dry_parse,
+    "mcp": _dry_mcp,
+    "langchain": _dry_langchain,
+}
 
 
 # --------------------------------------------------------------------------
@@ -220,13 +270,13 @@ def tool_environment(folder: Path, command: str) -> Path:
     return environment
 
 
-def record(scene: str, written: str, out: Path, work: Path) -> None:
-    path = work / f"{scene}.tape"
+def record(name: str, written: str, out: Path, work: Path) -> None:
+    path = work / f"{Path(name).stem}.tape"
     path.write_text(written, encoding="utf-8")
     subprocess.run(["vhs", str(path)], cwd=out, check=True)  # noqa: S603, S607
     subprocess.run(  # noqa: S603
         ["gifsicle", "--batch", "-O3", "--lossy=50", "--colors", "64",  # noqa: S607
-         str(out / f"{scene}.gif")],
+         str(out / name)],
         check=True,
     )  # fmt: skip
 
@@ -265,6 +315,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         if scene == "mcp":
             client = recording.RECORDINGS / "mcp_client.py"
             shutil.copyfile(client, demo / client.name)
+        if scene == "langchain":
+            # The program of the README, and the invoice under the name it opens.
+            shutil.copyfile(recording.RECORDINGS / "read.py", demo / "read.py")
+            shutil.copyfile(demo / "invoice.pdf", demo / "my.pdf")
         options: list[str] = []
         if scene == "parse":
             where = None if given.dry_run else str(given.bin)
@@ -274,20 +328,29 @@ def main(argv: Sequence[str] | None = None) -> None:
             if len(options) < len(OPTIONS):
                 left = sorted(set(OPTIONS.values()) - set(options))
                 print(f"left out of this dry run: {left}")
-        if given.dry_run:
-            for shim in shims.iterdir():
-                shim.unlink()
-            with DRY[scene](shims, home) as dry:
-                record(
-                    scene, tape(scene, dry=dry, home=home, options=options), out, work
+        for shade in takes(scene):
+            name, still = names(scene, shade)
+            if given.dry_run:
+                for shim in shims.iterdir():
+                    shim.unlink()
+                with DRY[scene](shims, home) as dry:
+                    written = tape(
+                        scene, dry=dry, shade=shade, home=home, options=options
+                    )
+                    record(name, written, out, work)
+            else:
+                first = given.bin
+                if scene == "mcp":
+                    first = tool_environment(
+                        given.bin, recording.product()["mcp_command"]
+                    )
+                elif scene == "langchain" and not (given.bin / "python").exists():
+                    raise SystemExit(f"no Python in {given.bin}")
+                written = tape(
+                    scene, dry=None, shade=shade, home=home, bin=first, options=options
                 )
-        else:
-            first = given.bin
-            if scene == "mcp":
-                first = tool_environment(given.bin, recording.product()["mcp_command"])
-            written = tape(scene, dry=None, home=home, bin=first, options=options)
-            record(scene, written, out, work)
-        print(f"{out / scene}.gif, and its still {scene}-still.png")
+                record(name, written, out, work)
+            print(f"{out / name}, and its still {still}")
 
 
 if __name__ == "__main__":
