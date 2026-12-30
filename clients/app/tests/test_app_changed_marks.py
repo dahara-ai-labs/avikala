@@ -289,3 +289,7 @@ def test_an_answer_to_a_mark_of_what_was_read_that_now_holds_is_not_counted(
         answered(app, "/api/documents/opened/corrections/checked")
 
         assert _counted(app) == {"changed": 1, "left": 0}
+        offer = answered(app, "/api/documents/opened/downloads")
+        said = [line["text"] for line in offer["changed"]]
+        assert "1 sum that now adds up with your change, on page 1." in said
+        assert not any("no longer found" in one for one in said)

@@ -534,7 +534,13 @@ def _answered(taken: Taken, *, as_read: bool) -> list[Line]:
     for states, one_word, more, said in (
         (("looked_at",), "marked place", "marked places", " that you left as read"),
         (("changed",), "marked place", "marked places", " that you changed"),
-        (("holds", "gone"), "mark", "marks", ": no longer found with your change"),
+        (
+            ("holds",),
+            "sum that now adds up",
+            "sums that now add up",
+            " with your change",
+        ),
+        (("gone",), "mark", "marks", ": no longer found with your change"),
     ):
         if found := [each.finding for each in done if each.state in states]:
             what = _count(len(found), one_word, more)
