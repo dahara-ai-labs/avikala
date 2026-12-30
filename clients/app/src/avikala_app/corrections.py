@@ -39,6 +39,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import cast
 
 from pydantic import Field, TypeAdapter, ValidationError
 from starlette.requests import ClientDisconnect, Request
@@ -985,8 +986,10 @@ def _not_written(data: bytes) -> list[Refused]:
         entries: object = json.loads(data)["corrections"]
     except (ValueError, TypeError, KeyError, RecursionError):
         return []
+    if not isinstance(entries, list):
+        return []
     refused: list[Refused] = []
-    for at, entry in enumerate(entries if isinstance(entries, list) else []):
+    for at, entry in enumerate(cast("list[object]", entries)):
         try:
             _ENTRY.validate_json(
                 json.dumps(entry, ensure_ascii=False).encode(), strict=True
