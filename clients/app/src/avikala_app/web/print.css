@@ -1,0 +1,72 @@
+/* On paper: what was read, page after page, by day's colours and with its marks, and
+   nothing of the desk. The last of the style files, as it undoes the others. */
+
+@media print {
+  :root,
+  :root[data-theme] {
+    color-scheme: light;
+  }
+
+  body {
+    background: none;
+  }
+
+  .app,
+  .app .desk,
+  .app .textpane,
+  .app .scroll.texts {
+    display: block;
+    height: auto;
+    overflow: visible;
+    visibility: visible;
+    background: none;
+    box-shadow: none;
+  }
+
+  .app > *,
+  .app .desk > *,
+  .app .masthead > * {
+    display: none;
+  }
+
+  .app > .masthead,
+  .app > .desk,
+  .app .desk > .textpane,
+  .app .masthead > .name {
+    display: block;
+  }
+
+  .app > .masthead {
+    min-height: 0;
+    padding: 0 0 12px;
+    background: none;
+  }
+
+  .app .scroll.texts {
+    padding: 0;
+  }
+
+  /* The field of a mark is what it says, so it is printed as it is. */
+  .read {
+    print-color-adjust: exact;
+  }
+
+  .read button:not(.mark-name),
+  .read .ways {
+    display: none;
+  }
+
+  .read .mark-name {
+    display: inline-flex;
+  }
+
+  .read tr,
+  .read figure,
+  .read :is(.title, .heading) {
+    break-inside: avoid;
+  }
+
+  .read :is(.title, .heading) {
+    break-after: avoid;
+  }
+}

@@ -21,7 +21,13 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.test_app_browser_reading import drop
-from browser.viewer_support import open_document, open_unsaved, screenshots, shoot
+from browser.viewer_support import (
+    in_menu,
+    open_document,
+    open_unsaved,
+    screenshots,
+    shoot,
+)
 from document_support import STANDIN_READING, a_page, scripted
 from engine_support import standin_engine
 from library_support import page as page_of
@@ -1127,7 +1133,7 @@ def test_a_whole_reading_with_a_change_says_what_a_new_one_does_to_it(
         expect(page.locator(".saving")).to_have_text("Saved")
         page.goto(f"{app.origin}/#token={TOKEN}&doc={id_}&view=one")
 
-        page.get_by_role("button", name="Read it again", exact=True).click()
+        in_menu(page, "Read it again").click()
         dialog = page.get_by_role("dialog")
         expect(dialog.locator("p")).to_have_text(
             "The new reading takes this one\u2019s place. Unless it reads exactly as "

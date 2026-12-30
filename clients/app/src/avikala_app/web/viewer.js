@@ -173,6 +173,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   let problem = null;
   /** @type {"stopped" | "no_key" | null} Why the app no longer answers. */
   let lost = null;
+  let printing = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let looking;
   // How often a call failed while the app answered.
@@ -1463,6 +1464,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       listen,
     );
     document.addEventListener("focusin", uncover, listen);
+    window.addEventListener("beforeprint", () => forPaper(true), listen);
+    window.addEventListener("afterprint", () => forPaper(false), listen);
     document.addEventListener(
       "focusin",
       (event) => {
@@ -1544,19 +1547,25 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
 
   // What is filled has one rule (C321): a page's picture with its boxes, and its
   // text, are there while its place is near its pane, or while it holds what is
-  // chosen. `settle` alone fills and empties them. Whatever scrolls a pane is
+  // chosen, and all their texts are there while they are printed. `settle` alone fills and empties them. Whatever scrolls a pane is
   // told by the observers, and whatever changes the choice tells it here.
 
   /** @param {Frame} frame */
   function settle(frame) {
     const held = (chosen?.page ?? current?.page) === frame.number;
     const paper = held || frame.paperNear;
-    const text = held || frame.textNear;
+    const text = held || frame.textNear || printing;
     if (paper && !frame.paperFilled) drawPaper(frame);
     else if (!paper && frame.paperFilled) emptyPaper(frame);
     if (text && !frame.textFilled) drawText(frame);
     else if (!text && frame.textFilled) emptyText(frame);
     if (paper || text) ensure(frame.number);
+  }
+
+  /** For paper every page's text is there, near the pane or not. @param {boolean} now */
+  function forPaper(now) {
+    printing = now;
+    for (const frame of frames) settle(frame);
   }
 
   /** @param {Frame} frame @param {boolean} near */

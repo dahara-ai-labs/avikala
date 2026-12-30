@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from PIL import Image, ImageChops
-from playwright.sync_api import ConsoleMessage, Page, Request, Response, expect
+from playwright.sync_api import ConsoleMessage, Locator, Page, Request, Response, expect
 
 from browser.conftest import RESULTS, Tab
 from webapp_support import TOKEN, Running
@@ -202,6 +202,13 @@ def to_next_mark(page: Page) -> None:
     page.keyboard.press("j")
     expect(at).to_have_text(re.compile(r"\d+ of \d+"))
     expect(at).not_to_have_text(before)
+
+
+def in_menu(page: Page, name: str) -> Locator:
+    """What can be done with a document that was read to its end, from the menu
+    behind the three dots of the masthead, which is opened for it."""
+    page.get_by_role("button", name="More", exact=True).click()
+    return page.locator("#about-document").get_by_role("button", name=name)
 
 
 def open_unsaved(page: Page) -> None:

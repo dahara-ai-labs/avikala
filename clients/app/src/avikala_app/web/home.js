@@ -304,7 +304,7 @@ export function openHome({ container, key, send, give, given }) {
           one,
           at === 0,
           alone
-            ? html`${kept ? html`<p class="quiet">${kept.how}</p>` : nothing}${ofDeleting()}`
+            ? html`${kept ? html`<p class="quiet">${kept.how} ${kept.all}</p>` : nothing}${ofDeleting()}`
             : nothing,
         ),
       )}</ul>

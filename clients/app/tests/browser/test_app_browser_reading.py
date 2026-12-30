@@ -30,6 +30,7 @@ from browser.viewer_support import (
     NODES,
     assert_no_finding_of_axe,
     deleting,
+    in_menu,
     open_document,
     screenshots,
     shoot,
@@ -1525,11 +1526,11 @@ def test_a_whole_reading_can_be_read_again_after_a_question(
         page = _read_whole(tab, app)
         document = page.url.rsplit("doc=", 1)[1]
         page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
-        again = page.get_by_role("button", name="Read it again", exact=True)
+        again = in_menu(page, "Read it again")
         # Quiet, beside Delete and before it.
         expect(again).to_have_class("button plain")
-        expect(page.get_by_role("button", name="Delete", exact=True)).to_be_visible()
-        again.scroll_into_view_if_needed()
+        menu = page.locator("#about-document")
+        expect(menu.get_by_role("button", name="Delete")).to_be_visible()
         box = again.bounding_box()
         assert box is not None
         assert box["x"] >= 0
@@ -1545,14 +1546,15 @@ def test_a_whole_reading_can_be_read_again_after_a_question(
         dialog.get_by_role("button", name="Keep it").click()
         expect(dialog).to_have_count(0)
         assert _posted(tab) == []
+        expect(page.get_by_role("button", name="More", exact=True)).to_be_focused()
 
-        again.click()
+        in_menu(page, "Read it again").click()
         with page.expect_response(re.compile(r"/read(\?|$)")) as answer:
             dialog.get_by_role("button", name="Read it again").click()
         assert answer.value.status == 202
         # Read again to its end: nothing changed, and it is offered as before.
         until(app, document, lambda found: found["state"] == "finished")
-        expect(again).to_be_visible()
+        expect(in_menu(page, "Read it again")).to_be_visible()
         assert len(_posted(tab)) == 1
     assert tab.errors == []
     assert tab.violations() == []
@@ -1571,7 +1573,7 @@ def test_a_refused_reading_of_a_whole_document_is_said(
             re.compile(r".*/read(\?.*)?$"),
             lambda route: route.fulfill(status=409, json={"error": "held"}),
         )
-        page.get_by_role("button", name="Read it again", exact=True).click()
+        in_menu(page, "Read it again").click()
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         expect(page.get_by_role("alert")).to_have_text(
             "Another copy of the app on this computer is reading it."
@@ -1614,7 +1616,7 @@ def test_a_whole_result_that_a_new_reading_left_is_asked_about_again(
 
         # Read again, and stopped before anything of it was told.
         gate.unlink()
-        again.click()
+        in_menu(page, "Read it again").click()
         dialog.get_by_role("button", name="Read it again").click()
         page.get_by_role("button", name="Stop").first.click()
         heading = page.get_by_role("heading", name="You stopped the reading")
@@ -1639,9 +1641,7 @@ def test_a_button_pressed_twice_asks_once(
     tab = open_tab()
     with app_with() as app:
         page = _read_whole(tab, app)
-        page.get_by_role("button", name=name, exact=True).evaluate(
-            "button => { button.click(); button.click(); }"
-        )
+        in_menu(page, name).evaluate("button => { button.click(); button.click(); }")
         dialog = page.get_by_role("dialog")
         expect(dialog.get_by_role("button", name=action, exact=True)).to_be_visible()
         dialog.get_by_role("button", name="Keep it").click()
@@ -1666,8 +1666,9 @@ def test_a_second_press_that_is_answered_late_asks_nothing_more(open_tab: Open) 
 
         counted = re.compile(r"/corrections\?count$")
         page.route(counted, hold)
-        again = page.get_by_role("button", name="Read it again", exact=True)
-        again.evaluate("button => { button.click(); button.click(); }")
+        in_menu(page, "Read it again").evaluate(
+            "button => { button.click(); button.click(); }"
+        )
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("button", name="Keep it").click()
         assert held
@@ -1679,7 +1680,7 @@ def test_a_second_press_that_is_answered_late_asks_nothing_more(open_tab: Open) 
 
         # Another press asks again.
         page.unroute(counted)
-        again.click()
+        in_menu(page, "Read it again").click()
         expect(dialog.get_by_role("button", name="Keep it")).to_be_visible()
         dialog.get_by_role("button", name="Keep it").click()
         expect(page.locator("dialog.ask")).to_have_count(0)
@@ -1714,7 +1715,7 @@ def test_a_window_that_missed_the_news_is_shown_what_stands(
 
         # Read anew in the first window, and stopped with a part of it read.
         gate.unlink()
-        page.get_by_role("button", name="Read it again", exact=True).click()
+        in_menu(page, "Read it again").click()
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         until(
             app,
@@ -1728,7 +1729,7 @@ def test_a_window_that_missed_the_news_is_shown_what_stands(
         expect(dock_heading(page)).to_have_text("You stopped the reading")
 
         # The other still shows the first reading, and asks from it.
-        behind.get_by_role("button", name="Read it again", exact=True).click()
+        in_menu(behind, "Read it again").click()
         dialog = behind.get_by_role("dialog")
         dialog.get_by_role("button", name="Read it again").click()
 
