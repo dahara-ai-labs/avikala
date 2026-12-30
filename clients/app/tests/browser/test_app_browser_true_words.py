@@ -277,3 +277,28 @@ def test_a_total_put_right_beside_a_table_left_unsummed_runs_nothing_short(
         dock = page.locator(".dock")
         expect(dock).to_contain_text("no stated total was recognised")
         expect(page.locator("body")).not_to_contain_text("did not run again")
+
+
+def test_a_mark_that_a_change_took_away_is_not_said_any_more(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    # A row that may be a subtotal leaves the total unjudged until it is put right.
+    rows = [("Rice", "10.00"), ("Oil", "20.00"), ("Salt", "30.00")]
+    rows += [("Sugar", "40.00"), ("Total", "110.00")]
+    text = (
+        "<table><tr><th>Item</th><th>Amount</th></tr>"
+        + "".join(f"<tr><td>{item}</td><td>{amount}</td></tr>" for item, amount in rows)
+        + "</table>"
+    )
+    elements = [element(1, type="table", id="t1", text=text, text_format="html")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        page = _open(open_tab(), app)
+        total = page.locator('.texts table [data-row="6"][data-column="2"]').first
+        dock = page.locator(".dock")
+        total.click()
+        expect(dock).to_contain_text("could not be judged")
+        _type(page, total, "100.00")
+
+        expect(dock).to_contain_text("Its table was checked again.")
+        expect(dock).not_to_contain_text("could not be judged")
+        expect(dock).not_to_contain_text("not again since")

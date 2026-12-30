@@ -361,8 +361,14 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     // A row that was chosen may have been taken back.
     setChosen(chosen);
     const held = current;
-    if (held)
-      current = findingsOf(held.page)?.find((found) => found.id === held.id) ?? current;
+    if (held) {
+      const found = findingsOf(held.page)?.find((one) => one.id === held.id);
+      // A mark of what was read that the check of a change took away is let go:
+      // nothing is left to say of it.
+      const taken =
+        !found && data.get(held.page)?.findings.some((one) => one.id === held.id);
+      current = taken ? null : (found ?? held);
+    }
     refresh();
     for (const frame of frames) {
       if (data.has(frame.number)) label(frame);
