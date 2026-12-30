@@ -328,7 +328,7 @@ function story(told) {
   const next = desk.correcting && !desk.correcting.done ? "button" : "button main next";
   // Stop, "Read it again" and Delete are not lost by being at a mark.
   const { reading: unended, after } = told;
-  return html`${notChecked(desk.document.checks)}
+  return html`${notChecked(desk.document.checks, 2)}
     <header class="field" data-kind=${kind}>
       <div class="title">${sign(kind)}<h2 class="cut" tabindex="-1">${wordOf(finding)}</h2></div>
       <p class="where" dir="auto">${marked(where(finding, desk.read(finding.page)))}</p>

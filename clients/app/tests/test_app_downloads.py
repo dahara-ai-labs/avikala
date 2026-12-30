@@ -25,7 +25,14 @@ from avikala.pipeline.markdown import to_markdown
 from avikala.result import Result
 from avikala_app.downloads import disposition, file_name, stem_of
 from avikala_app.sources.recording import SAMPLES
-from findings_support import answered, corrected, looked_at, opened_document, put
+from findings_support import (
+    answered,
+    change,
+    corrected,
+    looked_at,
+    opened_document,
+    put,
+)
 from opened_support import element, files, plain_pages
 from webapp_support import Answer, Running, running
 from xlsx_reader import external_targets, formulas, read_xlsx
@@ -1093,3 +1100,31 @@ def test_no_form_of_a_numbered_reference_reorders_a_table(
     body = markdown.split("\n\n", 1)[1]
     assert reference not in body
     assert re.search(r"ab \[[A-Z0-9+]+\] cd", body), body
+
+
+def test_the_files_say_that_no_sums_were_checked(tmp_path: Path) -> None:
+    text = "| Item | Amount |\n|---|---|\n| a | 1.00 |\n| মোট | 9.00 |"
+    table = element(1, type="table", text=text, text_format="markdown")
+    opened = files(tmp_path, plain_pages(1), [table])
+    said = "No stated total was recognised in its tables, so no sums were checked."
+    with running(opened=opened) as app:
+        opened_document(app)
+        workbook = read_xlsx(download(app, "opened", "xlsx").body)
+        read = [line["text"] for line in offered(app, "opened")["read"]]
+
+    assert said in read
+    assert not any(one.startswith("Not checked: sums") for one in read)
+    checks = {row[0]: row[1:] for row in workbook["Checks"].rows()[1:]}
+    assert checks["Shape of tables"][0] == "Done"
+    assert checks["Sums of stated totals"] == ["Could not run", said]
+
+    # A change may have made a total recognisable: a file with it says what was
+    # so as the document was read.
+    with running(opened=opened) as app:
+        opened_document(app)
+        typed = change("p1-1", "মোট", "Total", row=3, column=1)
+        assert put(app, corrected(app, typed))[0] == 200
+        changed = [line["text"] for line in offered(app, "opened")["changed"]]
+
+    assert said not in changed
+    assert "No stated total was recognised in its tables as they were read." in changed

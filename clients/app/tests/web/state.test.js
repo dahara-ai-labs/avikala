@@ -759,3 +759,50 @@ test("what was not checked reads as not checked, in sentences that each begin", 
   assert.equal(missedHead(changed), "");
   assert.equal(missedHead(reading), "Not checked: whether every part found was read.");
 });
+
+const NO_TOTAL =
+  "No stated total was recognised in its tables, so no sums were checked.";
+const SHAPE = { id: "tables", name: "Shape of tables", state: "done" };
+const SUMS = {
+  id: "totals",
+  name: "Sums of stated totals",
+  state: "could_not_run",
+  why: NO_TOTAL,
+};
+
+test("where no total was recognised, not everything is said to be checked", () => {
+  const said = verdict(read({}, [READ, SHAPE, SUMS]));
+
+  assert.equal(said.head, "Not everything was checked");
+  assert.match(said.text, /^No stated total was recognised in its tables/);
+  assert.doesNotMatch(said.text, /Not checked: |stated totals/);
+  assert.equal(missedHead(SUMS), "");
+  const marked = verdict(read({ doubtful: 1 }, [READ, SHAPE, SUMS])).text;
+  assert.match(marked, /^No stated total was recognised/);
+  assert.doesNotMatch(marked, /sums of stated totals/);
+});
+
+test("after a change the counts of the totals that were read are not said", () => {
+  const counted = {
+    ...SHAPE,
+    name: "Shape of tables and their stated totals (1 is marked)",
+  };
+  for (const again of [true, false]) {
+    const [, tables] = sinceChanged([READ, counted], again);
+    assert.equal(tables.name, "Shape and stated totals of tables");
+  }
+  // A change may have made a total recognisable: what was said of the reading is
+  // said as that, and claims nothing of what stands now.
+  for (const again of [true, false]) {
+    const [, , totals] = sinceChanged([READ, SHAPE, SUMS], again);
+    assert.equal(
+      totals.why,
+      "No stated total was recognised in its tables as they were read.",
+    );
+  }
+  // A table of which no total is recognised was looked at for its shape alone.
+  assert.equal(
+    sinceChanged([SHAPE, SUMS]).at(-1).why,
+    "The check of tables’ shape did not run again on what you changed.",
+  );
+});

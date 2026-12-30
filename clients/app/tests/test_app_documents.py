@@ -46,11 +46,7 @@ def test_the_samples_are_listed(app: Running) -> None:
         },
         "checks": [
             {"id": "reading", "name": "Every part found was read", "state": "done"},
-            {
-                "id": "tables",
-                "name": "Shape and stated totals of tables",
-                "state": "done",
-            },
+            {"id": "tables", "name": "Shape of tables", "state": "done"},
             {"id": "statement", "name": "Balances of a statement", "state": "done"},
         ],
     }

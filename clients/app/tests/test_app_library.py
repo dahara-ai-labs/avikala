@@ -84,10 +84,12 @@ def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
     }
     assert page_states(found) == ["done", "done"]
     assert found["findings"]["failed"] == 1  # The stand-in cuts off one answer.
-    # The app's two, and the pipeline's own, from the result of the reading.
+    # The app's two, that no stated total was recognised in the tables, and the
+    # pipeline's own, from the result of the reading.
     assert [(check["id"], check["state"]) for check in found["checks"]] == [
         ("reading", "done"),
         ("tables", "done"),
+        ("totals", "could_not_run"),
         ("lost_column", "done"),
     ]
     assert "sent_to" not in found
@@ -385,6 +387,7 @@ def test_stopping_sends_nothing_more_and_keeps_what_was_read() -> None:
     assert {check["id"]: check["state"] for check in stopped["checks"]} == {
         "reading": "could_not_run",
         "tables": "incomplete",
+        "totals": "could_not_run",
     }
     assert f"{entry['pages_read']} of 3 pages" in stopped["checks"][0]["why"]
     assert any(element["blocks"] for element in first)
@@ -599,6 +602,7 @@ def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
     assert {check["id"]: check["state"] for check in found["checks"]} == {
         "reading": "could_not_run",
         "tables": "incomplete",
+        "totals": "could_not_run",
     }
     # What was on its way did not fail of its own: it was not read.
     parts = [element for part in pages for element in part]

@@ -13,6 +13,7 @@ from pydantic import ValidationError
 import make_samples
 from avikala.pipeline.documents import open_document
 from avikala.result import Result
+from avikala_app import findings
 from avikala_app.content import by_page, page_of
 from avikala_app.shapes import (
     Cell,
@@ -294,3 +295,19 @@ def test_a_sample_has_a_result_that_reads_as_its_pages(folder: str) -> None:
     assert [_elements(page) for page in made] == [
         _elements(page) for page in _pages(folder)
     ]
+
+
+@pytest.mark.parametrize("folder", ["delivery", "invoice", "report", "statement"])
+def test_a_sample_says_of_its_totals_what_the_app_would(folder: str) -> None:
+    made = SAMPLES / folder
+    result = Result.model_validate_json((made / "result.json").read_bytes())
+    said = findings.table_shapes_and_totals(findings.subject(result))
+    listed = json.loads((made / "document.json").read_text())["checks"]
+    checks = {one["id"]: one for one in listed}
+
+    assert said.stated is not None
+    assert checks["tables"]["name"] == findings.name_by_totals(said.stated)
+    # A made-up check of its own sums is what keeps the statement from saying
+    # that none were checked.
+    unsummed = not any(said.stated[:3]) and folder != "statement"
+    assert ("totals" in checks) is bool(unsummed and said.stated[3])

@@ -11,6 +11,12 @@
   "findings": {"failed": 0, "doubtful": 1, "does_not_add_up": 0, "could_not_be_judged": 0},
   "checks": [
     {"id": "reading", "name": "Every part found was read", "state": "done"},
-    {"id": "tables", "name": "Shape and stated totals of tables", "state": "done"}
+    {"id": "tables", "name": "Shape of tables", "state": "done"},
+    {
+      "id": "totals",
+      "name": "Sums of stated totals",
+      "state": "could_not_run",
+      "why": "No stated total was recognised in its tables, so no sums were checked."
+    }
   ]
 }

@@ -1478,12 +1478,12 @@ def test_a_mark_of_the_old_reading_is_let_go_when_it_is_read_again(
 
         one.get_by_role("button", name="Read it again").click()
 
-        sound = one.get_by_role("heading", name="No problem found")
-        expect(sound).to_be_visible(timeout=60_000)
+        # The stand-in's table states no total, so no sums were checked.
+        expect(one).to_contain_text("so no sums were checked", timeout=60_000)
         expect(one.locator(".why")).to_have_count(0)
         expect(page.locator("body")).not_to_contain_text("could not be read")
         page.keyboard.press("v")
-        expect(dock_heading(page)).to_have_text("No problem found")
+        expect(dock_heading(page)).to_have_text("Not everything was checked")
         expect(page.locator(".dock .reason")).to_have_count(0)
     assert tab.errors == []
 

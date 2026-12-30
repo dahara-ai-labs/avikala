@@ -281,7 +281,8 @@ const IN_PART = {
  * all, or in part. @param {Check} check */
 export function missedHead(check) {
   // What did not run again is said in full where its reason stands.
-  if (check.id === "changed") return "";
+  // So is that no sums were checked.
+  if (check.id === "changed" || check.id === "totals") return "";
   if (check.state !== "incomplete") return `Not checked: ${lower(named(check))}.`;
   return Object.hasOwn(IN_PART, check.id)
     ? IN_PART[check.id]
@@ -301,12 +302,17 @@ const missedWords = (check) => `${missedHead(check)} ${check.why ?? ""}`.trim();
  * two, and each that ran in part. @param {Check[]} missed */
 function notAll(missed) {
   const not = missed
-    .filter((check) => check.state === "could_not_run" && check.id !== "changed")
+    .filter(
+      (check) =>
+        check.state === "could_not_run" && !["changed", "totals"].includes(check.id),
+    )
     .map((check, at) =>
       `${at ? named(check) : lower(named(check))}. ${check.why ?? ""}`.trim(),
     );
   const changed = missed.find((check) => check.id === "changed");
+  const totals = missed.find((check) => check.id === "totals");
   return [
+    totals?.why ?? "",
     not.length ? `Not everything was checked: ${not.join(" ")}` : "",
     changed?.why ?? "",
     ...missed.filter((check) => check.state === "incomplete").map(missedWords),
@@ -357,8 +363,28 @@ const NOT_AGAIN = {
 };
 
 /** @param {Check} check */
-const againName = ({ id, name }) =>
-  Object.hasOwn(NOT_AGAIN, id) ? NOT_AGAIN[id] : `the check “${name}”`;
+const againName = ({ id, name }) => {
+  // Of one that found no stated total, the shape alone was looked at.
+  if (id === "tables" && name === SHAPE) return "the check of tables’ shape";
+  return Object.hasOwn(NOT_AGAIN, id) ? NOT_AGAIN[id] : `the check “${name}”`;
+};
+
+// The check of tables where it found no stated total, and, after it, where it did
+// with how many: of the reading, and not of what was changed since.
+const SHAPE = "Shape of tables";
+const COUNTED = `${SHAPE} and their stated totals (`;
+
+/** @param {Check} check */
+const uncounted = (check) => {
+  if (check.id === "totals") return { ...check, why: NO_TOTAL_AS_READ };
+  return check.id === "tables" && check.name.startsWith(COUNTED)
+    ? { ...check, name: "Shape and stated totals of tables" }
+    : check;
+};
+
+// After a change a total may be recognised that was not before.
+const NO_TOTAL_AS_READ =
+  "No stated total was recognised in its tables as they were read.";
 
 /** @param {string} text */
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -396,17 +422,18 @@ function notAgain(ran, partly) {
  * @returns {Check[]}
  */
 export function sinceChanged(checks, again = false, partly = false) {
-  const ran = checks.filter(
+  const said = checks.map(uncounted);
+  const ran = said.filter(
     (check) =>
       check.state !== "could_not_run" &&
       !(again && ["tables", "reading"].includes(check.id)),
   );
-  if (again && !ran.length) return checks;
+  if (again && !ran.length) return said;
   const why = ran.length
     ? notAgain(ran, partly)
     : "What you changed was not checked. No check has run on it.";
   return [
-    ...checks,
+    ...said,
     { id: "changed", name: "What you changed", state: "could_not_run", why },
   ];
 }
