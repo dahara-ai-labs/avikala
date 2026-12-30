@@ -339,6 +339,7 @@ You get `202` and the job's ID; `/v1/jobs/{id}` tells its status and `/v1/jobs/{
 | **Handwriting, photographs of pages** | Handwriting is often read badly. Nothing has been published on how well they are read, and [our own test pages](docs/failure-set.md) cover neither. |
 | **Columns of a table** | The reader can leave a whole column out of a wide table. A check of the table's picture finds many such cases and says that the table may have lost a column; it does not find all of them, and can say so of a whole table. Two columns read as one are mostly not marked. In a dense table a description can slip to the line beside its own while every figure is right. [More](docs/pipeline.md#a-table-that-may-have-lost-a-column) |
 | **Wrong words** | A misread word or digit is not marked, unless it breaks a table's sum. The reader can also correct a typing error that is on the page, without saying so. [What the table check finds](docs/table-check.md) is only a part of the faults. |
+| **Sums in Indian languages** | A stated total is recognised by its word in a few languages, not yet in any Indian one (`कुल`, `মোট`), nor where its figures are in native digits. The sum of such a table is not checked. |
 | **Many identical lines** | On such a page the reader can repeat itself until it is cut off. The part is marked as failed and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)). |
 | **Headings of tables** | The default reader does not say which row is a table's heading. In Excel a heading is shown only where the values prove one. |
 
