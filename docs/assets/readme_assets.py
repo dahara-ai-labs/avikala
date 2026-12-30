@@ -1476,7 +1476,7 @@ def output(sources: Sources, p: Palette) -> Figure:
     f = Figure(
         p,
         WIDTH,
-        640,
+        694,
         "One result",
         "Page 1 of the contract's example result, drawn from the bounding boxes "
         "of its elements and labelled with their types, beside the Markdown the "
@@ -1593,7 +1593,7 @@ def output(sources: Sources, p: Palette) -> Figure:
     # The Markdown and one element.
     cx, cw = 690.0, 470.0
     md_lines = sources.example_markdown.rstrip("\n").split("\n")
-    shown = md_lines[:17]  # As far as the end of the formula.
+    shown = md_lines[:19]  # As far as the end of the formula.
     # Blank lines take half a line, so more of the Markdown fits.
     offsets: list[float] = []
     offset = 0.0
@@ -1677,7 +1677,7 @@ def output(sources: Sources, p: Palette) -> Figure:
     f.add(
         text(
             40,
-            616,
+            672,
             "Drawn from contracts/examples/valid/two-stage-pdf.json, a hand-written "
             "example of the contract, not pipeline output: page 1 of 2; the Markdown "
             "covers both.",
