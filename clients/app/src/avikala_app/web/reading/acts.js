@@ -6,6 +6,7 @@ import { answered, notSaved, ordering, unanswered } from "../corrections/held.js
 import { confirm } from "./confirm.js";
 
 /** @typedef {import("../types.js").Listed} Listed */
+/** @typedef {import("../types.js").DocumentShape} DocumentShape */
 
 const DELETE_ONE = {
   text: "The document, what was read on it and your corrections of it are removed from this computer. This cannot be undone.",
@@ -155,6 +156,26 @@ export function documentActs(options) {
     return found;
   }
 
+  // Whether a press of "Read it again" is still being dealt with.
+  let reading = false;
+
+  /** @param {DocumentShape} [finished] Where its reading came to its end. */
+  async function readAgain(finished) {
+    // What was changed stays with the reading that goes: it is asked about.
+    const found = await options.settled();
+    // A whole result that a later reading left in place counts as whole.
+    const ended =
+      finished?.findings.failed && !finished.kept_whole ? "in_part" : "whole";
+    const asked = beforeReading(found, finished && ended);
+    if (asked && !(await confirmReadAgain(asked))) return;
+    const answer = await act(key, send, "POST", `${documentPath(id)}/read`);
+    said.notice = whyNot(answer);
+    draw();
+    if (answer.kind !== "ok") return;
+    options.anew();
+    changed();
+  }
+
   return {
     said,
     /** The name of the document that is being read now, for one that waits. */
@@ -173,19 +194,15 @@ export function documentActs(options) {
         change("POST", `${documentPath(id)}/stop`);
       },
       read: async (finished) => {
-        // What was changed stays with the reading that goes: it is asked about.
-        const found = await options.settled();
-        // A whole result that a later reading left in place counts as whole.
-        const ended =
-          finished?.findings.failed && !finished.kept_whole ? "in_part" : "whole";
-        const asked = beforeReading(found, finished && ended);
-        if (asked && !(await confirmReadAgain(asked))) return;
-        const answer = await act(key, send, "POST", `${documentPath(id)}/read`);
-        said.notice = whyNot(answer);
-        draw();
-        if (answer.kind !== "ok") return;
-        options.anew();
-        changed();
+        // A second press while the first is on its way does nothing more: what it
+        // waits for may come only once the question of the first was answered.
+        if (reading) return;
+        reading = true;
+        try {
+          await readAgain(finished);
+        } finally {
+          reading = false;
+        }
       },
       remove: async () => {
         if (!(await confirmDelete(name()))) return;
