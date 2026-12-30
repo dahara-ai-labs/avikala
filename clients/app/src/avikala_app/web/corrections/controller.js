@@ -94,6 +94,8 @@ const madeAt = new WeakMap();
  * @property {() => string} name The document's.
  * @property {(element: string) => { page: number, element: Element } | undefined} find
  * @property {() => void} lost The app did not answer a save.
+ * @property {() => boolean} ended Whether an app that keeps nothing has stopped, so
+ *   that nothing can be saved any more.
  * @property {() => void} stay Drop a move that was asked for and has not arrived.
  * @property {() => Promise<boolean> | null} going The move that is under way, which
  *   resolves to whether the window got there; `null` where it is where it shows.
@@ -893,8 +895,9 @@ export function correcting({ send, key, id, host }) {
         <p dir="auto">${words}</p>${ways}</div>`;
     const message = marked(state.message ?? "");
     const again = button("Try again", () => void kept?.retry());
+    // That it cannot be saved is said of the page, and no way is offered.
     if (state.status === "failed" || state.status === "unread")
-      return said(message, again);
+      return host.ended() ? nothing : said(message, again);
     if (state.status === "conflict")
       return said(message, [
         button("Keep both", () => {

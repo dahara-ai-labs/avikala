@@ -300,6 +300,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         return undefined;
       },
       lost: () => trouble(),
+      ended: () => lost !== null && forgets(),
       stay: () => {
         turn += 1;
       },

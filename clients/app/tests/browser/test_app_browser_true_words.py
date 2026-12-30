@@ -150,6 +150,8 @@ def test_a_page_of_an_app_that_keeps_nothing_offers_no_way_to_save(
         expect(said).not_to_contain_text("--port")
 
     says_so(page.locator("p.lost"))
+    # No way is offered that cannot lead anywhere.
+    expect(page.get_by_role("button", name="Try again")).to_have_count(0)
     page.get_by_role("link", name="Documents").first.click()
     says_so(page.locator(".home"))
 
