@@ -75,6 +75,7 @@ from avikala_app.content import (
     page_of,
     uncollected,
 )
+from avikala_app.findings import COUNTED
 from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
     Block,
@@ -1188,13 +1189,27 @@ def _sheet_findings(
 _STATES = {"done": "Done", "incomplete": "In part", "could_not_run": "Could not run"}
 
 
-def _checks_sheet(taken: Taken) -> ExtraSheet:
-    """What was checked of the document as it was read, and how far."""
+# The check of tables, without how many stated totals it found (as the screen).
+_UNCOUNTED = "Shape and stated totals of tables"
+
+
+def _counted(check: Check) -> bool:
+    return check.id == "tables" and check.name.startswith(COUNTED)
+
+
+def _checks_sheet(taken: Taken, *, changed: bool) -> ExtraSheet:
+    """What was checked of the document as it was read, and how far. ``changed``:
+    the file holds what a person changed, of which the count of stated totals
+    that add up is not said, nor that no sums were checked."""
     rows = [
         (
-            _shown(check.name),
+            _shown(_UNCOUNTED if changed and _counted(check) else check.name),
             _STATES[check.state],
-            _shown(check.why or _gathered(check)),
+            _shown(
+                _NO_TOTAL_AS_READ
+                if changed and check.id == "totals"
+                else check.why or _gathered(check)
+            ),
         )
         for check in taken.asked.checks
     ]
@@ -1213,7 +1228,9 @@ def _tables_of(taken: Taken, *, as_read: bool) -> dict[str, Any]:
         "corrections": changes or None,
         "apply_corrections": not as_read,
         "notes": _notes(taken, as_read=as_read, counted=False),
-        "extra_sheets": [_checks_sheet(taken)],
+        "extra_sheets": [
+            _checks_sheet(taken, changed=not as_read and bool(taken.values))
+        ],
     }
 
 

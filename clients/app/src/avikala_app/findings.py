@@ -888,6 +888,10 @@ def _holds_figures(table: Table) -> bool:
 _NO_TOTAL = "No stated total was recognised in its tables, so no sums were checked."
 
 
+# How the name of the check of tables begins where it found stated totals.
+COUNTED = "Shape of tables and their stated totals ("
+
+
 def name_by_totals(stated: tuple[int, int, int, int]) -> str:
     """The name of the check of tables, by what it did with stated totals."""
     holds, marked, unjudged, _ = stated
@@ -903,7 +907,7 @@ def name_by_totals(stated: tuple[int, int, int, int]) -> str:
     if not came_to:
         return "Shape of tables"
     said = " and ".join(filter(None, [", ".join(came_to[:-1]), came_to[-1]]))
-    return f"Shape of tables and their stated totals ({said})"
+    return f"{COUNTED}{said})"
 
 
 def checks() -> Checks:

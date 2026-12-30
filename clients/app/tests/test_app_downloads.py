@@ -1128,3 +1128,102 @@ def test_the_files_say_that_no_sums_were_checked(tmp_path: Path) -> None:
 
     assert said not in changed
     assert "No stated total was recognised in its tables as they were read." in changed
+
+
+_UNCOUNTED = "Shape and stated totals of tables"
+_HELD = "Shape of tables and their stated totals (1 adds up)"
+_MARKED = "Shape of tables and their stated totals (1 is marked)"
+_NO_SUMS = "No stated total was recognised in its tables, so no sums were checked."
+_NONE_AS_READ = "No stated total was recognised in its tables as they were read."
+_DONE = ["Done", ""]
+
+
+@pytest.mark.parametrize(
+    ("total", "typed", "read", "changed", "fails"),
+    [
+        pytest.param(
+            ("Total", "3.00"),
+            ("1.00", "1.50", 2, 2),
+            {_HELD: _DONE},
+            {_UNCOUNTED: _DONE},
+            True,
+            id="a sum that held and now fails",
+        ),
+        pytest.param(
+            ("Total", "9.00"),
+            ("1.00", "7.00", 2, 2),
+            {_MARKED: _DONE},
+            {_UNCOUNTED: _DONE},
+            False,
+            id="a sum that failed and now holds",
+        ),
+        pytest.param(
+            ("कुल", "9.00"),
+            ("कुल", "Total", 4, 1),
+            {
+                "Shape of tables": _DONE,
+                "Sums of stated totals": ["Could not run", _NO_SUMS],
+            },
+            {
+                "Shape of tables": _DONE,
+                "Sums of stated totals": ["Could not run", _NONE_AS_READ],
+            },
+            True,
+            id="a total that is recognised once it is typed",
+        ),
+    ],
+)
+def test_the_sheet_of_checks_does_not_contradict_the_findings(
+    tmp_path: Path,
+    total: tuple[str, str],
+    typed: tuple[str, str, int, int],
+    read: dict[str, list[str]],
+    changed: dict[str, list[str]],
+    fails: bool,
+) -> None:
+    text = "| Item | Amount |\n|---|---|\n| a | 1.00 |\n| b | 2.00 |\n"
+    text += f"| {total[0]} | {total[1]} |"
+    table = element(1, type="table", text=text, text_format="markdown")
+    was, now, row, column = typed
+
+    def sheets(app: Running, rest: str = "") -> list[tuple[dict[str, Any], str]]:
+        """What the checks, and the findings, are said to be: in Excel and in CSV."""
+        book = read_xlsx(download(app, "opened", "xlsx", rest).body)
+        with zipfile.ZipFile(
+            io.BytesIO(download(app, "opened", "csv", rest).body)
+        ) as held:
+            [checks, findings] = [
+                list(csv.reader(io.StringIO(held.read(name).decode("utf-8-sig"))))
+                for name in ("extra-1-checks.csv", "findings.csv")
+            ]
+        both = [(book["Checks"].rows(), book["Findings"].rows()), (checks, findings)]
+        return [
+            (
+                {
+                    str(name): [*(str(one or "") for one in more), ""][:2]
+                    for name, *more in sheet[1:]
+                    if name != "Every part found was read"
+                },
+                " ".join(
+                    str(cell)
+                    for one in found[1:]
+                    for cell in one
+                    if "add up to" in str(cell)
+                ),
+            )
+            for sheet, found in both
+        ]
+
+    with running(opened=files(tmp_path, plain_pages(1), [table])) as app:
+        opened_document(app)
+        for checks, _ in sheets(app):
+            assert {name: checks[name] for name in read} == read
+        body = corrected(app, change("p1-1", was, now, row=row, column=column))
+        assert put(app, body)[0] == 200
+        for checks, _ in sheets(app, "?as_read=1"):
+            assert {name: checks[name] for name in read} == read
+        for checks, findings in sheets(app):
+            assert {name: checks[name] for name in changed} == changed
+            assert not [name for name in checks if "adds up" in name]
+            assert _NO_SUMS not in str(checks)
+            assert ("With your changes" in findings) is fails, findings
