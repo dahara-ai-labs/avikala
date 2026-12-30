@@ -144,5 +144,7 @@ def test_neither_the_schema_nor_the_app_takes_another_shape(
     # with it and not for naming nothing.
     document = _document_of_the_example()
     check(CorrectionsFile.model_validate(EXAMPLE).corrections, document, [])
-    with pytest.raises(RefusedError, match="The ID of an added row"):
+    with pytest.raises(RefusedError) as refused:
         check(read.corrections, document, [])
+    said = [one.why for one in refused.value.refused or []]
+    assert said == ["The added row is not named as the app names one."]
