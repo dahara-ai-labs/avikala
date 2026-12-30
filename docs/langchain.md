@@ -1,7 +1,5 @@
 # The LangChain loader
 
-**Not released yet:** 0.8.0 will be the first full release; the pre-release 0.8.0a1 on PyPI reads on your own computer only.
-
 `langchain-avikala` is a [LangChain](https://github.com/langchain-ai/langchain) document loader. It reads PDF, PNG and JPEG documents with Avikala and gives them as LangChain `Document`s that carry what on them is known not to have been read or is in doubt, and, in page and element mode, the page they are from. Here such a `Document` is a **piece**, and a **document** is the file that is read.
 
 It is in [`clients/langchain/`](https://github.com/daharalabs/avikala/tree/main/clients/langchain/) (`langchain_avikala`) and was built in [milestone 16](https://github.com/daharalabs/avikala/blob/main/plans/milestone-16-langchain.md). It is early software, before version 1.0. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).

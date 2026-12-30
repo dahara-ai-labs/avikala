@@ -495,12 +495,3 @@ def test_the_documented_block_keeps_a_retrieval_from_langsmith(
     assert done.returncode == 0, done.stderr
     uploads = [path for path in asked if "/runs" in path]
     assert bool(uploads) != in_the_block, asked
-
-
-def test_the_page_says_at_its_top_that_it_is_not_released() -> None:
-    # To be taken out on the day of the release, with this test.
-    assert (
-        PAGE.read_text(encoding="utf-8")
-        .splitlines()[2]
-        .startswith("**Not released yet:** 0.8.0 will be the first full release")
-    )
