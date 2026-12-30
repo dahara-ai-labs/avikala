@@ -1478,8 +1478,11 @@ def test_a_mark_of_the_old_reading_is_let_go_when_it_is_read_again(
 
         one.get_by_role("button", name="Read it again").click()
 
-        # The stand-in's table states no total, so no sums were checked.
-        expect(one).to_contain_text("so no sums were checked", timeout=60_000)
+        # The header loses what was not read only as the second reading ends. What
+        # it then says of the sums, as the stand-in's table states no total, stood
+        # beside the mark before.
+        expect(status).to_have_text("Not everything was checked", timeout=60_000)
+        expect(one).to_contain_text("so no sums were checked")
         expect(one.locator(".why")).to_have_count(0)
         expect(page.locator("body")).not_to_contain_text("could not be read")
         page.keyboard.press("v")
