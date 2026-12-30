@@ -232,7 +232,7 @@ def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
         page = _one_at_a_time(tab, app, id_)
         gate.unlink()
         _type(page, "Typed and not yet entered.", enter=False)
-        page.get_by_role("button", name="Read it again").click()
+        in_menu(page, "Read it again").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text(
             "it starts without your 1 change, which is then listed for you beside it."
@@ -306,7 +306,7 @@ def test_what_is_typed_while_reading_again_is_asked_for_is_listed(
         gate.unlink()
         page.route("**/read*", held.append)
         with page.expect_request("**/read*"):
-            page.get_by_role("button", name="Read it again").click()
+            in_menu(page, "Read it again").click()
         _type(page, "Typed while asking.", enter=False)
         held.pop().continue_()
         expect(page.get_by_role("alert")).to_contain_text("Typed while asking.")
@@ -328,8 +328,7 @@ def test_reading_again_asks_about_what_could_not_be_saved(
         with _unwritable(folder, id_):
             _type(page, "Cannot be saved.")
             expect(page.locator(".unsaved")).to_contain_text("not saved")
-            again = page.get_by_role("button", name="Read it again")
-            again.click()
+            in_menu(page, "Read it again").click()
             dialog = page.get_by_role("dialog")
             expect(dialog).to_contain_text("starts without your 1 change, which is")
             expect(dialog).to_contain_text("Not all of this is saved")
@@ -341,7 +340,7 @@ def test_reading_again_asks_about_what_could_not_be_saved(
             assert _state(app, id_) == "finished"
             expect(page.locator(".stage")).to_contain_text("Cannot be saved.")
 
-            again.click()
+            in_menu(page, "Read it again").click()
             dialog.get_by_role("button", name="Read it again").click()
             expect(page.locator(".masthead .progress")).to_contain_text("Reading")
         # What is not saved is listed, as said, until it is closed.
@@ -369,7 +368,7 @@ def test_a_change_taken_back_and_not_saved_is_asked_about_and_listed(
         with _unwritable(folder, id_):
             page.keyboard.press("u")
             expect(page.locator(".unsaved")).to_contain_text("not saved")
-            page.get_by_role("button", name="Read it again").click()
+            in_menu(page, "Read it again").click()
             dialog = page.get_by_role("dialog")
             expect(dialog).to_contain_text("Not all of this is saved")
             dialog.get_by_role("button", name="Read it again").click()
@@ -393,7 +392,7 @@ def test_the_same_reading_again_shows_the_changes_and_no_list(
         _type(page, "Put right.")
         expect(page.locator(".saving")).to_have_text("Saved")
         gate.unlink()
-        page.get_by_role("button", name="Read it again").click()
+        in_menu(page, "Read it again").click()
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         expect(page.locator(".masthead .progress")).to_contain_text("Reading")
         gate.touch()
@@ -499,7 +498,7 @@ def test_deleting_with_a_field_open_saves_nothing_and_holds_nothing(
             lambda sent: puts.append(sent.url) if sent.method == "PUT" else None,
         )
         _type(page, "Typed, then deleted.", enter=False)
-        page.get_by_role("button", name="Delete").click()
+        in_menu(page, "Delete").click()
         page.get_by_role("dialog").get_by_role("button", name="Delete").click()
         expect(
             page.get_by_role("heading", name="Drop a document here.")
@@ -974,7 +973,7 @@ def test_the_list_of_an_earlier_reading_is_folded_to_give_the_page_room(
         page = _one_at_a_time(tab, app, id_)
         gate.unlink()
         _type(page, "Typed and not yet entered.", enter=False)
-        page.get_by_role("button", name="Read it again").click()
+        in_menu(page, "Read it again").click()
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         until(app, id_, _two_read(app, id_))
         page.get_by_role("button", name="Stop").first.click()
