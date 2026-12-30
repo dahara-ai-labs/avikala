@@ -100,7 +100,7 @@ def test_the_original_typed_back_is_not_said_to_be_a_change_that_is_kept(
             _type(page, at, first)
 
             expect(page.locator(".done").first).to_have_text(
-                "It is as it was read again: no change of yours is kept there."
+                "Back to what was read: no change of yours is kept there."
             )
             expect(page.locator("body")).not_to_contain_text("The change is kept.")
 
