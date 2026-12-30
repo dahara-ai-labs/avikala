@@ -2,7 +2,8 @@
 // can be taken back and made again while the page is open, and is put together with
 // another window's where both saved.
 
-import { history, merge } from "./model.js";
+import { refuse } from "./held.js";
+import { history, merge, setBack } from "./model.js";
 import { saver } from "./save.js";
 
 /** @typedef {import("./model.js").Entry} Entry */
@@ -17,8 +18,26 @@ import { saver } from "./save.js";
  */
 export function session({ send, key, id, changed }) {
   let tell = changed;
-  const kept = saver({ send, key, id, changed: () => tell() });
+  const kept = saver({ send, key, id, changed: () => tell(), aside });
   let made = history([]);
+
+  /**
+   * Take what the app does not keep out of every step, so that neither undo nor
+   * redo brings it back, and note what went of what stands: also where the
+   * document has been left.
+   *
+   * @param {import("./save.js").Refused[]} refused @param {Entry[]} base
+   */
+  function aside(refused, base) {
+    const stood = new Set(made.entries);
+    const out = refused.map(({ entry }) => entry);
+    const entries = made.rebase((step) => setBack(step, out, base));
+    refuse(
+      id,
+      refused.filter(({ entry }) => stood.has(entry)),
+    );
+    return entries;
+  }
 
   /** @type {Promise<boolean> | undefined} */
   let loading;

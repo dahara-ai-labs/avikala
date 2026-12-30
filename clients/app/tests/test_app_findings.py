@@ -101,9 +101,10 @@ def test_a_total_that_does_not_add_up_is_marked_at_its_cell(tmp_path: Path) -> N
         }
     ]
     assert document.findings.does_not_add_up == 1
+    name = "Shape of tables and their stated totals (1 is marked)"
     assert [check.model_dump(exclude_none=True) for check in document.checks] == [
         {"id": "reading", "name": "Every part found was read", "state": "done"},
-        {"id": "tables", "name": "Shape and stated totals of tables", "state": "done"},
+        {"id": "tables", "name": name, "state": "done"},
     ]
 
 
@@ -227,6 +228,7 @@ def test_a_new_check_is_added_by_registering_one_function(tmp_path: Path) -> Non
     assert [check.id for check in document.checks] == [
         "reading",
         "tables",
+        "totals",  # The table states none that is recognised.
         "long_names",
     ]
 
@@ -1100,3 +1102,80 @@ def test_each_check_has_a_process_of_its_own_that_is_ended(tmp_path: Path) -> No
                 os.kill(process, 0)
 
     assert first != second
+
+
+_NO_TOTAL = "No stated total was recognised in its tables, so no sums were checked."
+_SUMS = {
+    "id": "totals",
+    "name": "Sums of stated totals",
+    "state": "could_not_run",
+    "why": _NO_TOTAL,
+}
+
+
+def _said_of_tables(document: Document) -> list[dict[str, Any]]:
+    """The checks but that of what was read."""
+    return [one.model_dump(exclude_none=True) for one in document.checks[1:]]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [*_GOODS, ("कुल", "99.00")],
+        [*_GOODS, ("মোট", "99.00")],
+        [("Item", "Amount"), ("Pens", "१२"), ("Total", "९९")],
+        [("Item", "Amount"), ("Pens", "১২"), ("Paper", "২৪")],
+        [*_GOODS],
+    ],
+    ids=["hindi word", "bengali word", "hindi digits", "bengali digits", "none"],
+)
+def test_sums_are_not_said_to_be_checked_where_no_total_is_recognised(
+    tmp_path: Path, rows: list[tuple[str, str]]
+) -> None:
+    document, page = _findings(tmp_path, _table(*rows))
+
+    assert page.findings == []
+    assert _said_of_tables(document) == [
+        {"id": "tables", "name": "Shape of tables", "state": "done"},
+        _SUMS,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("last", "said"),
+    [
+        ([("Total", "36.50")], "1 adds up"),
+        ([("Total", "46.50")], "1 is marked"),
+        ([("Total", "36.50"), ("Grand total", "36.50")], "2 add up"),
+        ([("Total", "1.00"), ("Grand total", "2.00")], "2 are marked"),
+    ],
+)
+def test_what_was_checked_says_how_many_stated_totals_came_to_what(
+    tmp_path: Path, last: list[tuple[str, str]], said: str
+) -> None:
+    document, _ = _findings(tmp_path, _table(*_GOODS, *last))
+
+    name = f"Shape of tables and their stated totals ({said})"
+    assert _said_of_tables(document) == [
+        {"id": "tables", "name": name, "state": "done"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "elements",
+    [
+        [element(1)],
+        [_table(("Item", "Note"), ("Pens", "blue"), ("Paper", "white"))],
+        # Figures that head, or that number the rows, are none to add up.
+        [_table(("Year", "2024"), ("1", "blue"), ("2", "white"))],
+    ],
+    ids=["no table", "words", "row numbers"],
+)
+def test_a_document_with_no_table_of_figures_says_nothing_of_totals(
+    tmp_path: Path, elements: list[dict[str, Any]]
+) -> None:
+    document, _ = _findings(tmp_path, *elements)
+
+    assert _said_of_tables(document) == [
+        {"id": "tables", "name": "Shape of tables", "state": "done"}
+    ]

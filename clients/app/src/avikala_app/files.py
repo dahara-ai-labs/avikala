@@ -75,6 +75,7 @@ from avikala_app.content import (
     page_of,
     uncollected,
 )
+from avikala_app.findings import COUNTED
 from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
     Block,
@@ -424,8 +425,15 @@ def _lower(name: str) -> str:
     return name[:1].lower() + name[1:]
 
 
-def _missed(check: Check) -> str:
-    """That a check did not look at all it should have, with why."""
+_NO_TOTAL_AS_READ = "No stated total was recognised in its tables as they were read."
+
+
+def _missed(check: Check, *, changed: bool) -> str:
+    """That a check did not look at all it should have, with why. ``changed``:
+    the file holds what a person changed."""
+    if check.id == "totals":
+        # A change may have made a total recognisable.
+        return _NO_TOTAL_AS_READ if changed else check.why or ""
     # The check of what was read says what is so, and would read as the opposite.
     reading = check.id == "reading"
     name = "whether every part found was read" if reading else _lower(check.name)
@@ -449,11 +457,12 @@ def _gathered(check: Check) -> str:
 
 
 def _unchecked(taken: Taken, *, as_read: bool) -> list[Line]:
+    changed_by_hand = not as_read and bool(taken.values)
     made = [
         Line(kind="could_not_be_judged", text=text)
         for check in taken.asked.checks
         for text in (
-            _missed(check) if check.state != "done" else "",
+            _missed(check, changed=changed_by_hand) if check.state != "done" else "",
             _gathered(check),
         )
         if text
@@ -1180,13 +1189,27 @@ def _sheet_findings(
 _STATES = {"done": "Done", "incomplete": "In part", "could_not_run": "Could not run"}
 
 
-def _checks_sheet(taken: Taken) -> ExtraSheet:
-    """What was checked of the document as it was read, and how far."""
+# The check of tables, without how many stated totals it found (as the screen).
+_UNCOUNTED = "Shape and stated totals of tables"
+
+
+def _counted(check: Check) -> bool:
+    return check.id == "tables" and check.name.startswith(COUNTED)
+
+
+def _checks_sheet(taken: Taken, *, changed: bool) -> ExtraSheet:
+    """What was checked of the document as it was read, and how far. ``changed``:
+    the file holds what a person changed, of which the count of stated totals
+    that add up is not said, nor that no sums were checked."""
     rows = [
         (
-            _shown(check.name),
+            _shown(_UNCOUNTED if changed and _counted(check) else check.name),
             _STATES[check.state],
-            _shown(check.why or _gathered(check)),
+            _shown(
+                _NO_TOTAL_AS_READ
+                if changed and check.id == "totals"
+                else check.why or _gathered(check)
+            ),
         )
         for check in taken.asked.checks
     ]
@@ -1205,7 +1228,9 @@ def _tables_of(taken: Taken, *, as_read: bool) -> dict[str, Any]:
         "corrections": changes or None,
         "apply_corrections": not as_read,
         "notes": _notes(taken, as_read=as_read, counted=False),
-        "extra_sheets": [_checks_sheet(taken)],
+        "extra_sheets": [
+            _checks_sheet(taken, changed=not as_read and bool(taken.values))
+        ],
     }
 
 

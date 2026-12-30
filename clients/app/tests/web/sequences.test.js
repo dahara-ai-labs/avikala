@@ -15,6 +15,11 @@
 // can stay open from one step to the next, and everything a person can do is done
 // also while what is kept is being fetched, which takes as long as any answer.
 //
+// The server refuses what the app's does, and names each entry that it refuses:
+// now and then a text is one that it will not keep. Of a corrected figure its
+// check gives a mark that is none of those of what was read, which is answered
+// like any other and is gone once the figure is another.
+//
 // A letter key is pressed at any of these moments, and while the window is still
 // on its way to a place: it does its act, at once or later, or a word is said.
 // Nothing is left waiting when all has come to rest.
@@ -206,8 +211,47 @@ const kept = (result) => ({
   corrections: [],
 });
 
+/** The ID of a mark of the corrected figures, which changes with the figure. */
+function markOf(text) {
+  let hash = 0x811c9dc5;
+  for (const one of text) hash = Math.imul(hash ^ one.charCodeAt(0), 0x01000193) >>> 0;
+  return `tables-${hash.toString(16).padStart(16, "0")}`;
+}
+
+/** What the check of tables newly finds with these changes: of each changed cell
+ * of the last column, a total that does not add up. */
+const foundAnew = (entries) =>
+  entries.flatMap((entry) =>
+    "place" in entry && entry.place.column === 3
+      ? [
+          {
+            outcome: "new",
+            table: { element: "t", block: 1 },
+            finding: mark(markOf(entry.now), {
+              check: "tables",
+              kind: "does_not_add_up",
+              element: "t",
+              block: 1,
+              rows: [5],
+              columns: [3],
+              found: entry.now,
+            }),
+          },
+        ]
+      : [],
+  );
+
+/** A text that the server will not keep ends in an x. */
+const unfit = (entry) =>
+  "now" in entry && [entry.now].flat().some((one) => /^v\d.*x$/.test(one));
+
 function fits(entry) {
-  if ("finding" in entry) return true;
+  if ("finding" in entry)
+    return (
+      FINDINGS.some((one) => one.id === entry.finding) ||
+      /^tables-[0-9a-f]{16}$/.test(entry.finding)
+    );
+  if (unfit(entry)) return false;
   if ("row_added" in entry) return entry.now.length === 3 && entry.row_added.before > 1;
   const { element, row, column } = entry.place;
   if (element === "q") return entry.read === "Some words";
@@ -228,7 +272,7 @@ function server(next) {
     const text = JSON.stringify(body);
     return { status, json: async () => JSON.parse(text) };
   };
-  const hooks = { wrote: () => {}, told: () => {} };
+  const hooks = { wrote: () => {}, told: () => {}, refused: () => {} };
   /** The revision at which the list of an earlier reading was closed. */
   const closed = new Map();
 
@@ -259,10 +303,15 @@ function server(next) {
       }));
       return answer(200, { readings, unread: [] });
     }
+    const file = files.get(document.result);
     // The check of corrected tables (14.9) hands over nothing of the file, so a
     // window learns nothing of it by asking.
-    if (path.endsWith("/checked")) return answer(204, {});
-    const file = files.get(document.result);
+    if (path.endsWith("/checked"))
+      return answer(200, {
+        revision: file.revision,
+        tables: [{ element: "t", block: 1 }],
+        findings: foundAnew(file.corrections),
+      });
     if (!init.body) {
       // What shows by itself again is not listed again until it is left again.
       closed.delete(document.result);
@@ -278,8 +327,21 @@ function server(next) {
     });
     if (sent.result !== file.result) return refused("Of another reading.");
     if (sent.revision !== file.revision) return refused("Saved from another window.");
-    if (!sent.corrections.every(fits))
-      return answer(422, { error: "That is not of this document." });
+    // What is kept already is taken as it is, as by the app.
+    const held = new Set(file.corrections.map((one) => JSON.stringify(one)));
+    const named = sent.corrections.flatMap((one, at) =>
+      held.has(JSON.stringify(one)) || fits(one) ? [] : [{ at, why: "Unfit." }],
+    );
+    if (named.length)
+      return {
+        ...answer(422, { error: "Some of it is unfit.", refused: named }),
+        learnt: () =>
+          hooks.refused(
+            who,
+            named.map(({ at }) => sent.corrections[at]),
+            file,
+          ),
+      };
     const stored = { ...sent, revision: file.revision + 1 };
     files.set(document.result, stored);
     hooks.wrote(who, stored);
@@ -410,6 +472,8 @@ function opened(app, key) {
     loading: true,
     /** What was stood over or thrown away and is still to be shown. */
     clashed: [],
+    /** What the server would not keep, still to be shown. */
+    refused: [],
     how: "",
     /** Whether something was thrown away for what another saved, still unread. */
     threw: false,
@@ -575,6 +639,32 @@ async function run(seed) {
     window.inConflict = false;
     window.answered = false;
   };
+  // What the server named as not kept goes from what stands and from every step,
+  // and what stood is to be said.
+  app.hooks.refused = (who, entries, file) => {
+    const window = byKey(who);
+    if (!window || window.loading) return;
+    const out = written(entries);
+    const kept = written(file.corrections);
+    const onto = (step) => {
+      const made = new Map(step);
+      for (const [key, value] of out) {
+        if (!same(made.get(key), value)) continue;
+        if (kept.has(key)) made.set(key, kept.get(key));
+        else made.delete(key);
+      }
+      return made;
+    };
+    const view = onto(window.view);
+    for (const one of typedOf(out)) {
+      if (typedOf(window.view).includes(one) && !typedOf(view).includes(one))
+        window.refused.push(one);
+      gone.add(one);
+    }
+    window.undo = apart(window.undo.map(onto), view);
+    window.redo = apart(window.redo.map(onto), view);
+    window.view = view;
+  };
   app.hooks.told = (who, file, onlyWhich) => {
     const window = byKey(who);
     if (!window || (onlyWhich && file.result === window.hash)) return;
@@ -607,7 +697,7 @@ async function run(seed) {
   let number = 0;
   const value = () => {
     number += 1;
-    const made = `v${seed}-${number}`;
+    const made = `v${seed}-${number}${next() < 0.05 ? "x" : ""}`;
     typed.add(made);
     return made;
   };
@@ -667,6 +757,13 @@ async function run(seed) {
   }
 
   const offers = (window) => window.fixes.forDesk()?.offers;
+  /** A mark that the window shows: now and then one of the corrected figures. */
+  const aMark = (window) => {
+    const anew = window.fixes.page(PAGE).findings.filter((one) => one.added);
+    return anew.length && next() < 0.4
+      ? anew[between(next, 0, anew.length - 1)].id
+      : `f${between(next, 1, 5)}`;
+  };
   const rowsIn = (window) => [...window.view].filter(([key]) => key.startsWith("row "));
 
   function chooseCell(window) {
@@ -913,6 +1010,7 @@ async function run(seed) {
       window.how = "";
       window.threw = false;
       window.clashed = [];
+      window.refused = [];
       if (app.document.live) window.sawLive = true;
       else window.fixes.load();
     },
@@ -1024,7 +1122,7 @@ async function run(seed) {
       takeBack(window);
       choosing(window);
       window.chosen = { page: 1, at: 0 };
-      window.current = `f${between(next, 1, 5)}`;
+      window.current = aMark(window);
       if (!offers(window)?.right) return;
       typed.add(`look ${window.current}`);
       window.fixes.right();
@@ -1069,7 +1167,7 @@ async function run(seed) {
         chooseCell(window);
       } else if (!window.move && where < 0.7) {
         window.chosen = { page: 1, at: 0 };
-        window.current = `f${between(next, 1, 5)}`;
+        window.current = aMark(window);
       }
       window.pressed = { key, words: window.words, opened: false, taken: false };
       if (key === "e") window.fixes.edit();
@@ -1102,7 +1200,7 @@ async function run(seed) {
         window.pressed.taken = true;
       if (there) {
         window.chosen = { page: 1, at: 0 };
-        window.current = next() < 0.5 ? `f${between(next, 1, 5)}` : null;
+        window.current = next() < 0.5 ? aMark(window) : null;
       }
       window.move = null;
       move.end(there);
@@ -1115,6 +1213,7 @@ async function run(seed) {
       const { buttons } = read(window.fixes.trouble());
       if (!buttons.has("Close")) return;
       window.clashed = [];
+      window.refused = [];
       window.how = "";
       window.threw = false;
       buttons.get("Close")();
@@ -1229,7 +1328,7 @@ async function run(seed) {
     assert.doesNotMatch(saidBy(window), /no such/, told("what became of it"));
     // A field that the app closed itself.
     if (window.field && !window.fixes.typing()) settled(window);
-    for (const one of saidBy(window).match(/v\d+-\d+/g) ?? []) named.add(one);
+    for (const one of saidBy(window).match(/v\d+-\d+x?/g) ?? []) named.add(one);
     if (window.parked) {
       // Held, unless what was on its way has arrived meanwhile.
       if (isHeld(window))
@@ -1282,20 +1381,41 @@ async function run(seed) {
       }
     }
 
+    // What the server would not keep is said until the note is closed.
+    for (const one of window.refused)
+      assert.ok(trouble.includes(one), told(`${one} was refused and not said`));
+
     const page = window.fixes.page(PAGE);
     const states = Object.fromEntries(
       page.findings.map((one) => [one.id, one.state ?? "open"]),
     );
-    assert.deepEqual(states, stands(window.view), told("where the marks stand"));
+    const read_ = Object.fromEntries(
+      Object.entries(states).filter(([id]) => !id.startsWith("tables-")),
+    );
+    assert.deepEqual(read_, stands(window.view), told("where the marks stand"));
+    // A mark of the corrected figures is answered or open, as any other.
+    for (const [id, state] of Object.entries(states)) {
+      if (!id.startsWith("tables-")) continue;
+      const should = window.view.has(`look ${id}`) ? "looked_at" : "open";
+      assert.equal(state, should, told(`where ${id} stands`));
+    }
     // A mark that is not answered by a change says of a table that was changed
     // that what it says is from before.
     const inTable = [...window.view.keys()].some(
       (key) => key.startsWith("cell") || key.startsWith("row "),
     );
     for (const one of page.findings) {
-      if (one.element !== "t" || states[one.id] === "changed") continue;
+      // What was found since says nothing of before.
+      if (one.element !== "t" || one.added || states[one.id] === "changed") continue;
       assert.equal(Boolean(one.since), inTable, told(`${one.id} since the change`));
     }
+    // There are as many places to step through as the page has marks.
+    const places = window.fixes.places(DOCUMENT.findings);
+    assert.equal(
+      places.doubtful + places.does_not_add_up,
+      page.findings.filter((one) => one.kind !== "could_not_be_judged").length,
+      told("the places"),
+    );
     const answer = verdict(window.fixes.document(DOCUMENT, page.findings));
     const words = `${answer.head}. ${answer.text}`;
     const open = Object.values(states).filter((one) => one === "open").length;

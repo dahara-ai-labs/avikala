@@ -548,6 +548,15 @@ class CloseEarlier(Shape):
     readings: Annotated[list[ClosedReading], Field(max_length=1000)]
 
 
+class Refused(Shape):
+    """One entry of what was sent that is not kept."""
+
+    at: int
+    """Its place among the entries that were sent, from 0."""
+    why: str
+    """In words the screen can show."""
+
+
 class NotSaved(Shape):
     """What answers a ``PUT`` of corrections that were not kept."""
 
@@ -555,6 +564,9 @@ class NotSaved(Shape):
     """Why, in words the screen can show."""
     current: CorrectionsFile | None = None
     """The file as it is kept, where what was sent is not of it."""
+    refused: list[Refused] | None = None
+    """Each entry that stands in the way, where it is the entries that do: without
+    them the rest can be kept."""
 
 
 # --- Downloads (C318) and the checks on corrected figures ---

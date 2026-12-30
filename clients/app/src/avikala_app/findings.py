@@ -32,6 +32,7 @@ import json
 import logging
 import re
 import sys
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
@@ -170,6 +171,9 @@ class Answer:
     partly: bool = False
     """It looked at some of what it should have: ``could_not_run`` says at what
     not."""
+    stated: tuple[int, int, int, int] | None = None
+    """Of the check of tables: how many stated totals add up, are marked and
+    could not be judged, and how many tables hold figures. ``None``: not said."""
 
 
 @dataclass(frozen=True)
@@ -826,6 +830,8 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     its place where it has one, and the check counts as not run."""
     found: list[Found] = []
     unread = read = 0
+    totals: Counter[TotalAnswer] = Counter()
+    figured = 0
     with_rows: set[tuple[int, str]] = set()
     for grid in subject.tables:
         checked = None
@@ -845,6 +851,8 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
                 found.append(_not_checked(grid, why))
             continue
         read += 1
+        totals.update(total.answer for total in checked.totals)
+        figured += _holds_figures(grid.table)
         found += _of_shape(grid, checked)
         found += _of_totals(grid, grid.table, checked)
 
@@ -852,7 +860,54 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
         *_pages_not_looked_at(subject),
         *_tables_not_looked_at(unread, len(with_rows), read),
     ]
-    return Answer(found, " ".join(not_looked_at) or None, partly=read > 0)
+    stated = (
+        totals[TotalAnswer.HOLDS],
+        totals[TotalAnswer.DOES_NOT_HOLD],
+        totals[TotalAnswer.NOT_JUDGED],
+        figured,
+    )
+    why = " ".join(not_looked_at) or None
+    return Answer(found, why, partly=read > 0, stated=stated)
+
+
+def _holds_figures(table: Table) -> bool:
+    """Whether a cell below the headings, past the first column, is a figure, in
+    the digits of any script: of a table of them, that no total was recognised
+    is to be said."""
+    for row in range(table.header_rows, table.row_count):
+        for column in range(1, table.column_count):
+            if (cell := table.at(row, column)) is None:
+                continue
+            digits = sum(one.isdecimal() for one in cell.text)
+            if digits > sum(one.isalpha() for one in cell.text):
+                return True
+    return False
+
+
+# What is said where no sums could be checked for want of a recognised total.
+_NO_TOTAL = "No stated total was recognised in its tables, so no sums were checked."
+
+
+# How the name of the check of tables begins where it found stated totals.
+COUNTED = "Shape of tables and their stated totals ("
+
+
+def name_by_totals(stated: tuple[int, int, int, int]) -> str:
+    """The name of the check of tables, by what it did with stated totals."""
+    holds, marked, unjudged, _ = stated
+    came_to = [
+        f"{count:,} {one if count == 1 else many}"
+        for count, one, many in (
+            (holds, "adds up", "add up"),
+            (marked, "is marked", "are marked"),
+            (unjudged, "could not be judged", "could not be judged"),
+        )
+        if count
+    ]
+    if not came_to:
+        return "Shape of tables"
+    said = " and ".join(filter(None, [", ".join(came_to[:-1]), came_to[-1]]))
+    return f"{COUNTED}{said})"
 
 
 def checks() -> Checks:
@@ -1006,7 +1061,8 @@ def _answered(check: Check, subject: Subject) -> Answer:
     # Findings that are not listed leave a check that ran in part, as one that
     # says so itself.
     partly = answer.partly or answer.could_not_run is None
-    return Answer(findings, " ".join(one for one in why if one) or None, partly=partly)
+    said = " ".join(one for one in why if one) or None
+    return Answer(findings, said, partly=partly, stated=answer.stated)
 
 
 def _reference(check: Check) -> dict[str, object]:
@@ -1081,6 +1137,18 @@ class Checker:
                 state=short if answer.could_not_run else "done",
                 why=answer.could_not_run,
             )
+            stated = answer.stated
+            if stated is None or states[check.id].state == "could_not_run":
+                continue
+            name = name_by_totals(stated)
+            states[check.id] = states[check.id].model_copy(update={"name": name})
+            if not any(stated[:3]) and stated[3]:
+                states["totals"] = CheckShape(
+                    id="totals",
+                    name="Sums of stated totals",
+                    state="could_not_run",
+                    why=_NO_TOTAL,
+                )
         at_of = {identifier: at for at, identifier in enumerate(states)}
         all_found += (
             (at_of.get(check, len(at_of)), check, found) for check, found in theirs
@@ -1151,6 +1219,7 @@ class Checker:
             [_FOUND.validate_python(one) for one in said.data["findings"]],
             said.data["could_not_run"],
             partly=said.data["partly"],
+            stated=None if (of := said.data.get("stated")) is None else tuple(of),
         )
 
     def _not_run(self, check: Check, happened: str, why: str) -> Answer:
@@ -1198,6 +1267,7 @@ def _handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         "findings": [asdict(found) for found in answer.findings],
         "could_not_run": answer.could_not_run,
         "partly": answer.partly,
+        "stated": answer.stated,
     }, b""
 
 

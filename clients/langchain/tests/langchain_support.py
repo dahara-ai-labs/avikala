@@ -17,6 +17,7 @@ from avikala.local.engine import Local, RunningEngine
 from avikala.pipeline.layout import Region
 from avikala.pipeline.markdown import to_markdown
 from avikala.result import SCHEMA_VERSION, Result
+from langchain_avikala import _host
 from langchain_avikala._pieces import Mode
 from pipeline_support import StandInLayout, small_pdf
 
@@ -228,3 +229,16 @@ class Engines:
         if sys.platform != "win32":  # No engine starts there, and it has no `ps`.
             eventually(lambda: not processes(folder))
         assert not list(self.local.directory.glob("run-*"))
+
+
+def end_the_kept_thread() -> None:
+    """End the thread that the loader keeps between loads, if there is one."""
+    kept = _host._host  # pyright: ignore[reportPrivateUsage]
+    if kept is None:
+        return
+    kept.wait(kept.loop.shutdown_default_executor())
+    kept.loop.call_soon_threadsafe(kept.loop.stop)
+    kept.thread.join(30)
+    assert not kept.thread.is_alive()
+    kept.loop.close()
+    _host._host = None  # pyright: ignore[reportPrivateUsage]

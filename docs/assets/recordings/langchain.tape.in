@@ -1,0 +1,38 @@
+# The loader with which LangChain reads as @command@ does: the program that the
+# README shows, read.py, first as text and then run on the made-up invoice, saved as my.pdf. The run
+# says which page each piece is from, and what on it was not read. Recorded once
+# for each of GitHub's themes. Rendered and run by terminal.py.
+
+Output langchain-@shade@.gif
+
+Set Shell "bash"
+Set FontSize 15
+Set Width 1100
+Set Padding 22
+Set Theme "@theme@"
+Set WindowBar Colorful
+Set BorderRadius 10
+Set Framerate 10
+# The times here are divided by the playback speed.
+Set TypingSpeed 96ms
+Set PlaybackSpeed @speed@
+Set Height 700
+
+Hide
+Type `@prepare@`
+Enter
+Wait+Line@30s /^\$\s*$/
+Show
+
+Type "cat read.py"
+Sleep 1s
+Enter
+Sleep 21s
+Type "python read.py"
+Sleep 2s
+Enter
+Wait+Line@900s /^\$\s*$/
+Sleep 15s
+Screenshot langchain-still-@shade@.png
+# vhs writes a screenshot with the next frame, so the tape goes on a moment.
+Sleep 1s

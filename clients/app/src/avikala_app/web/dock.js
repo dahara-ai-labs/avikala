@@ -178,7 +178,7 @@ function notes({ chosen, target, desk }) {
 function notRun({ desk }) {
   const missed = unchecked(desk.document.checks);
   const names = missed
-    .filter((check) => check.id !== "changed")
+    .filter((check) => !["changed", "totals"].includes(check.id))
     .map(
       ({ name, state }) =>
         name.charAt(0).toLowerCase() +
@@ -188,11 +188,14 @@ function notRun({ desk }) {
   // What did not run again on a change is said in its own words, which claim
   // nothing of the change having gone unchecked.
   const since = missed.find((check) => check.id === "changed")?.why;
+  const unsummed = missed.find((check) => check.id === "totals")?.why;
   return html`${
     names.length
       ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`
       : nothing
-  }${since ? html`<p class="note" dir="auto">${markedUpTo(since, 500)}</p>` : nothing}`;
+  }${[unsummed, since].map((said) =>
+    said ? html`<p class="note" dir="auto">${markedUpTo(said, 500)}</p>` : nothing,
+  )}`;
 }
 
 /**

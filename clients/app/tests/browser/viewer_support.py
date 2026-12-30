@@ -202,3 +202,12 @@ def to_next_mark(page: Page) -> None:
     page.keyboard.press("j")
     expect(at).to_have_text(re.compile(r"\d+ of \d+"))
     expect(at).not_to_have_text(before)
+
+
+def open_unsaved(page: Page) -> None:
+    """Follow the start page's link to the document with a change that is not saved
+    yet, once the page stands still: its note is there before the state of the
+    engine above it and the list below, and moves as they come."""
+    expect(page.locator(".masthead .engine span").last).to_be_visible()
+    expect(page.locator(".issues li").first).to_be_visible()
+    page.get_by_role("link", name="Open it").click()

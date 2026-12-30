@@ -21,7 +21,8 @@ export const DONE = {
   holds: "The change is kept. Checked again: the figures add up.",
   fails:
     "The change is kept. Checked again: something in its table still needs a look.",
-  checked: "The change is kept. Its table's shape and totals were checked again.",
+  // Not of its totals: a table may state none that is recognised.
+  checked: "The change is kept. Its table was checked again.",
   unjudged: "The change is kept. Checked again: a total here could not be judged.",
   saving: "Saving the change…",
   unsaved: "The change is not saved yet.",

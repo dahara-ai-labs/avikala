@@ -25,7 +25,8 @@ from webapp_support import running
 
 # Room for the layout model on a slow, shared machine.
 _WHILE_IT_READS = 120_000
-_READ = re.compile("No problem found|One part was not read")
+# The stand-in's tables state no total, so that not everything is checked.
+_READ = re.compile("Not everything was checked|One part was not read")
 
 
 def test_a_document_is_read_watched_stopped_and_deleted(

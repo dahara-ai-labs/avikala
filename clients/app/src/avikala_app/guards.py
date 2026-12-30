@@ -97,5 +97,8 @@ class Guard:
         if len(given) != 1 or not secrets.compare_digest(
             given[0].encode("latin-1"), self._authorization
         ):
-            return 401, "no key, or not this run's"
+            return 401, (
+                "This page has no key of this run of the app, as after it was "
+                "started again. Paste the address that the app printed into this tab."
+            )
         return None

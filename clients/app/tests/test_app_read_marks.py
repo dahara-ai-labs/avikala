@@ -104,7 +104,7 @@ def test_nothing_is_said_to_be_checked_while_it_is_read_and_then_it_is_marked(
     assert ended["state"] == "finished"
     ids = [one["id"] for one in ended["checks"]]
     # The last is the pipeline's own, from the result of the reading.
-    assert ids == ["reading", "tables", "lost_column"]
+    assert ids == ["reading", "tables", "totals", "lost_column"]
     assert ended["checks"][0]["state"] == "done"
     # The stand-in cuts off the first text it is asked for.
     [failed] = [one for one in found if one["kind"] == "failed"]
@@ -139,11 +139,13 @@ def test_of_a_reading_that_was_stopped_nothing_says_that_no_problem_was_found(
         corrections = answered(_corrections(app, id_))
 
     assert stopped["state"] == "stopped"
-    assert [one["id"] for one in stopped["checks"]] == ["reading", "tables"]
+    ids = [one["id"] for one in stopped["checks"]]
+    assert ids == ["reading", "tables", "totals"]
     # What was read was checked, so the check of tables ran in part.
     assert [one["state"] for one in stopped["checks"]] == [
         "could_not_run",
         "incomplete",
+        "could_not_run",  # No stated total in what was read.
     ]
     assert "did not finish" in stopped["checks"][0]["why"]
     assert stopped["checks"][0]["name"] == "Every part found was read"

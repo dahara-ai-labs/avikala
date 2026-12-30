@@ -183,6 +183,12 @@ export async function act(key, send, method, path) {
   }
 }
 
+/** How to start the app again so that this tab can go on with it: on its own
+ * port, which only this page's address has, and with no tab of its own, as the
+ * printed address is to be pasted into this one. */
+export const sameAgain = (app = appCommand()) =>
+  `${app} --port ${globalThis.location?.port} --no-open`;
+
 /** How the app is started where this page came from, as the server wrote it into
  * the page: it is said also once the app no longer answers. */
 export const appCommand = () =>

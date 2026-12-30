@@ -42,9 +42,11 @@ _VIOLATIONS = (
 #
 #     AVIKALA_APP_LATE_PAGES_MS=400 just test-app-browsers
 _LATE_MS = int(os.environ.get("AVIKALA_APP_LATE_PAGES_MS", "0"))
-# A document of many pages is then long in coming.
-if _LATE_MS:
-    expect.set_options(timeout=60_000)
+# How long a test waits for what is to come before it fails; one that passes waits
+# no longer than that takes. Playwright's own 5 s are too few for a document that is
+# read by a process of its own on a loaded machine. With late pages, a document of
+# many pages is longer in coming.
+expect.set_options(timeout=60_000 if _LATE_MS else 30_000)
 _LATE = """((most) => {
   const real = window.fetch.bind(window);
   let seed = 1;

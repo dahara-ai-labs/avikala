@@ -15,10 +15,12 @@ from browser.viewer_support import TOKEN, open_document
 from opened_support import element, files, plain_pages
 from webapp_support import running
 
+# It states its total, so that sums are said to be checked.
 _TABLE = (
     "<table><tr><td>Item</td><td>Budget</td><td>Actual</td></tr>"
     "<tr><td>Pens</td><td>10.00</td><td>12.00</td></tr>"
-    "<tr><td>Ink</td><td>5.00</td><td>6.00</td></tr></table>"
+    "<tr><td>Ink</td><td>5.00</td><td>6.00</td></tr>"
+    "<tr><td>Total</td><td>15.00</td><td>18.00</td></tr></table>"
 )
 _SMALL = "<table><tr><td>Due</td><td>12.00</td></tr></table>"
 _LOST = "This table may have lost a column in reading: compare it with the page."

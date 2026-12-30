@@ -17,17 +17,35 @@ import {
   changesOf,
   dealt,
   openCounts,
+  placeCounts,
   someChecked,
 } from "./dealt.js";
 import { earlier } from "./earlier.js";
 import { wentNotes } from "./gone.js";
-import { forget, hold, isOrdered, noteOf, notSaved, setNote, take } from "./held.js";
+import {
+  forget,
+  hold,
+  isOrdered,
+  noteOf,
+  notSaved,
+  onlyThere,
+  refuse,
+  setNote,
+  take,
+} from "./held.js";
 import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
 
 // For how long why something was not done is seen.
 const SEEN_FOR = 5000;
+// So much of a text that was not kept is shown; all of it is there to be copied.
+const SHOWN = 200;
+
+/** @type {WeakMap<Entry, { where: string, answer?: string }>} Where the person
+ *   made each entry, in words, and for an answer what they answered: said of one
+ *   that the app would not keep, also from a view that is opened later. */
+const madeAt = new WeakMap();
 
 /** @typedef {import("../types.js").DocumentShape} DocumentShape */
 /** @typedef {import("../types.js").Element} Element */
@@ -90,7 +108,7 @@ export function correcting({ send, key, id, host }) {
    *   it began, what was read there, and the place in words. */
   let editing = null;
   // What of a note was copied last.
-  /** @type {Lost | undefined} */
+  /** @type {{ text: string } | undefined} */
   let copied;
   // An act that a key asked for before it could be done: while what is kept was
   // fetched, or the window was still on its way to a place. It is of one place,
@@ -106,6 +124,8 @@ export function correcting({ send, key, id, host }) {
   let whyFor;
   // After a change, while the person is still at its place.
   let done = false;
+  // How many entries of the note the app had not kept, when last looked.
+  let refusals = noteOf(id)?.refused.length ?? 0;
   let announced = false;
   /** @type {{ element: string, block: number, table: boolean } | undefined} The
    *   part that was changed last, and whether it was a cell or a row. */
@@ -306,6 +326,12 @@ export function correcting({ send, key, id, host }) {
     // Whatever is fetched takes the place of the changes, and there is no other
     // place for what is in a field.
     const closed = loading && takeOver();
+    // A change that was not kept is not said to be.
+    const refused = noteOf(id)?.refused.length ?? 0;
+    const more = refused > refusals;
+    refusals = refused;
+    if (more) done = false;
+    const rowless = more && leaveRow();
     // Where the app did not answer, it is looked for, and what failed tried again.
     if (kept?.state.silent) host.lost();
     // Of what is saved, the tables that were changed are checked again.
@@ -317,12 +343,38 @@ export function correcting({ send, key, id, host }) {
       host.say(DONE[outcome()]);
     }
     host.redraw();
-    if (closed) host.focus("place");
+    if (closed || rowless) host.focus("place");
   }
 
-  /** @param {Entry[]} next */
-  function make(next) {
+  /** Close the field where the added row that it is in was not kept, and note
+   * what was typed in it, which has nowhere to go. Whether there was one. */
+  function leaveRow() {
+    const added = editing?.cell?.added;
+    const here = (/** @type {Entry} */ one) =>
+      "row_added" in one && one.row_added.id === added;
+    if (!editing || added === undefined || entries().some(here)) return false;
+    const { values, was, cell } = editing;
+    const row = noteOf(id)?.refused.findLast(({ entry }) => here(entry))?.entry;
+    editing = null;
+    if (row && "row_added" in row && values.join("\n") !== was) {
+      const texts = row.now.map((text, at) =>
+        at === (cell?.column ?? 0) - 1 ? values[0].trim() : text,
+      );
+      const why = "You were typing in it when the row was not kept.";
+      refuse(id, [{ entry: { ...row, now: texts }, why }]);
+      refusals += 1;
+    }
+    return true;
+  }
+
+  /** @param {Entry[]} next @param {{ where: string, answer?: string }} [at] Said
+   *   of what is new in it, should the app not keep it. */
+  function make(next, at) {
     if (!kept || JSON.stringify(next) === JSON.stringify(kept.entries)) return false;
+    if (at) {
+      const had = new Set(kept.entries);
+      for (const entry of next) if (!had.has(entry)) madeAt.set(entry, at);
+    }
     void kept.change(next);
     return true;
   }
@@ -415,7 +467,7 @@ export function correcting({ send, key, id, host }) {
           texts,
           now(),
         );
-        made_ = make(added.entries);
+        made_ = make(added.entries, { where: made.where });
         // Chosen once it is there, by a column that it has a cell in.
         const spot = host.chosen();
         const at = { block, row: row.before, column: 1, added: added.id };
@@ -423,7 +475,7 @@ export function correcting({ send, key, id, host }) {
       }
     } else if (values.join("\n") !== was) {
       const value = cell ? values[0].trim() : values[0];
-      made_ = make(rewritten(made, value));
+      made_ = make(rewritten(made, value), { where: made.where });
     }
     done = made_ && !quiet;
     announced = false;
@@ -463,8 +515,8 @@ export function correcting({ send, key, id, host }) {
     const finding = host.current();
     // While something is typed, it is that which is answered: Enter or Escape.
     if (editing || !ready()) return;
-    if (!finding || !offered().right)
-      return explain("There is nothing to answer here.");
+    const answered = offered().right;
+    if (!finding || !answered) return explain("There is nothing to answer here.");
     done = false;
     /** @type {import("./model.js").TableAt} */
     const tableAt = (element, block) => {
@@ -474,9 +526,22 @@ export function correcting({ send, key, id, host }) {
     host.announceNext(
       touches(finding, entries(), tableAt) ? REST_AS_READ : "Left as it was read.",
     );
-    make(lookAt(entries(), finding.id, now()));
+    make(lookAt(entries(), finding.id, now()), {
+      where: whereOf(finding),
+      answer: answered,
+    });
     host.redraw();
     host.step(1);
+  }
+
+  /** The place of a mark, in words. @param {Finding} finding */
+  function whereOf({ page, rows, columns, whole_document }) {
+    if (whole_document) return "The whole document";
+    const named = (/** @type {string} */ one, /** @type {number[]} */ of) =>
+      `, ${one}${of.length > 1 ? "s" : ""} ${of.join(" and ")}`;
+    return `Page ${page}${rows?.length ? named("row", rows) : ""}${
+      columns?.length ? named("column", columns) : ""
+    }`;
   }
 
   /** @param {"undo" | "redo"} which */
@@ -588,8 +653,10 @@ export function correcting({ send, key, id, host }) {
       threw: false,
       clashes: [],
       gone: [],
+      refused: [],
     };
     setNote(id, {
+      ...before,
       answered: before.answered || Boolean(more.answered),
       threw: before.threw || Boolean(more.threw),
       clashes: [...before.clashes, ...(more.clashes ?? [])],
@@ -653,7 +720,24 @@ export function correcting({ send, key, id, host }) {
     return said;
   }
 
-  /** @param {Lost} one */
+  /** What the app would not keep: where, what the person had put, and why.
+   * @param {import("./held.js").NotKept} one */
+  function refusedSaid({ entry, text, why }) {
+    const at = madeAt.get(entry);
+    if ("finding" in entry) {
+      const answered = at?.answer ?? "Right as read";
+      return `${at?.where ?? "A mark"}: your answer, “${answered}”, was not kept. ${why}`;
+    }
+    const element = "place" in entry ? entry.place.element : entry.row_added.element;
+    const found = host.find(element);
+    const where = at?.where ?? (found ? `Page ${found.page}` : "A page not loaded");
+    const put = text.length > SHOWN ? `${text.slice(0, SHOWN)}…` : text;
+    return put
+      ? html`${where}: you had put <q dir="auto">${marked(put)}</q>. ${why}`
+      : `${where}: you had emptied it. ${why}`;
+  }
+
+  /** @param {{ text: string }} one */
   async function copy(one) {
     try {
       await navigator.clipboard.writeText(one.text);
@@ -689,7 +773,7 @@ export function correcting({ send, key, id, host }) {
   function noted() {
     const found = noteOf(id);
     if (!found) return nothing;
-    const { answered, threw, clashes, gone } = found;
+    const { answered, threw, clashes, gone, refused } = found;
     const words = !answered
       ? ""
       : threw
@@ -718,6 +802,20 @@ export function correcting({ send, key, id, host }) {
                       : nothing
                   }</span>`,
               )}</p>`
+          : nothing
+      }
+      ${
+        refused.length
+          ? html`<p dir="auto">Not all of what you did was kept.
+              ${refused.map(
+                (one) => html`<span class="clash">${refusedSaid(one)}
+                  ${
+                    one.text
+                      ? button(copied === one ? "Copied" : "Copy", () => void copy(one))
+                      : nothing
+                  }</span>`,
+              )}
+              ${saved() && entries().length ? "Your other changes are saved." : nothing}</p>`
           : nothing
       }
       ${button("Close", () => {
@@ -876,6 +974,9 @@ export function correcting({ send, key, id, host }) {
       }
       return found.page;
     },
+    /** The counts of the places there are to step through, those found since
+     * with them. @param {DocumentShape["findings"]} read */
+    places: (read) => placeCounts(read, checkedNow()),
     /** The document with what still needs a look, what was answered, and what no
      * check has run on.
      * @param {DocumentShape} document @param {Finding[]} findings */
@@ -947,9 +1048,6 @@ export function correcting({ send, key, id, host }) {
     /** Whether closing the page would lose something: what is not saved, or the
      * only note of what was not kept. */
     atRisk: () =>
-      Boolean(editing) ||
-      Boolean(kept?.state.unsaved) ||
-      Boolean(noteOf(id)?.clashes.length) ||
-      Boolean(noteOf(id)?.gone.length),
+      Boolean(editing) || Boolean(kept?.state.unsaved) || onlyThere(noteOf(id)),
   };
 }

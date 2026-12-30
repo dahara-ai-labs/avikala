@@ -140,6 +140,13 @@ export function onNotSaved(one) {
  *   in place of their own.
  * @property {import("./model.js").Clash[]} clashes What was here and is not kept.
  * @property {Lost[]} gone What was not saved of a reading that was replaced.
+ * @property {NotKept[]} refused What the app would not keep.
+ */
+
+/**
+ * @typedef {import("./save.js").Refused & { text: string }} NotKept An entry
+ *   that the app would not keep, with what the person had put, to be copied;
+ *   empty for an answer.
  */
 
 /** @type {Map<string, Note>} By the document's ID. */
@@ -154,6 +161,35 @@ export function setNote(id, note) {
   else notes.delete(id);
 }
 
+/** Note what the app would not keep of a document; a note that is still open
+ * keeps what it says.
+ * @param {string} id @param {import("./save.js").Refused[]} more */
+export function refuse(id, more) {
+  if (!more.length) return;
+  const before = notes.get(id) ?? {
+    answered: false,
+    threw: false,
+    clashes: [],
+    gone: [],
+    refused: [],
+  };
+  const added = more.map((one) => ({ ...one, text: putBy(one.entry) }));
+  notes.set(id, { ...before, refused: [...before.refused, ...added] });
+  tell();
+}
+
+/** What a person had put, as text. @param {import("./model.js").Entry} entry */
+const putBy = (entry) =>
+  "finding" in entry ? "" : "row_added" in entry ? entry.now.join("\t") : entry.now;
+
+/** The documents of which the app would not keep something, said until the
+ * note is closed. */
+export const notKept = () =>
+  [...notes].filter(([, note]) => note.refused.length).map(([id]) => id);
+
+/** Whether a note names what is nowhere else. @param {Note | undefined} note */
+export const onlyThere = (note) =>
+  Boolean(note?.clashes.length || note?.gone.length || note?.refused.length);
+
 /** Whether any note names what is nowhere else. */
-export const anyNote = () =>
-  [...notes.values()].some((note) => note.clashes.length || note.gone.length);
+export const anyNote = () => [...notes.values()].some(onlyThere);
