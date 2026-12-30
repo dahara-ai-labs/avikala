@@ -280,6 +280,8 @@ const IN_PART = {
 /** That a check did not look at all it should have, and at how much of it: not at
  * all, or in part. @param {Check} check */
 export function missedHead(check) {
+  // What did not run again is said in full where its reason stands.
+  if (check.id === "changed") return "";
   if (check.state !== "incomplete") return `Not checked: ${lower(named(check))}.`;
   return Object.hasOwn(IN_PART, check.id)
     ? IN_PART[check.id]
@@ -306,7 +308,7 @@ function notAll(missed) {
   const changed = missed.find((check) => check.id === "changed");
   return [
     not.length ? `Not everything was checked: ${not.join(" ")}` : "",
-    changed ? `What you changed was not checked. ${changed.why ?? ""}`.trim() : "",
+    changed?.why ?? "",
     ...missed.filter((check) => check.state === "incomplete").map(missedWords),
   ]
     .filter(Boolean)
@@ -344,6 +346,44 @@ export function unjudgedWords({ unjudged = [] }) {
   return `${count} ${small}${were} not checked for a lost column.`;
 }
 
+// How a check is named where it did not run again on what was changed; another is
+// named by what it is called.
+/** @type {Record<string, string>} */
+const NOT_AGAIN = {
+  reading: "the check that every part found was read",
+  tables: "the check of tables’ shape and totals",
+  lost_column: "the check for a lost column",
+  language_script: "the check of the text’s script",
+};
+
+/** @param {Check} check */
+const againName = ({ id, name }) =>
+  Object.hasOwn(NOT_AGAIN, id) ? NOT_AGAIN[id] : `the check “${name}”`;
+
+/** @param {string} text */
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Which of the checks that ran have not run again on what was changed, as
+ * sentences. @param {Check[]} ran @param {boolean} partly Whether the check of
+ * tables ran again on a part of it. */
+function notAgain(ran, partly) {
+  const inPart = partly ? ran.filter((check) => check.id === "tables") : [];
+  const names = ran.filter((check) => !inPart.includes(check)).map(againName);
+  const all =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+      : names[0];
+  return [
+    all ? `${sentence(all)} did not run again on what you changed.` : "",
+    ...inPart.map(
+      (check) =>
+        `${sentence(againName(check))} did not run on all of what you changed.`,
+    ),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * The checks once something was changed: what has not run again on what was
  * changed is listed as not checked, with those that ran on what was read. Where
@@ -352,9 +392,10 @@ export function unjudgedWords({ unjudged = [] }) {
  *
  * @param {Check[]} checks
  * @param {boolean} [again] Whether every change was checked again.
+ * @param {boolean} [partly] Whether some of them were.
  * @returns {Check[]}
  */
-export function sinceChanged(checks, again = false) {
+export function sinceChanged(checks, again = false, partly = false) {
   const ran = checks.filter(
     (check) =>
       check.state !== "could_not_run" &&
@@ -362,8 +403,8 @@ export function sinceChanged(checks, again = false) {
   );
   if (again && !ran.length) return checks;
   const why = ran.length
-    ? `Not run again since you changed it: ${ran.map((check) => lower(check.name)).join("; ")}.`
-    : "No check has run on it.";
+    ? notAgain(ran, partly)
+    : "What you changed was not checked. No check has run on it.";
   return [
     ...checks,
     { id: "changed", name: "What you changed", state: "could_not_run", why },

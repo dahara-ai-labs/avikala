@@ -27,6 +27,16 @@ import { changedOn, stateOf, touches } from "./model.js";
 const lookedAgain = (again, element, block) =>
   Boolean(again?.tables.some((one) => one.element === element && one.block === block));
 
+/** Whether an entry changed a cell or a row of a table that was checked again.
+ * @param {Entry} entry @param {Checked | undefined} again */
+const checkedAgain = (entry, again) => {
+  if ("finding" in entry) return false;
+  if ("row_added" in entry)
+    return lookedAgain(again, entry.row_added.element, entry.row_added.block);
+  const { element, block, row } = entry.place;
+  return row !== undefined && lookedAgain(again, element, block);
+};
+
 /**
  * Whether every change is of a cell or a row of a table that was checked again,
  * so that nothing was changed that no check has looked at since.
@@ -34,13 +44,13 @@ const lookedAgain = (again, element, block) =>
  * @param {Entry[]} entries @param {Checked | undefined} again
  */
 export const allChecked = (entries, again) =>
-  entries.every((entry) => {
-    if ("finding" in entry) return true;
-    if ("row_added" in entry)
-      return lookedAgain(again, entry.row_added.element, entry.row_added.block);
-    const { element, block, row } = entry.place;
-    return row !== undefined && lookedAgain(again, element, block);
-  });
+  // What a person has answered changes nothing.
+  entries.every((entry) => "finding" in entry || checkedAgain(entry, again));
+
+/** Whether any change is.
+ * @param {Entry[]} entries @param {Checked | undefined} again */
+export const someChecked = (entries, again) =>
+  entries.some((entry) => checkedAgain(entry, again));
 
 /** The findings newly found on a page, each after the last of its part's.
  * @param {Told[]} told @param {Told[]} added */

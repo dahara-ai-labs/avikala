@@ -11,7 +11,14 @@ import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import { DONE } from "./actions.js";
 import { rechecks } from "./checked.js";
-import { allChecked, changedAny, changesOf, dealt, openCounts } from "./dealt.js";
+import {
+  allChecked,
+  changedAny,
+  changesOf,
+  dealt,
+  openCounts,
+  someChecked,
+} from "./dealt.js";
 import { earlier } from "./earlier.js";
 import { wentNotes } from "./gone.js";
 import { forget, hold, isOrdered, noteOf, notSaved, setNote, take } from "./held.js";
@@ -880,7 +887,11 @@ export function correcting({ send, key, id, host }) {
       if (!open.changed && !open.left && !since && !counted) return document;
       const { counts, changed, left, lost } = open;
       const checks = since
-        ? sinceChanged(document.checks, allChecked(entries(), checked))
+        ? sinceChanged(
+            document.checks,
+            allChecked(entries(), checked),
+            someChecked(entries(), checked),
+          )
         : document.checks;
       const dealtWith = { changed, left, lost, ...(since ? { edited: true } : {}) };
       return { ...document, findings: counts, checks, dealt: dealtWith };

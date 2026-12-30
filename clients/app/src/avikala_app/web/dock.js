@@ -176,15 +176,23 @@ function notes({ chosen, target, desk }) {
 
 /** The checks that did not run, said beside a mark too. @param {Told} told */
 function notRun({ desk }) {
-  const names = unchecked(desk.document.checks).map(
-    ({ name, state }) =>
-      name.charAt(0).toLowerCase() +
-      name.slice(1) +
-      (state === "incomplete" ? " (in part)" : ""),
-  );
-  return names.length
-    ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`
-    : nothing;
+  const missed = unchecked(desk.document.checks);
+  const names = missed
+    .filter((check) => check.id !== "changed")
+    .map(
+      ({ name, state }) =>
+        name.charAt(0).toLowerCase() +
+        name.slice(1) +
+        (state === "incomplete" ? " (in part)" : ""),
+    );
+  // What did not run again on a change is said in its own words, which claim
+  // nothing of the change having gone unchecked.
+  const since = missed.find((check) => check.id === "changed")?.why;
+  return html`${
+    names.length
+      ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`
+      : nothing
+  }${since ? html`<p class="note" dir="auto">${markedUpTo(since, 500)}</p>` : nothing}`;
 }
 
 /**
