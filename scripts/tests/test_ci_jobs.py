@@ -568,6 +568,24 @@ def test_the_mcp_job_runs_the_loader_s_other_tests_on_windows() -> None:
     assert "uv run --locked pytest clients/langchain/tests --no-cov" in justfile
 
 
+def test_the_loader_s_filters_run_in_the_stores_whatever_changes() -> None:
+    """The filters are on a page of the documentation, whose change alone skips
+    every job that can be skipped: so they run in the job that never is."""
+    job = _jobs()["python"]
+    assert "if" not in job
+    (step,) = (
+        step for step in job["steps"] if step.get("run") == "just test-langchain-stores"
+    )
+    assert step["if"] == "matrix.shard == 'rest'"
+    assert "rest" in {part["shard"] for part in job["strategy"]["matrix"]["include"]}
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+    assert "uv sync --project clients/langchain/stores --locked" in justfile
+    assert (
+        "pytest clients/langchain/tests/test_langchain_stores.py --no-cov" in justfile
+    )
+    assert """test-langchain-stores $AVIKALA_REQUIRE_STORES="1":""" in justfile
+
+
 def test_contract_api_runs_the_loader_against_its_three_servers() -> None:
     """The APIs of the three outcomes, and the metrics of the first; and the
     recipe has the tests fail, rather than skip, without them."""
