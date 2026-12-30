@@ -1,7 +1,7 @@
 // Nothing opened yet: where a document is dropped or chosen, what the app says of the
 // engine, and the documents it holds, each with its first page.
 
-import { act, ask, documentPath, fetchPicture } from "./api.js";
+import { act, appCommand, ask, documentPath, fetchPicture, sameAgain } from "./api.js";
 import { wentNotes } from "./corrections/gone.js";
 import {
   answered,
@@ -277,6 +277,17 @@ export function openHome({ container, key, send, give, given }) {
       </div>`;
     });
 
+  /** While the app does not answer this page, as when it has stopped or has
+   * another key: the way to save what is only in this tab. */
+  const wayBack = () => {
+    const gone = silent || (screen.status === null && screen.cover !== null);
+    if (!gone || !notSaved().length) return nothing;
+    return html`<p class="silent notice" role="status">What is not saved is only in
+      this tab. Start the app again, if it is not running, with
+      <code>${sameAgain(appCommand())}</code> and paste the address it prints into
+      this tab.</p>`;
+  };
+
   /** What is said of how long the documents are kept. @param {Listed[]} own */
   function keptNote(own) {
     if (!own.some((one) => one.source === "library")) return undefined;
@@ -314,6 +325,7 @@ export function openHome({ container, key, send, give, given }) {
         ${failureNotes(draw)}
         ${unsaved()}
         ${refused()}
+        ${wayBack()}
         ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
           silent
