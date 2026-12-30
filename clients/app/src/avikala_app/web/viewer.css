@@ -780,6 +780,13 @@
   }
 }
 
+/* Once a change is made there is more to say, and the row has been seen to. */
+@media (max-width: 899px) {
+  .dock:has(.way .done) {
+    max-height: 54dvh;
+  }
+}
+
 /* A page at 200 % on a common screen: a window as wide as a phone and lower. */
 @media (max-width: 899px) and (max-height: 520px) {
   .dock {
