@@ -75,8 +75,10 @@ export function drawRibbon(bands, desk, left, right, ties) {
     // Over the page's picture, which is never dark, in the page's own colours.
     const over = Math.max(startX, Math.min(gx0, sheet.right - frame.left));
     const body = `M${over} ${a0}H${gx0}${across(a0, b0)}H${endX}V${b1}H${gx1}${back(b1, a1)}H${over}Z`;
+    const rim = `M${over} ${a0}H${gx0}${across(a0, b0)}H${endX}M${endX} ${b1}H${gx1}${back(b1, a1)}H${over}`;
     return svg`<g class=${`tie ${how}`} data-kind=${kind ?? nothing}>
       <path class="body" d=${body} />
+      <path class="rim" d=${rim} />
       ${
         over > startX
           ? [

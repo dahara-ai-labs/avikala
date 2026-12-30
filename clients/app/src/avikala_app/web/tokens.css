@@ -159,7 +159,7 @@
 
   --failed: light-dark(#161718, #f3f3f3);
   --doubtful: light-dark(#6b4f00, #ffd60a);
-  --sums: light-dark(#b9240b, #ff7a63);
+  --sums: light-dark(#ae2008, #ff7a63);
   --unjudged: light-dark(#4f5358, #bdbdc0);
   --corrected: light-dark(#1b3fe0, #a3b4ff);
   --selected: var(--ink);

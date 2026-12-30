@@ -192,6 +192,11 @@ span.since {
   order: 1;
   flex-basis: 100%;
 
+  .sign {
+    align-self: start;
+    margin-top: 2px;
+  }
+
   p {
     margin: 0;
     flex: 1 1 24ch;
