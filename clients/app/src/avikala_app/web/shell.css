@@ -393,9 +393,10 @@ svg.icon {
 .spread,
 .issues {
   --columns: 6;
+  --gap: clamp(20px, 2.2vw, 36px);
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-  column-gap: clamp(20px, 2.2vw, 36px);
+  column-gap: var(--gap);
   padding-inline: var(--edge);
 }
 
@@ -403,6 +404,8 @@ svg.icon {
   flex: 1 0 auto;
   grid-template-rows: 1fr;
   padding-block: 12px 40px;
+
+  --page-high: max(280px, 100dvh - 260px);
 
   .cover {
     grid-column: 1 / -3;
@@ -436,7 +439,7 @@ svg.icon {
       grid-row: 1 / span 3;
       align-self: end;
       aspect-ratio: 1 / 1.34;
-      max-height: max(280px, 100dvh - 260px);
+      max-height: var(--page-high);
     }
 
     .what {
@@ -449,6 +452,36 @@ svg.icon {
 
     strong {
       font-size: 1.625rem;
+    }
+  }
+}
+
+/* One document alone: its heading stands right above it, over the same two columns, and
+   its page is as much lower as that needs, so that all else stands where it does with
+   none and with many. */
+@media (min-width: 900px) {
+  .spread {
+    container-type: inline-size;
+    position: relative;
+  }
+
+  .spread .issues.alone {
+    --page-high: max(240px, 100dvh - 340px);
+    --page-wide: calc(
+      (100cqw - (var(--columns) - 1) * var(--gap)) /
+      var(--columns) *
+      2 +
+      var(--gap)
+    );
+
+    /* Placed over its page, as in the grid it would make the first row higher. */
+    > .about-shelf {
+      position: absolute;
+      grid-column: -3 / -1;
+      grid-row: 1 / span 3;
+      inset-inline: 0;
+      bottom: calc(min(1.34 * var(--page-wide), var(--page-high)) + 16px);
+      margin-bottom: 0;
     }
   }
 }

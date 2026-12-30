@@ -248,8 +248,8 @@ export function openHome({ container, key, send, give, given }) {
   }
 
   /** @param {Listed} listed @param {boolean} large Whether it is the one that lies
-   * beside the headline. @param {unknown} [below] What is said below it. */
-  function entry(listed, large, below) {
+   * beside the headline. */
+  function entry(listed, large) {
     const about = [
       listed.pages ? `${listed.pages} ${listed.pages === 1 ? "page" : "pages"}` : "",
       listed.read_by?.shape === "single-stage" ? "read whole" : "",
@@ -276,7 +276,6 @@ export function openHome({ container, key, send, give, given }) {
                 aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}>Delete</button>`
             : nothing
         }
-        ${below ?? nothing}
       </div>
     </li>`;
   }
@@ -286,28 +285,20 @@ export function openHome({ container, key, send, give, given }) {
     ${notice ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
     ${deleting ? html`<p class="notice" role="status">Deleting…</p>` : nothing}`;
 
-  /** The person's own documents, the latest of them beside the headline. One alone has
-   * what is said of it below it, as the row beside it is the samples'.
+  /** The person's own documents, the latest of them beside the headline. One alone
+   * has their heading above it there, as the row beside it is the samples'.
    * @param {Listed[]} listed */
   function own(listed) {
     if (listed.length === 0) return nothing;
-    const alone = listed.length === 1;
     const kept = keptNote(listed);
-    return html`<section class="issues" aria-label="Your documents">
-      <div class="about-shelf" ?hidden=${alone}>
+    return html`<section class=${listed.length === 1 ? "issues alone" : "issues"}
+      aria-label="Your documents">
+      <div class="about-shelf">
         <h2>Your documents</h2>
         ${kept ? html`<p class="quiet">${kept.how} ${kept.all}</p>` : nothing}
-        ${alone ? nothing : ofDeleting()}
+        ${ofDeleting()}
       </div>
-      <ul role="list">${listed.map((one, at) =>
-        entry(
-          one,
-          at === 0,
-          alone
-            ? html`${kept ? html`<p class="quiet">${kept.how} ${kept.all}</p>` : nothing}${ofDeleting()}`
-            : nothing,
-        ),
-      )}</ul>
+      <ul role="list">${listed.map((one, at) => entry(one, at === 0))}</ul>
     </section>`;
   }
 

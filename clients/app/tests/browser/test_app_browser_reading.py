@@ -1819,3 +1819,64 @@ def test_a_question_from_the_menu_gives_the_focus_back_to_the_menu_s_button(
         expect(page.locator("dialog.ask")).to_have_count(0)
         expect(more).to_be_focused()
     assert tab.errors == []
+
+
+_SAMPLE_INVOICE = (
+    Path(__file__).parents[2] / "src/avikala_app/samples/invoice/document.pdf"
+)
+
+
+def _own(app: Running, count: int, name: str = "own-{}.pdf") -> list[str]:
+    """The IDs of so many documents of a person's own, read."""
+    found: list[str] = []
+    for at in range(count):
+        # Each another file, as the app would open the one it has.
+        held = _SAMPLE_INVOICE.read_bytes().replace(b"%%EOF", b"%%%%EOF\n%%%d" % at, 1)
+        found.append(
+            taken(app, scripted([{"replay": "invoice"}], held), name.format(at))
+        )
+        read(app, found[-1])
+    return found
+
+
+_AT = """(selector) => {
+  const { left, top, right, bottom } =
+    document.querySelector(selector).getBoundingClientRect();
+  return { left, top: top + scrollY, right, bottom: bottom + scrollY };
+}"""
+
+
+@pytest.mark.parametrize("width", [1440, 1100, 390])
+def test_one_document_of_one_s_own_stands_under_its_heading(
+    open_tab: Open, width: int
+) -> None:
+    """It is not one of our samples, whose row is beside it, and what is said of
+    keeping and of deleting all is with it."""
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with() as app:
+        page = home(tab, app)
+        samples = page.get_by_role("region", name="Samples")
+        expect(samples.get_by_role("link")).to_have_count(5)
+        stood = page.evaluate(_AT, "section[aria-label='Samples'] h2")
+
+        _own(app, 1)
+        page.reload()
+        shelf = page.get_by_role("region", name="Your documents")
+        heading = shelf.get_by_role("heading", name="Your documents")
+        expect(heading).to_be_visible()
+        expect(shelf.locator("img")).to_be_visible(timeout=_DRAWN)
+        above = page.evaluate(_AT, "section[aria-label='Your documents'] .about-shelf")
+        front = page.evaluate(_AT, "section[aria-label='Your documents'] .front")
+        kept = page.evaluate(_AT, "section[aria-label='Your documents'] p.quiet")
+        assert abs(above["left"] - front["left"]) < 2
+        assert 8 <= front["top"] - above["bottom"] <= 32
+        assert above["top"] <= kept["top"]
+        assert kept["bottom"] <= front["top"]
+        expect(shelf.get_by_role("button", name="Delete all")).to_be_visible()
+        if width > 899:
+            # Neither the samples nor the words move for it.
+            now = page.evaluate(_AT, "section[aria-label='Samples'] h2")
+            assert abs(now["top"] - stood["top"]) < 2
+            words = page.evaluate(_AT, "main.cover h1")
+            assert above["left"] >= words["right"] or above["top"] >= words["bottom"]
+    assert tab.errors == []
