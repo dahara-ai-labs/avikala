@@ -2,19 +2,23 @@
 the Rust API with the worker, twice over, and the simulator as their engine
 (job ``contract-api``).
 
-Their addresses are given by environment variables, and without them every test
-here is skipped:
+``just test-langchain-target`` takes their four addresses and gives them to the
+tests as environment variables, without which every test here is skipped:
 
 - ``AVIKALA_TEST_SERVER_SUCCEEDED``, ``..._PARTIAL`` and ``..._FAILED``: the
   server whose jobs end so;
 - ``AVIKALA_TEST_SERVER_METRICS``: where the first of them serves its metrics,
   by which the jobs it made are counted;
-- ``AVIKALA_REQUIRE_SERVERS=1``: fail, rather than skip, without all four.
+- ``AVIKALA_REQUIRE_SERVERS=1``, which the recipe sets: fail, rather than skip,
+  without them.
 
 The servers must be on this computer, ask for no credential, take a PDF of 10
 pages and refuse one of more than 500. Nothing here depends on what the
 recogniser reads: each reading is compared with what the server itself says of
 the same job.
+
+Each job takes a server seconds, so not every mode is loaded both ways: each
+outcome is loaded in every mode, and ``load`` and ``aload`` take turns.
 """
 
 import asyncio
@@ -36,7 +40,7 @@ from prometheus_client.openmetrics.parser import (
 from avikala.result import Result
 from langchain_avikala import AvikalaLoader, DocumentNotReadError, _server
 from langchain_avikala._pieces import Mode, pieces
-from langchain_support import MODES, pdf
+from langchain_support import pdf
 
 _NAMES = ("SUCCEEDED", "PARTIAL", "FAILED", "METRICS")
 _GIVEN = {name: os.environ.get(f"AVIKALA_TEST_SERVER_{name}", "") for name in _NAMES}
@@ -55,6 +59,15 @@ TWO_PAGES = str(DOCUMENTS / "two-page-text.pdf")
 TIMEOUT = 180.0
 
 HOW = ("load", "aload")
+# Every mode once, and both ways of loading.
+IN_EVERY_MODE: tuple[tuple[Mode, str], ...] = (
+    ("document", "load"),
+    ("page", "aload"),
+    ("element", "load"),
+)
+# The loader's pauses between polls, shorter than its own, which grow to 10 s:
+# the servers are on this computer.
+PACING = _server.Pacing(first=0.2, growth=1.5, longest=1.0)
 
 
 @pytest.fixture(autouse=True)
@@ -65,12 +78,12 @@ def process(monkeypatch: pytest.MonkeyPatch) -> None:
         if name.startswith("AVIKALA_LANGCHAIN_") or name.lower().endswith("_proxy"):
             monkeypatch.delenv(name)
     monkeypatch.setattr(_server, "jobs", _server.Jobs())
+    monkeypatch.setattr(_server, "PACING", PACING)
 
 
 @pytest.fixture(scope="module")
 def servers() -> dict[str, str]:
-    needed = _NAMES if _REQUIRED else _NAMES[:3]
-    if missing := [name for name in needed if not _GIVEN[name]]:
+    if missing := [name for name in _NAMES if not _GIVEN[name]]:
         pytest.fail(
             "not given: " + ", ".join(f"AVIKALA_TEST_SERVER_{name}" for name in missing)
         )
@@ -118,6 +131,23 @@ def as_the_server_has_it(
     return answer.json(), pieces(result, source=source, sha=sha, mode=mode)
 
 
+def assert_the_same(found: list[Document], expected: list[Document]) -> None:
+    """Not compared in the asserts themselves, which would take minutes to show
+    how two readings of megabytes differ: the simulator answers with the images
+    it is sent, as text."""
+    assert len(found) == len(expected)
+    for number, (piece, wanted) in enumerate(zip(found, expected, strict=True)):
+        differs = [
+            key
+            for key in piece.metadata.keys() | wanted.metadata.keys()
+            if piece.metadata.get(key) != wanted.metadata.get(key)
+        ]
+        same_text = piece.page_content == wanted.page_content
+        assert not differs, f"piece {number} differs in {sorted(differs)}"
+        assert same_text, f"piece {number} has another text"
+        assert piece.id == wanted.id
+
+
 def assert_the_shape_of(
     found: list[Document], result: dict[str, Any], mode: Mode
 ) -> None:
@@ -127,7 +157,9 @@ def assert_the_shape_of(
         result["schema_version"]
     }
     if mode == "document":
-        assert [piece.page_content for piece in found] == [result["markdown"]]
+        [whole] = found
+        same = whole.page_content == result["markdown"]
+        assert same, "the text is not the result's Markdown"
     elif mode == "page":
         assert [piece.metadata["page"] for piece in found] == [
             page["number"] for page in result["pages"]
@@ -141,11 +173,9 @@ def assert_the_shape_of(
         ] == [element["id"] for element in ordered]
 
 
-def accepted(servers: dict[str, str]) -> float | None:
+def accepted(servers: dict[str, str]) -> float:
     """The submissions that the server of the ``succeeded`` outcome has made a
-    job for, by its own count, or ``None`` where its metrics are not given."""
-    if not servers["metrics"]:
-        return None
+    job for, by its own count."""
     said = asked(servers["metrics"], "/metrics").text
     assert "avikala_api_job_store_up 1" in said.splitlines()
     return sum(
@@ -158,19 +188,10 @@ def accepted(servers: dict[str, str]) -> float | None:
     )
 
 
-def assert_jobs_made(
-    servers: dict[str, str], before: float | None, number: int
-) -> None:
-    now = accepted(servers)
-    if before is not None and now is not None:
-        assert now - before == number
-
-
 # A document that is read.
 
 
-@pytest.mark.parametrize("how", HOW)
-@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(("mode", "how"), IN_EVERY_MODE)
 def test_the_pieces_are_those_of_the_server_s_own_result(
     servers: dict[str, str],
     submitted: Callable[[], list[str]],
@@ -185,21 +206,20 @@ def test_the_pieces_are_those_of_the_server_s_own_result(
     assert asked(url, f"/v1/jobs/{job_id}").json()["status"] == "succeeded"
     result, expected = as_the_server_has_it(url, job_id, TWO_PAGES, mode)
     assert len(result["pages"]) == 2
-    assert found == expected
-    assert [piece.id for piece in found] == [piece.id for piece in expected]
+    assert_the_same(found, expected)
     assert_the_shape_of(found, result, mode)
     for piece in found:
         assert piece.metadata["status"] == "succeeded"
         assert piece.metadata["failed_elements"] == 0
-        assert job_id not in str(piece.metadata) + piece.page_content + str(piece.id)
+        named = job_id in str(piece.metadata) + piece.page_content + str(piece.id)
+        assert not named, "a piece names the job"
 
 
-@pytest.mark.parametrize("mode", MODES)
 def test_loading_the_same_file_twice_gives_the_same_ids(
-    servers: dict[str, str], submitted: Callable[[], list[str]], mode: Mode
+    servers: dict[str, str], submitted: Callable[[], list[str]]
 ) -> None:
     before = accepted(servers)
-    reads = loader(servers["succeeded"], TWO_PAGES, mode=mode)
+    reads = loader(servers["succeeded"], TWO_PAGES, mode="element")
 
     first, second = reads.load(), reads.load()
 
@@ -207,14 +227,13 @@ def test_loading_the_same_file_twice_gives_the_same_ids(
     assert len({piece.id for piece in first}) == len(first)
     # The first job had given its answer, so the second load made one of its own.
     assert len(set(submitted())) == 2
-    assert_jobs_made(servers, before, 2)
+    assert accepted(servers) - before == 2
 
 
 # A document of which a part is not read.
 
 
-@pytest.mark.parametrize("how", HOW)
-@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(("mode", "how"), IN_EVERY_MODE)
 def test_what_a_partial_job_did_not_read_is_counted_and_named(
     servers: dict[str, str],
     submitted: Callable[[], list[str]],
@@ -228,7 +247,7 @@ def test_what_a_partial_job_did_not_read_is_counted_and_named(
     (job_id,) = submitted()
     assert asked(url, f"/v1/jobs/{job_id}").json()["status"] == "partial"
     result, expected = as_the_server_has_it(url, job_id, TWO_PAGES, mode)
-    assert found == expected
+    assert_the_same(found, expected)
     assert_the_shape_of(found, result, mode)
     failed = [e for e in result["elements"] if e["status"] == "failed"]
     assert failed
@@ -276,18 +295,12 @@ def test_a_failed_job_stops_the_load_with_the_contract_s_code(
     assert job["error"]["message"] in raised.value.reason
 
 
-@pytest.mark.parametrize("how", HOW)
-@pytest.mark.parametrize("mode", MODES)
 def test_with_mark_a_failed_job_has_a_piece_and_the_next_document_is_tried(
-    servers: dict[str, str],
-    submitted: Callable[[], list[str]],
-    tmp_path: Path,
-    mode: Mode,
-    how: str,
+    servers: dict[str, str], submitted: Callable[[], list[str]], tmp_path: Path
 ) -> None:
     url, paths = servers["failed"], [TWO_PAGES, another(tmp_path)]
 
-    found = load(how, loader(url, paths, mode=mode, on_error="mark"))
+    found = loader(url, paths, on_error="mark").load()
 
     assert [piece.metadata["source"] for piece in found] == paths
     for piece in found:
@@ -309,13 +322,12 @@ def refused(folder: Path, what: str) -> str:
     return str(DOCUMENTS / what)
 
 
-@pytest.mark.parametrize("how", HOW)
 @pytest.mark.parametrize(
-    ("what", "code"),
+    ("what", "code", "how"),
     [
-        ("encrypted.pdf", "unreadable_document"),
-        ("truncated.png", "unreadable_document"),
-        ("too many pages", "too_many_pages"),
+        ("encrypted.pdf", "unreadable_document", "load"),
+        ("truncated.png", "unreadable_document", "aload"),
+        ("too many pages", "too_many_pages", "load"),
     ],
 )
 def test_a_document_the_server_refuses_stops_the_load_with_its_code(
@@ -329,12 +341,11 @@ def test_a_document_the_server_refuses_stops_the_load_with_its_code(
     assert raised.value.code == code
     assert "the server refused the document (422)" in raised.value.reason
     assert "no job was made" in raised.value.reason
-    assert_jobs_made(servers, before, 0)
+    assert accepted(servers) == before
 
 
-@pytest.mark.parametrize("mode", MODES)
 def test_after_refused_documents_the_next_one_is_read(
-    servers: dict[str, str], tmp_path: Path, mode: Mode
+    servers: dict[str, str], tmp_path: Path
 ) -> None:
     before = accepted(servers)
     paths = [
@@ -345,7 +356,7 @@ def test_after_refused_documents_the_next_one_is_read(
         TWO_PAGES,
     ]
 
-    found = loader(servers["succeeded"], paths, mode=mode, on_error="mark").load()
+    found = loader(servers["succeeded"], paths, on_error="mark").load()
 
     marked, read = found[:3], found[3:]
     assert [piece.metadata["error"] for piece in marked] == [
@@ -357,36 +368,32 @@ def test_after_refused_documents_the_next_one_is_read(
     for piece in read:
         assert piece.metadata["source"] == TWO_PAGES
         assert piece.metadata["status"] == "succeeded"
-    assert_jobs_made(servers, before, 1)
+    assert accepted(servers) - before == 1
 
 
 # A job that outlasts the time the load gives it.
 
 
-@pytest.mark.parametrize("how", HOW)
 def test_after_a_timeout_the_same_load_continues_the_same_job(
-    servers: dict[str, str],
-    submitted: Callable[[], list[str]],
-    tmp_path: Path,
-    how: str,
+    servers: dict[str, str], submitted: Callable[[], list[str]], tmp_path: Path
 ) -> None:
     url = servers["succeeded"]
-    # Ten pages, the most CI's workers take: their layout detection alone is far
-    # longer than the time that is given.
-    document = pdf(tmp_path, "long.pdf", pages=10)
+    # A new document of three pages, whose layout detection alone outlasts the
+    # time that is given by far.
+    document = pdf(tmp_path, "long.pdf", pages=3)
     before = accepted(servers)
 
     with pytest.raises(DocumentNotReadError) as raised:
-        load(how, loader(url, document, timeout=0.1))
+        loader(url, document, timeout=0.1).load()
 
     (job_id,) = submitted()
     assert raised.value.code == "timed_out"
     assert f"job {job_id}" in raised.value.reason
 
-    found = load(how, loader(url, document))
+    found = loader(url, document).load()
 
     assert submitted() == [job_id]
-    assert_jobs_made(servers, before, 1)
+    assert accepted(servers) - before == 1
     result, expected = as_the_server_has_it(url, job_id, document, "page")
-    assert found == expected
+    assert_the_same(found, expected)
     assert_the_shape_of(found, result, "page")
