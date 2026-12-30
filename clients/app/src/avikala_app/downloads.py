@@ -10,7 +10,10 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
 import re
+import shutil
+import sys
 import tempfile
 import unicodedata
 import urllib.parse
@@ -50,6 +53,10 @@ PICTURE_BYTES = MAX_FILE - 20 * 1024**2
 PICTURE_TIME = 0.75
 # How many of a zip's pictures it holds, and why not all, as the screen says it.
 PICTURES_HEADER = "Avikala-Pictures"
+# The folder that the pictures of one request are cut into, in the temporary
+# folder: the ID of the app that made it, then eight letters of ``mkdtemp``'s.
+_PREFIX = "avikala-pictures-"
+_CUTTING = re.compile(r"avikala-pictures-([1-9][0-9]*)-[a-z0-9_]{8}")
 # Of a file's name before its ending, in bytes: every system takes it, with what
 # is added to it.
 MAX_STEM = 150
@@ -130,6 +137,44 @@ def disposition(name: str) -> str:
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}"
 
 
+def _alive(process: int) -> bool:
+    try:
+        os.kill(process, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):  # Another user's, or no ID: left alone.
+        return True
+    return True
+
+
+def sweep() -> None:
+    """Remove what an earlier run of this user's left in the temporary folder:
+    an app that is killed while pictures are cut cannot remove them itself.
+
+    Only a folder, and no link to one, of this user's, that is named as ``_cutting``
+    names them, of an app that runs no longer. Not on Windows, where no signal
+    asks whether a process runs without ending it."""
+    if sys.platform == "win32":
+        return
+    try:
+        with os.scandir(tempfile.gettempdir()) as entries:
+            found = list(entries)
+    except OSError:
+        return
+    for one in found:
+        named = _CUTTING.fullmatch(one.name)
+        if named is None:
+            continue
+        try:
+            ours = one.is_dir(follow_symlinks=False) and (
+                one.stat(follow_symlinks=False).st_uid == os.getuid()
+            )
+        except OSError:
+            continue
+        if ours and not _alive(int(named[1])):
+            shutil.rmtree(one.path, ignore_errors=True)
+
+
 class _RefusedError(Exception):
     def __init__(self, status: int, error: str) -> None:
         super().__init__(error)
@@ -181,6 +226,7 @@ class Downloads:
             command, time_limit=time_limit, max_answer=MAX_FILE
         )
         self._checks = DocumentProcess(command, time_limit=check_time_limit)
+        sweep()
 
     async def close(self) -> None:
         await self._files.close()
@@ -204,7 +250,7 @@ class Downloads:
             return
         try:
             made = tempfile.TemporaryDirectory(
-                prefix="avikala-pictures-", ignore_cleanup_errors=True
+                prefix=f"{_PREFIX}{os.getpid()}-", ignore_cleanup_errors=True
             )
         except OSError:
             raise _RefusedError(
