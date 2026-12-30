@@ -12,7 +12,9 @@ import { notSaved, stillThere } from "./corrections/held.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { openDownloads } from "./downloads/downloads.js";
+import { offerable } from "./downloads/model.js";
 import { figures } from "./figure/figure.js";
+import { takePicture } from "./figure/take.js";
 import { pictureWidth, shownWidth } from "./figure/words.js";
 import { drawFormulas } from "./formula/formula.js";
 import { keepLetters, keyList, lettersOn } from "./marks/keys.js";
@@ -960,7 +962,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const tab = (/** @type {"text" | "page"} */ name, /** @type {string} */ words) =>
       html`<button type="button" aria-pressed=${String(view === "side" && side === name)}
         @click=${() => setSide(name)}>${words}</button>`;
-    return html`<div class="app" data-view=${side} data-mode=${view}>
+    // A picture is cut from the document's own file, of which a sample has none.
+    const takes = opened.source !== "recording" && offerable(opened);
+    return html`<div class="app" data-view=${side} data-mode=${view}
+      ?data-takes=${takes}>
       <header class="masthead">
         <a class="button plain icon" href="#" aria-label="Documents" title="Documents">${icon("back")}</a>
         <div class="name">
@@ -1361,6 +1366,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     });
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
+    container.addEventListener(
+      "take-picture",
+      (event) => {
+        const asked = /** @type {CustomEvent} */ (event).detail;
+        takePicture({ key, send, id, asked });
+      },
+      listen,
+    );
     document.addEventListener("focusin", uncover, listen);
     document.addEventListener(
       "focusin",

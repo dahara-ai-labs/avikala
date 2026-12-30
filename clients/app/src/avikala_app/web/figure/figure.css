@@ -13,3 +13,29 @@
     max-width: 62ch;
   }
 }
+
+/* The ways a picture is taken by itself, where the document has a file to cut it
+   from. */
+.read .picture .ways {
+  display: none;
+}
+
+.app[data-takes] .read .picture .ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 4px;
+  margin-left: -10px;
+  font-size: var(--text-s);
+
+  .button {
+    padding: 0 10px;
+  }
+
+  /* Why it was not taken. */
+  .said.trouble {
+    flex-basis: 100%;
+    padding-left: 10px;
+    color: var(--ink-2);
+  }
+}

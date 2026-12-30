@@ -35,7 +35,9 @@ export function takePicture({ key, send, id, asked: { how, element, button } }) 
   if (button.getAttribute("aria-disabled") === "true") return;
   button.setAttribute("aria-disabled", "true");
   const word = /** @type {HTMLElement} */ (button.querySelector(".word"));
-  const said = /** @type {HTMLElement} */ (button.parentElement?.querySelector(".said"));
+  const said = /** @type {HTMLElement} */ (
+    button.parentElement?.querySelector(".said")
+  );
   said.textContent = "";
 
   /** @param {string} words @param {boolean} failed */

@@ -1,6 +1,7 @@
 """The pictures of a document (#372): those of a header or footer shown as those
 of the body are, one saved or copied by itself, and all of them taken away."""
 
+import zipfile
 from io import BytesIO
 from pathlib import Path
 
@@ -8,6 +9,9 @@ import pytest
 from PIL import Image
 from playwright.sync_api import Locator, Page, expect
 
+from avikala.pipeline.figure_files import save_figures
+from avikala.result import Result
+from avikala_app import downloads
 from browser.conftest import Open, Tab
 from browser.viewer_support import typefaces_in
 from certificate import EMBLEM, LOGO, PHOTO, certificate
@@ -71,3 +75,171 @@ def test_the_pictures_of_the_header_and_footer_stand_in_their_places(
         assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
         assert tab.errors == []
         assert tab.violations() == []
+
+
+# The clipboard is this computer's own: what a test copies is caught, not put there.
+_CAUGHT = """
+window.__copied = [];
+if (navigator.clipboard && window.ClipboardItem)
+  navigator.clipboard.write = async (items) => {
+    for (const item of items) {
+      const held = await item.getType("image/png");
+      window.__copied.push([held.type, held.size]);
+    }
+  };
+"""
+
+
+def _made(folder: Path) -> dict[str, bytes]:
+    """The pictures as the command saves them."""
+    read = Result.model_validate_json((folder / "result.json").read_bytes())
+    save_figures((folder / "certificate.pdf").read_bytes(), read, folder / "made")
+    return {one.name: one.read_bytes() for one in (folder / "made").glob("*.png")}
+
+
+def test_one_picture_is_saved_and_copied_by_mouse_and_by_keyboard(
+    open_tab: Open, tmp_path: Path, browser_name: str
+) -> None:
+    tab = open_tab()
+    written = certificate(tmp_path)
+    expected = _made(tmp_path)
+    with running(opened=written) as app:
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        _open(tab, app)
+        second = page.get_by_role("button", name="Save as PNG (picture 2 of page 1)")
+        with page.expect_download() as taken:
+            second.click()
+        assert taken.value.suggested_filename == "certificate (page 1, picture 2).png"
+        assert Path(taken.value.path()).read_bytes() == expected["p1-3.png"]
+
+        copy = page.get_by_role("button", name="Copy (picture 2 of page 1)")
+        copy.click()
+        expect(copy).to_have_count(0)
+        expect(
+            page.get_by_role("button", name="Copied (picture 2 of page 1)")
+        ).to_be_visible()
+        assert page.evaluate("window.__copied") == [
+            ["image/png", len(expected["p1-3.png"])]
+        ]
+
+        # By the keyboard, from the part that the picture is.
+        emblem = page.locator('.texts .part[data-page="1"]').nth(4)
+        emblem.focus()
+        page.keyboard.press("Enter")
+        expect(emblem).to_have_attribute("aria-current", "true")
+        page.keyboard.press("Alt+Tab" if browser_name == "webkit" else "Tab")
+        third = page.get_by_role("button", name="Save as PNG (picture 3 of page 1)")
+        expect(third).to_be_focused()
+        with page.expect_download() as taken:
+            page.keyboard.press("Enter")
+        assert taken.value.suggested_filename == "certificate (page 1, picture 3).png"
+        assert Path(taken.value.path()).read_bytes() == expected["p1-5.png"]
+        assert tab.errors == []
+        assert tab.violations() == []
+
+
+def test_a_sample_offers_no_picture_to_take(open_tab: Open) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement")
+        expect(page.locator(".texts .picture").first).to_be_attached()
+        expect(page.get_by_role("button", name="Save as PNG")).to_have_count(0)
+        expect(page.get_by_role("button", name="Copy (picture")).to_have_count(0)
+
+
+def test_a_picture_that_cannot_be_taken_is_said_at_the_picture(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    written = certificate(tmp_path)
+    with running(opened=written) as app:
+        page = tab.page
+        page.add_init_script(
+            "if (navigator.clipboard) navigator.clipboard.write = async () => "
+            "{ throw new DOMException('no', 'NotAllowedError'); };"
+        )
+        _open(tab, app)
+        first = page.locator('.texts .part[data-page="1"]').first
+        first.get_by_role("button", name="Copy (picture 1 of page 1)").click()
+        expect(first.get_by_role("status")).to_have_text(
+            "The browser did not copy it. Save it as PNG instead."
+        )
+        written[0].write_bytes(written[0].read_bytes() + b"\n% more")
+        first.get_by_role("button", name="Save as PNG (picture 1 of page 1)").click()
+        expect(first.get_by_role("status")).to_have_text(
+            "It could not be made: the document's file has changed or is not there."
+        )
+
+
+def _take_away(page: Page, row: str) -> tuple[str, list[str]]:
+    """The file that a row of the download screen gives: its name, and what the
+    zip holds."""
+    with page.expect_download() as taken:
+        page.get_by_role("button", name=f"Download {row}", exact=True).click()
+    with zipfile.ZipFile(taken.value.path()) as held:
+        return taken.value.suggested_filename, sorted(held.namelist())
+
+
+@pytest.mark.parametrize("width", [1440, 390], ids=["wide", "phone"])
+def test_the_pictures_are_taken_away_from_the_download_screen(
+    open_tab: Open, tmp_path: Path, width: int
+) -> None:
+    tab = open_tab(width=width, height=900)
+    with running(opened=certificate(tmp_path)) as app:
+        page = _open(tab, app)
+        page.get_by_role("button", name="Download", exact=True).click()
+        screen = page.get_by_role("dialog")
+        row = screen.locator('li[data-format="pictures"]')
+        expect(row).to_contain_text("All 3 pictures, cut from the pages, in one zip.")
+        names = [f"p1-{one}.png" for one in (1, 3, 5)]
+
+        assert _take_away(page, "Pictures") == (
+            "certificate (pictures).zip",
+            ["figures.json", *names],
+        )
+        expect(screen.locator(".saved")).to_have_text(
+            "Downloaded certificate (pictures).zip."
+        )
+        assert _take_away(page, "Markdown with pictures") == (
+            "certificate (with pictures).zip",
+            [
+                "certificate.md",
+                "figures/figures.json",
+                *(f"figures/{one}" for one in names),
+            ],
+        )
+        assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
+        assert tab.errors == []
+        assert tab.violations() == []
+
+
+def test_the_screen_says_what_a_zip_of_pictures_leaves_out(
+    open_tab: Open, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(downloads, "PICTURE_BYTES", 2000)
+    tab = open_tab()
+    with running(opened=certificate(tmp_path, pages=4)) as app:
+        page = _open(tab, app)
+        page.get_by_role("button", name="Download", exact=True).click()
+        _, held = _take_away(page, "Pictures")
+        saved = len(held) - 1
+        assert 0 < saved < 12
+        expect(page.get_by_role("dialog").locator(".saved")).to_have_text(
+            f"Downloaded certificate (pictures).zip. {saved} of 12 pictures; the "
+            "rest would make the file too large."
+        )
+
+
+def test_of_a_sample_the_download_screen_says_why_there_are_no_pictures(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement")
+        page.get_by_role("button", name="Download", exact=True).click()
+        screen = page.get_by_role("dialog")
+        expect(screen).to_contain_text("A sample holds only pictures of its pages.")
+        expect(screen.locator('li[data-format="pictures"]')).to_have_count(0)
