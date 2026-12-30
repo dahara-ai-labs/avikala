@@ -134,7 +134,7 @@ Its `status` is `partial`, `failed_elements` is 1, `findings` is 1 and `checks` 
 - **A doubt** is counted in `findings`, such as [a table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column). A doubt about the whole document is said, and counted, in every piece.
 - **Checks.** `checks` is the least that can be said of all of them: `could_not_run` if one could not run, else `incomplete` if one did not look at everything, else `done`, or `unknown` where the result names none. A check that did not finish is named in `remarks` of every piece, with the reason.
 
-`remarks` holds at most 20 lines besides what is said of the whole document; the last then says how many more there are, and element mode has a piece for each. The loader also logs one warning for each document with something not read or in doubt, with the numbers and none of the text.
+`remarks` holds at most 20 lines besides what is said of the whole document; the last then says how many more there are, and element mode has a piece for each. The loader also logs one warning, with the numbers and none of the text, for each document with a part that could not be read, a chart, whose numbers are then missing, or a doubt. Pictures alone give no warning, as nothing went wrong: they are counted in the metadata and marked in the text, and logged at the level `INFO`.
 
 **Not everything that is missed is marked.** Print that no region of the page covers is looked for, and much of it is read after all or marked, but [some is missed without a mark](pipeline.md#print-that-no-region-covers): a short word or amount on its own, pale grey print, very large type, print in the margin. So a `status` of `succeeded` does not mean that nothing is missing.
 
