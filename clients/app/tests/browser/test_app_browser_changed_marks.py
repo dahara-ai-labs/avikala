@@ -155,9 +155,10 @@ def test_a_text_too_long_to_be_kept_is_said_and_the_rest_is_saved(
         page.get_by_role("link", name="Open it").click()
         page.get_by_role("button", name="Close").click()
         expect(page.get_by_role("alert")).to_have_count(0)
-        # The one refused save is all that the browser has to say.
-        (error,) = tab.errors
-        assert "422" in error
+        # The one refused save is all that a browser has to say, where it says
+        # that at all: Firefox writes no line for it.
+        assert len(tab.errors) <= 1
+        assert all("422" in error for error in tab.errors)
 
 
 def test_the_numbers_agree_as_a_change_gives_a_mark_and_marks_are_settled(
