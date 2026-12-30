@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Download, Locator, Page, expect
 
 from avikala.pipeline.figure_files import save_figures
 from avikala.result import Result
@@ -20,6 +20,7 @@ from browser.viewer_support import typefaces_in
 from certificate import EMBLEM, LOGO, PHOTO, certificate, document, parts
 from document_support import STANDIN_READING, scripted
 from engine_support import standin_engine
+from test_app_taken_pictures import STANDIN_FILES
 from webapp_support import TOKEN, Running, running
 
 
@@ -326,3 +327,42 @@ def test_a_certificate_is_read_its_pictures_taken_and_its_words_put_right(
         assert elsewhere == []
         assert tab.errors == []
         assert tab.violations() == []
+
+
+def test_a_person_is_told_when_a_page_takes_too_long_to_draw(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(
+        opened=certificate(tmp_path, pages=2),
+        files_command=(sys.executable, "-P", STANDIN_FILES),
+        files_time_limit=8.0,
+    ) as app:
+        page = _open(tab, app)
+        page.get_by_role("button", name="Download", exact=True).click()
+        screen = page.get_by_role("dialog")
+        downloads_made: list[Download] = []
+        page.on("download", downloads_made.append)
+        row = screen.locator('li[data-format="pictures"]')
+        button = row.locator(".button.main")
+        button.click()
+        expect(button).to_contain_text("Making it…")
+        expect(row.get_by_role("alert")).to_have_text(
+            "It could not be made: it took too long.", timeout=30_000
+        )
+        expect(button).to_have_text("Download Pictures")
+        assert downloads_made == []
+        # The plain Markdown is still to be had.
+        with page.expect_download() as taken:
+            screen.get_by_role("button", name="Download Markdown", exact=True).click()
+        assert taken.value.suggested_filename == "certificate.md"
+        screen.get_by_role("button", name="Close").click()
+
+        second = page.get_by_role("button", name="Save as PNG (picture 1 of page 2)")
+        second.click()
+        said = second.locator("..").get_by_role("status")
+        expect(said).to_have_text(
+            "It could not be made: it took too long.", timeout=30_000
+        )
+        expect(second).not_to_have_attribute("aria-disabled", "true")
+        assert len(downloads_made) == 1

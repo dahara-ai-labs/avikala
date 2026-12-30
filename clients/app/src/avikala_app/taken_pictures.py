@@ -9,7 +9,6 @@ anything that was read."""
 
 import hashlib
 import io
-import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -50,6 +49,10 @@ class Source:
     """The most that the pictures take together."""
     max_seconds: float
     """The most that cutting them takes."""
+    folder: str
+    """An empty folder of this request's, in which they are cut. The server makes
+    it and removes it, so that nothing of a document is left on the disk where
+    this process is ended before its end."""
 
     def read(self) -> bytes:
         try:
@@ -113,18 +116,18 @@ def one_picture(source: Source, result: Result, identifier: str) -> bytes | str:
     """The PNG of one picture, or why it cannot be had."""
     wanted = [one for one in pictured(result) if one.id == identifier]
     alone = result.model_copy(update={"elements": tuple(wanted)})
-    with tempfile.TemporaryDirectory() as folder:
-        saved = save_figures(
-            source.read(),
-            alone,
-            Path(folder),
-            source.config,
-            max_bytes=source.max_bytes,
-            max_seconds=source.max_seconds,
-        )
-        if not saved.figures:
-            return saved.not_saved[0].reason
-        return (Path(folder) / saved.figures[0].file).read_bytes()
+    folder = Path(source.folder)
+    saved = save_figures(
+        source.read(),
+        alone,
+        folder,
+        source.config,
+        max_bytes=source.max_bytes,
+        max_seconds=source.max_seconds,
+    )
+    if not saved.figures:
+        return saved.not_saved[0].reason
+    return (folder / saved.figures[0].file).read_bytes()
 
 
 @dataclass(frozen=True)
@@ -159,35 +162,34 @@ def zipped(
     ``markdown`` is given the links by element ID, and what is to be said of the
     pictures that are not there."""
     of = len(pictured(result))
-    with tempfile.TemporaryDirectory() as made:
-        root = Path(made)
-        folder = root / FOLDER if markdown else root
-        saved = save_figures(
-            source.read(),
-            result,
-            folder,
-            source.config,
-            max_bytes=source.max_bytes,
-            max_seconds=source.max_seconds,
-        )
-        held = io.BytesIO()
-        with zipfile.ZipFile(held, "w") as archive:
-            if markdown:
-                links = figure_links(saved, folder, root / name)
-                said = (
-                    f"{len(saved.figures):,} of {of:,} pictures are in the folder "
-                    f"{FOLDER}; {MANIFEST} there names the rest, with why."
-                    if saved.not_saved
-                    else None
-                )
-                _add(archive, name, markdown(links, said))
-            prefix = f"{FOLDER}/" if markdown else ""
-            for one in saved.figures:
-                # A PNG is compressed already.
-                content = (folder / one.file).read_bytes()
-                _add(archive, f"{prefix}{one.file}", content, compress=False)
-                (folder / one.file).unlink()
-            _add(archive, f"{prefix}{MANIFEST}", (folder / MANIFEST).read_bytes())
+    root = Path(source.folder)
+    folder = root / FOLDER if markdown else root
+    saved = save_figures(
+        source.read(),
+        result,
+        folder,
+        source.config,
+        max_bytes=source.max_bytes,
+        max_seconds=source.max_seconds,
+    )
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w") as archive:
+        if markdown:
+            links = figure_links(saved, folder, root / name)
+            said = (
+                f"{len(saved.figures):,} of {of:,} pictures are in the folder "
+                f"{FOLDER}; {MANIFEST} there names the rest, with why."
+                if saved.not_saved
+                else None
+            )
+            _add(archive, name, markdown(links, said))
+        prefix = f"{FOLDER}/" if markdown else ""
+        for one in saved.figures:
+            # A PNG is compressed already.
+            content = (folder / one.file).read_bytes()
+            _add(archive, f"{prefix}{one.file}", content, compress=False)
+            (folder / one.file).unlink()
+        _add(archive, f"{prefix}{MANIFEST}", (folder / MANIFEST).read_bytes())
     return Taken(
         held.getvalue(),
         len(saved.figures),

@@ -13,7 +13,7 @@ import re
 import tempfile
 import unicodedata
 import urllib.parse
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -179,10 +179,31 @@ class Downloads:
             command, time_limit=time_limit, max_answer=MAX_FILE
         )
         self._checks = DocumentProcess(command, time_limit=check_time_limit)
+        self._cut: tempfile.TemporaryDirectory[str] | None = None
 
     async def close(self) -> None:
         await self._files.close()
         await self._checks.close()
+        if self._cut is not None:
+            self._cut.cleanup()
+
+    @contextlib.contextmanager
+    def _cutting(self, wanted: _Wanted) -> Generator[dict[str, Any]]:
+        """What the process is told of the pictures for one request: with a
+        folder of its own to cut them into, which is removed however the process
+        ends, as what it holds is the person's."""
+        pictures = wanted.asked.get("pictures")
+        if pictures is None:
+            yield {}
+            return
+        if self._cut is None:
+            self._cut = tempfile.TemporaryDirectory(
+                prefix="avikala-pictures-", ignore_cleanup_errors=True
+            )
+        with tempfile.TemporaryDirectory(
+            dir=self._cut.name, ignore_cleanup_errors=True
+        ) as folder:
+            yield {"pictures": {**pictures, "folder": folder}}
 
     async def _wanted(self, request: Request) -> _Wanted:
         source = self._sources.get(request.path_params["document"])
@@ -258,16 +279,18 @@ class Downloads:
     ) -> Answer:
         try:
             async with self._result(wanted.held) as (path, size):
-                answer = await process.ask(
-                    {
-                        **wanted.asked,
-                        "result": path,
-                        "sha256": wanted.held.sha256,
-                        "size": size,
-                        **more,
-                    },
-                    document=path,
-                )
+                with self._cutting(wanted) as pictures:
+                    answer = await process.ask(
+                        {
+                            **wanted.asked,
+                            **pictures,
+                            "result": path,
+                            "sha256": wanted.held.sha256,
+                            "size": size,
+                            **more,
+                        },
+                        document=path,
+                    )
         except DocumentProcessError as error:
             # It holds nothing of the document.
             self._say(f"avikala app: the files were not made: {error}")

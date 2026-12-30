@@ -5,6 +5,7 @@ zip, and the Markdown beside them that links them, cut, named and listed as
 import io
 import json
 import sys
+import tempfile
 import zipfile
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -27,6 +28,7 @@ from test_app_downloads import download, saved_as
 from webapp_support import Answer, Running, running
 
 _NAMES = ["p1-1.png", "p1-3.png", "p1-5.png"]
+STANDIN_FILES = str(Path(__file__).with_name("standin_files.py"))
 
 
 @contextmanager
@@ -363,3 +365,44 @@ def test_a_picture_is_cut_from_the_page_as_it_is_shown(
     assert edge[1] < 80
     if size:
         assert cut.size == size
+
+
+def test_a_page_that_takes_too_long_to_draw_ends_the_process_and_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first page's pictures are cut and written before the second is drawn.
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    monkeypatch.setenv("TMPDIR", str(temporary))
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+    said: list[str] = []
+
+    with running(
+        opened=certificate(tmp_path, pages=2),
+        folder=tmp_path / "kept",
+        files_command=(sys.executable, "-P", STANDIN_FILES),
+        files_time_limit=8.0,
+        say=said.append,
+    ) as app:
+        opened_document(app)
+        made = [
+            download(app, "opened", "pictures"),
+            download(app, "opened", "markdown_pictures"),
+            _picture(app, "p2-1"),
+        ]
+        plain = download(app, "opened", "markdown")
+        one = _picture(app, "p1-1")
+        # Nothing of the document is left on the disk, while the app runs.
+        assert [found for found in temporary.rglob("*") if found.is_file()] == []
+
+    for answer in made:
+        assert answer.status == 503
+        assert json.loads(answer.body) == {
+            "error": "It could not be made: it took too long."
+        }
+        assert "content-disposition" not in answer.headers
+    assert plain.status == 200
+    assert "Awarded to nobody at all." in plain.body.decode()
+    assert one.status == 200
+    assert list(temporary.iterdir()) == []
+    assert any("the files were not made" in line for line in said)
