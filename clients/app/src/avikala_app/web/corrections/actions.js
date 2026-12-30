@@ -17,7 +17,7 @@ const button = (words, run, mark = nothing, look = "button") =>
 // What is said of a change just made: that it is kept only once it is.
 export const DONE = {
   kept: "The change is kept. It was not checked.",
-  back: "It is as it was read again: no change of yours is kept there.",
+  back: "Back to what was read: no change of yours is kept there.",
   checking: "The change is kept. Its table is being checked again…",
   holds: "The change is kept. Checked again: the figures add up.",
   fails:
