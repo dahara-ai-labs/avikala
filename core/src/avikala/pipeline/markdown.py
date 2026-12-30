@@ -54,7 +54,7 @@ block; and the backslashes, and references to unseen characters, in a page's
 code spans, indented code and code blocks in a quote.
 """
 
-import html.entities
+import html
 import re
 import sys
 from bisect import bisect_right
@@ -62,6 +62,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import accumulate, groupby
 
+from avikala.pipeline._references import REFERENCE, without_zeros
 from avikala.pipeline._table_html import reduce_table_html
 from avikala.pipeline.figure_lines import (
     COLUMN_CHECK,
@@ -219,18 +220,7 @@ _SEEN = re.compile(
     rf"|(?:(?<={_MONGOLIAN})|(?<={_MONGOLIAN}{_SELECTOR}))\u180e(?={_MONGOLIAN}))"
 )
 
-# A character reference, as `re.VERBOSE` reads it. HTML, so a renderer in a
-# table, reads a numbered one and `&shy` without the semicolon. A numbered one
-# can have any number of leading zeros; with more digits than these after them
-# it stands for no character. Nothing here is tried twice, however long it is.
-_REFERENCE = r"""
-    & (?: shy ;?
-        | [A-Za-z][A-Za-z0-9]* ;
-        | \#(?=[0-9]) 0*+ [0-9]{0,7}+ (?![0-9]) ;?
-        | \#[xX](?=[0-9a-fA-F]) 0*+ [0-9a-fA-F]{0,6}+ (?![0-9a-fA-F]) ;?
-    )
-"""
-_REFERENCES = re.compile(_REFERENCE, re.VERBOSE)
+_REFERENCES = re.compile(REFERENCE, re.VERBOSE)
 
 # What matters in text, in the order it has to be read in: a backslash escape
 # hides what follows it, so `\\[` is an escaped backslash and then a bracket.
@@ -248,7 +238,7 @@ _PIECE = re.compile(
       | {TIGHT_SPAN}
       | {SPACED_SPAN}
     )
-    | (?P<reference> {_REFERENCE} )
+    | (?P<reference> {REFERENCE} )
     | (?P<special> [<\]] )
     """,
     re.VERBOSE | re.DOTALL,
@@ -257,7 +247,7 @@ _PIECE = re.compile(
 # Inside math: an escape, a `<`, a `]` that could close the text of a link or
 # name a definition, or a character reference.
 _MATH_PIECE = re.compile(
-    rf"\\. | < | \](?=[(\[:]) | {_REFERENCE}", re.DOTALL | re.VERBOSE
+    rf"\\. | < | \](?=[(\[:]) | {REFERENCE}", re.DOTALL | re.VERBOSE
 )
 
 # A line that a reader could take to open a code block, wherever it is: what is
@@ -614,14 +604,16 @@ def _named(block: str, marks: _Marks) -> str:
 def _is_unseen(reference: str) -> bool:
     """Whether the character reference ``reference`` stands for a character that
     is not seen."""
-    name = reference[1:].removesuffix(";")
-    if name.startswith("#"):
-        hexadecimal = name[1] in "xX"
-        digits = name[2 if hexadecimal else 1 :].lstrip("0") or "0"
+    reference = without_zeros(reference)
+    if reference[1] == "#":
+        # The character of the number, as CommonMark reads it: HTML gives some
+        # of the controls another, or none.
+        hexadecimal = reference[2] in "xX"
+        digits = reference[3 if hexadecimal else 2 :].removesuffix(";")
         number = int(digits, 16 if hexadecimal else 10)
         characters = chr(number) if number <= sys.maxunicode else ""
     else:
-        characters = html.entities.html5.get(f"{name};", "")
+        characters = html.unescape(reference)
     return _UNSEEN.search(characters) is not None
 
 

@@ -730,7 +730,7 @@ It is **not** safe against:
 - a bare URL that your renderer turns into a link by itself;
 - the commands with which a math renderer makes links.
 
-A numbered character reference has a limit of 640 digits; a longer one is kept as text. The module's [docstring](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/markdown.py) lists what is shown as text rather than as recognised.
+In a table that a recogniser answers as HTML, a numbered character reference of more than 640 digits is kept as text; elsewhere any number of leading zeros reads the same. The module's [docstring](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/markdown.py) lists what is shown as text rather than as recognised.
 
 ### Which text is math
 
