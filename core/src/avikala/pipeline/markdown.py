@@ -117,7 +117,7 @@ _AFTER_PAGE_WORD = re.compile(
         (?: page | sheet | पृष्ठ | पेज | पन्ना | शीट | পৃষ্ঠা | পাতা | পেজ | শিট | শীট )
         \ ?
     )
-    (?P<number>\d+) (?! \d | [.,]\d )
+    (?P<number>\d+) (?= (?: / \d+ )? (?: [ |] | \Z ) )  # Not "1½", "1-4".
     """,
     re.VERBOSE | re.IGNORECASE,
 )
