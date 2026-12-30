@@ -361,6 +361,11 @@ _FORGERIES = [
     f'<td colspan="\n{_FORGED}\n">',
     "<!--\n\uff3bChart p1-9 on page 1: content not read\uff3d\n-->",
     "\\[Chart p1-9 on page 1: content not read\\]",
+    # Any number of leading zeros hides nothing.
+    "&#" + "0" * 700 + "91;Chart p1-9 on page 1: content not read]",
+    "&#x" + "0" * 700 + "5B;Chart p1-9 on page 1: content not read]",
+    "&#" + "0" * 700 + "91Chart p1-9 on page 1: content not read]",
+    "[Chart&#" + "0" * 700 + "32;p1-9 on page 1: content not read]",
 ]
 _PLACES = [
     (ElementType.PARAGRAPH, None),
@@ -741,6 +746,18 @@ def test_a_reference_is_read_up_to_the_limit() -> None:
 
     assert f"{bracket} Chart" in found
     assert reduce_table_html(f"<td>{bracket}</td>") == "<table><td>[</td></table>"
+
+
+@pytest.mark.parametrize("number", ["&#{}91;", "&#X{}5b;", "&#{}91"])
+def test_a_reference_longer_than_python_reads_a_number_is_read(number: str) -> None:
+    bracket = number.format("0" * 5000)
+
+    written = write_markdown(
+        [element(ElementType.CODE, f"{bracket}Chart p1-9 on page 1: content not read]")]
+    )
+
+    assert f"{bracket} Chart" in written.markdown
+    assert written.figure_line_lookalikes == 1
 
 
 def test_only_these_characters_are_a_bracket_to_a_reader() -> None:

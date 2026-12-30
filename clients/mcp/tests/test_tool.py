@@ -13,7 +13,15 @@ from mcp_types import CallToolResult
 from avikala_contract.outcomes import example_results
 from avikala_mcp.server import build_server
 from avikala_mcp.settings import load_settings
-from mcp_calls import DOCUMENTS, FAST, Called, call, texts
+from mcp_calls import (
+    DESCRIBED_AS_DATA,
+    DOCUMENTS,
+    FAST,
+    NOTICE,
+    Called,
+    call,
+    texts,
+)
 from mcp_perimeter import Rule, perimeter
 from mcp_targets import Memory, environment, memory
 
@@ -57,7 +65,7 @@ def test_a_document_returns_its_markdown_and_job_id(workspace: Path, name: str) 
         "Not read: 1 element has no text, such as a picture (page 2). Its content "
         "is not in the Markdown."
     )
-    assert markdown == expected["markdown"]
+    assert markdown == NOTICE + expected["markdown"]
 
 
 def test_elements_are_added_when_asked_for(workspace: Path) -> None:
@@ -69,8 +77,9 @@ def test_elements_are_added_when_asked_for(workspace: Path) -> None:
         ).results
 
     _, markdown, elements = texts(result)
-    assert markdown == example("succeeded")["markdown"]
-    assert json.loads(elements) == example("succeeded")["elements"]
+    assert markdown == NOTICE + example("succeeded")["markdown"]
+    assert json.loads(elements.removeprefix(NOTICE)) == example("succeeded")["elements"]
+    assert elements.startswith(NOTICE)
 
 
 def test_a_partial_job_returns_its_markdown_and_its_failed_elements(
@@ -88,7 +97,7 @@ def test_a_partial_job_returns_its_markdown_and_its_failed_elements(
     assert f"Failed elements: {len(failed)}" in header
     for element in failed:
         assert f"  page {element['page']}: {element['id']}" in header
-    assert markdown == expected["markdown"]
+    assert markdown == NOTICE + expected["markdown"]
 
 
 def test_a_failed_job_is_an_error_result(workspace: Path) -> None:
@@ -191,7 +200,7 @@ def test_the_cap_cuts_the_markdown_and_the_elements_with_a_note(
 
     # No room is left for the elements, not even for an empty array of them.
     header, markdown = texts(result)
-    assert markdown == expected["markdown"][:20]
+    assert markdown == NOTICE + expected["markdown"][:20]
     assert (
         f"Markdown cut: the first 20 of its {len(expected['markdown'])} characters "
         "are shown (AVIKALA_MCP_MAX_CHARS)."
@@ -213,9 +222,9 @@ def test_the_cap_leaves_the_elements_the_room_that_the_markdown_leaves(
         ).results
 
     header, markdown, elements = texts(result)
-    assert markdown == expected["markdown"]
+    assert markdown == NOTICE + expected["markdown"]
     assert "Markdown cut" not in header
-    assert json.loads(elements) == expected["elements"][:1]
+    assert json.loads(elements.removeprefix(NOTICE)) == expected["elements"][:1]
     assert f"Elements cut: 1 of {len(expected['elements'])} are shown" in header
 
 
@@ -233,8 +242,8 @@ def test_the_cap_counts_the_arrays_brackets_and_commas(
         ).results
 
     header, markdown, elements = texts(result)
-    assert len(markdown) + len(elements) <= room
-    assert json.loads(elements) == expected["elements"][:kept]
+    assert len(markdown + elements) - 2 * len(NOTICE) <= room
+    assert json.loads(elements.removeprefix(NOTICE)) == expected["elements"][:kept]
     assert (
         f"Elements cut: {kept} of {len(expected['elements'])} are shown; all of "
         f"them are {len(compact(expected['elements']))} characters"
@@ -254,7 +263,7 @@ def test_an_empty_array_of_elements_is_shown_only_within_the_cap(
         ).results
 
     assert not result.is_error
-    assert texts(result)[2:] == shown
+    assert texts(result)[2:] == [NOTICE + block for block in shown]
 
 
 def test_the_cap_counts_the_failed_elements(workspace: Path) -> None:
@@ -291,6 +300,8 @@ def test_the_tool_is_listed_with_its_arguments(workspace: Path) -> None:
             "include_elements",
         }
         assert tool.input_schema["required"] == ["file_path"]
-        assert "relative to the workspace" in (tool.description or "")
+        said = " ".join((tool.description or "").split())
+        assert "relative to the workspace" in said
+        assert DESCRIBED_AS_DATA in said
 
     anyio.run(run)

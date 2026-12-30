@@ -20,7 +20,7 @@ from avikala_contract.memory.app import create_app
 from avikala_mcp.server import build_server
 from avikala_mcp.settings import load_settings
 from avikala_mcp.target import Limits, Pacing
-from mcp_calls import DOCUMENTS, FAST, Called, call, texts
+from mcp_calls import DOCUMENTS, FAST, NOTICE, Called, call, texts
 from mcp_perimeter import Perimeter, Rule, authority_in, perimeter
 from mcp_targets import Memory, environment, memory, serving
 
@@ -567,7 +567,7 @@ def test_a_credential_in_a_document_is_not_returned(
 
     [result] = parse(workspace, gateway).results
 
-    assert texts(result)[1] == "key: [redacted]"
+    assert texts(result)[1] == NOTICE + "key: [redacted]"
 
 
 @pytest.mark.parametrize("content", [b"%PDF-".ljust(10 * 1024 * 1024 + 1), b"GIF89a"])

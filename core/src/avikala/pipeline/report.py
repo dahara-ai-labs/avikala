@@ -159,6 +159,11 @@ class ParseReport(_Model):
     """The places in recognised text that got a space in the Markdown, so that
     they cannot be taken for a figure's line. The elements' text is as read."""
 
+    unseen_characters_shown: int = 0
+    """The places in recognised text where a character that is not seen, or a
+    reference to one, was written in the Markdown so that it shows. The elements'
+    text is as read."""
+
     findings: tuple[Finding, ...] = ()
     """What the checks of the parse found, in reading order: of tables that may
     have lost a column, and of those that were not looked at for that. They
