@@ -136,6 +136,43 @@ _GROUND = """(theme) => {
 }"""
 
 
+# The surfaces and the ink of tokens.css, held here once: elsewhere a colour is held
+# by its token's name and its contrast, and a wrong value would pass there.
+_VALUES = {
+    "--room": ("rgb(225, 228, 231)", "rgb(22, 22, 23)"),
+    "--room-at-mark": ("rgb(210, 214, 218)", "rgb(14, 14, 15)"),
+    "--room-deep": ("rgb(210, 214, 218)", "rgb(32, 32, 34)"),
+    "--sheet": ("rgb(255, 255, 255)", "rgb(35, 35, 37)"),
+    "--ink": ("rgb(22, 23, 24)", "rgb(243, 243, 243)"),
+    "--failed": ("rgb(22, 23, 24)", "rgb(243, 243, 243)"),
+    "--doubtful": ("rgb(107, 79, 0)", "rgb(255, 214, 10)"),
+    "--sums": ("rgb(174, 32, 8)", "rgb(255, 122, 99)"),
+    "--unjudged": ("rgb(79, 83, 88)", "rgb(189, 189, 192)"),
+    "--corrected": ("rgb(27, 63, 224)", "rgb(163, 180, 255)"),
+}
+
+
+def test_the_tokens_have_the_values_that_were_chosen(open_tab: Open) -> None:
+    tab = open_tab()
+    with running() as app:
+        _open(tab, app)
+        found = tab.page.evaluate(
+            """(tokens) => {
+          const probe = document.createElement("div");
+          document.body.append(probe);
+          return Object.fromEntries(tokens.map((token) => {
+            probe.style.color = `var(${token})`;
+            return [token, ["light", "dark"].map((theme) => {
+              probe.style.colorScheme = theme;
+              return getComputedStyle(probe).color;
+            })];
+          }));
+        }""",
+            list(_VALUES),
+        )
+    assert {token: tuple(both) for token, both in found.items()} == _VALUES
+
+
 def _is_in(page: Page, theme: str) -> None:
     """The page stands on this theme's ground, whose text has all the contrast that
     a page's text is to have."""

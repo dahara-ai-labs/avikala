@@ -1295,7 +1295,12 @@ def test_the_enlarged_picture_shows_the_part_and_a_little_around_it(
         # From a table's mark, whose picture is cut to whole rows.
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("1 of 2")
-        expect(page.locator(".dock .half img:visible")).to_have_count(1)
+        shown = page.locator(".dock .half:visible")
+        expect(shown).to_have_count(1)
+        # On a phone the half with the figures, elsewhere all of it.
+        side = "right" if width == 390 else "left"
+        expect(shown).to_have_class(re.compile(rf"\b{side}\b"))
+        expect(shown.locator("img")).to_be_visible()
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("2 of 2")
         _assert_little_around(page, ".dock .half.left", part["box"])
@@ -1657,7 +1662,7 @@ def test_a_press_is_not_lost_as_the_address_is_written(
         _open(tab, app, "statement")
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
-        page.evaluate(
+        held = page.evaluate(
             """(way) => {
           const link = (name) => [...document.querySelectorAll(".masthead a")]
             .find((one) => (one.getAttribute("aria-label") ?? one.textContent)
@@ -1665,10 +1670,14 @@ def test_a_press_is_not_lost_as_the_address_is_written(
           if (way === "the key") document.body.dispatchEvent(
             new KeyboardEvent("keydown", { key: "v", bubbles: true }));
           else link(way === "the link" ? "One at a time" : "Documents").click();
+          // What was held back until now, comes after the press.
+          const held = window.__off.length;
           for (const run of window.__off) run();
+          return held;
         }""",
             way,
         )
+        assert held, "no write of the address was held back: nothing was tried"
         if way == "back to the documents":
             expect(page.locator(".home")).to_be_visible(timeout=5000)
         else:
