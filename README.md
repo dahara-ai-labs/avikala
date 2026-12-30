@@ -101,9 +101,9 @@ It cannot notice everything. A word read wrongly looks like a word read rightly,
 | Drop in a document and look | [**(a)** the app](#a--the-app) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
 | Turn files into Markdown, JSON, Excel | [**(b)** the command](#b--the-command) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
 | Let an AI assistant read your files | [**(c)** the MCP tool](#c--an-ai-assistant-by-mcp) | The same, and a client that speaks MCP | the same files |
-| Read documents from your own code | [**(d)** Python](#d--python) | Python 3.12 | the same files |
-| Use your documents in a LangChain application | [the LangChain loader](docs/langchain.md), `langchain-avikala` | Python 3.12, and an Apple-silicon Mac or your own server | the same files on a Mac; none with a server |
-| Run it for a team | [**(e)** your own server](#e--your-own-server) | Docker; for real reading, a GPU | see there |
+| Use your documents in a LangChain application | [**(d)** the LangChain loader](#d--langchain) | Python 3.12, and an Apple-silicon Mac or your own server | the same files on a Mac; none with a server |
+| Read documents from your own code | [**(e)** Python](#e--python) | Python 3.12 | the same files |
+| Run it for a team | [**(f)** your own server](#f--your-own-server) | Docker; for real reading, a GPU | see there |
 
 ### First, once: install and set up
 
@@ -248,7 +248,42 @@ claude mcp add avikala -e AVIKALA_MCP_WORKSPACE="$HOME/Documents/to-read" -- avi
 
 On Linux or Windows the tool sends the file to [a server you run](docs/mcp.md#sending-to-a-target). [Everything about the MCP tool](docs/mcp.md).
 
-### (d) · Python
+### (d) · LangChain
+
+`langchain-avikala` is a document loader for [LangChain](https://github.com/langchain-ai/langchain). It gives your application a document page by page, and with each page its number and what on it is known not to have been read or is in doubt.
+
+It needs Python 3.12, and reads on an Apple-silicon Mac, or through [a server you run](docs/langchain.md#read-through-a-server). In a new folder, for the Mac:
+
+```sh
+uv init --python 3.12
+uv add langchain-avikala
+uv run avikala setup          # downloads nothing that is there already
+```
+
+Save this as `read.py`, beside a document `my.pdf`, and run it with `uv run python read.py`:
+
+```python
+from langchain_avikala import AvikalaLoader
+
+for piece in AvikalaLoader("my.pdf").load():
+    print("--- page", piece.metadata["page"], "---")
+    print(piece.page_content)
+    if "remarks" in piece.metadata:
+        print("Not read, or in doubt:", piece.metadata["remarks"])
+```
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/terminal/langchain-still-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/terminal/langchain-still-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/terminal/langchain-dark.gif">
+  <img alt="A terminal. First it shows the program read.py: it loads my.pdf with AvikalaLoader and prints, for each piece, the page number, the text, and the remarks where there are any. Then python read.py runs. Under page 1 stand the made-up invoice's supplier and address, the heading Invoice 2027-0142, the customer and the dates, the table of items as HTML with the total 663.70, and a note on payment. Under page 2 stand the heading Deliveries this quarter, a paragraph, the line Sacks of flour delivered, and Chart p2-4 on page 2: content not read. The last line says Not read, or in doubt: page 2, p2-4: figure: no text was read from it." src="docs/assets/terminal/langchain-light.gif" width="100%">
+</picture>
+
+<sub>Recorded from [`docs/assets/recordings/langchain.tape.in`](docs/assets/recordings/langchain.tape.in), on the made-up invoice saved as `my.pdf`; played three times faster than it ran.</sub>
+
+No remark does not mean that nothing is missing: [some print is missed without a mark](docs/pipeline.md#print-that-no-region-covers). [Everything about the loader](docs/langchain.md).
+
+### (e) · Python
 
 ```sh
 uv init --python 3.12   # for a new project: uv would otherwise take a newer Python
@@ -298,7 +333,7 @@ asyncio.run(main())
 
 It needs the layout model, which `avikala setup` fetches. Starting the Mac's local reader from Python has no documented call yet: use the command for that.
 
-### (e) · Your own server
+### (f) · Your own server
 
 For a team, Avikala is a service: send a document over HTTP, get a job, fetch its result. It runs on Kubernetes, with a queue that survives a crashed worker, API keys, rate limits, scaling from zero, and dashboards.
 
