@@ -339,3 +339,36 @@ def test_what_was_put_in_a_far_column_is_brought_into_sight(
         _in_sight(page, pane, columns)
     assert tab.errors == []
     assert tab.violations() == []
+
+
+@pytest.mark.parametrize("width", [800, 390])
+def test_a_changed_cell_that_has_no_mark_is_brought_into_sight(
+    open_tab: Open, tmp_path: Path, width: int
+) -> None:
+    columns = 10
+    # With no total, nothing is marked, whatever is put.
+    text = wide_table(columns).replace("<td>Total</td>", "<td>Sundries</td>")
+    table = element(1, type="table", id="t1", text=text, text_format="html")
+    tab = open_tab(width=width, height=900)
+    opened = files(tmp_path, plain_pages(1), [table])
+    with running(opened=opened, folder=tmp_path / "kept") as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=opened")
+        expect(page.locator(".texts .frame")).to_be_visible()
+        typefaces_in(page)
+        page.locator(f'.texts tbody tr:last-child [data-column="{columns}"]').click()
+        _away(page, ".texts")
+        page.keyboard.press("e")
+        page.locator(".edit:visible").fill("123,456,789,012,345,678,901,234.00")
+        page.keyboard.press("Enter")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        _in_sight(page, ".texts", columns)
+        expect(page.locator(".texts g[data-kind], .dock .walk")).to_have_count(0)
+
+        for key in ("u", "Shift+U"):
+            _away(page, ".texts")
+            page.keyboard.press(key)
+            expect(page.locator(".saving")).to_have_text("Saved")
+            _in_sight(page, ".texts", columns)
+    assert tab.errors == []
+    assert tab.violations() == []

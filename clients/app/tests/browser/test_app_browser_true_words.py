@@ -160,3 +160,17 @@ def test_a_stopped_app_that_was_given_a_document_is_started_with_it(
     expect(page.locator(".home")).to_contain_text(
         "avikala app DOCUMENT --result RESULT.json", timeout=20_000
     )
+
+
+def test_a_check_that_ran_on_part_of_the_changes_is_said_to_have(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    with running(opened=_given(tmp_path)) as app:
+        page = _open(open_tab(), app)
+        _type(page, _figure(page), "11.00")
+        page.keyboard.press("Escape")
+        _type(page, _text(page), "Rent for Mrach")
+        page.locator(".masthead .status").click()
+
+        found = page.get_by_role("region", name="What was found")
+        expect(found).to_contain_text("did not run on all of what you changed.")

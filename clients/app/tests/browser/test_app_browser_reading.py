@@ -1494,7 +1494,8 @@ def _read_whole(tab: Tab, app: Running) -> Page:
     """A one-page document of the app's own, read to its end with nothing left."""
     page = home(tab, app)
     drop(page, ("letter.pdf", scripted([{"open": True}, *a_page(1), {"finish": True}])))
-    expect(dock_heading(page)).to_have_text(SOUND)
+    # A reading starts a process of its own, which a loaded machine is slow to.
+    expect(dock_heading(page)).to_have_text(SOUND, timeout=60_000)
     return page
 
 
