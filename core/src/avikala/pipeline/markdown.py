@@ -1,9 +1,11 @@
 r"""Markdown from elements (C27).
 
-The Markdown is a pure function of the elements. Running headers, footers and
-page numbers are left out of it. The footnotes and side text of a page stand
-after its body, each with a marker before it (``shown_elements``). A figure has a
-line of its own that says its content was not read (``figure_lines``), and
+The Markdown is a pure function of the elements. A running header or footer is
+written where its words first stand at its height, and left out where a later
+page repeats them there; page numbers are left out. The footnotes and side text
+of a page stand after its body, each with a marker before it
+(``shown_elements``). A figure has a line of its own that says its content was
+not read (``figure_lines``), and
 recognised text cannot be taken for a line or a marker. Recognised text cannot add
 raw HTML or a link to it:
 
@@ -43,6 +45,7 @@ in a quote.
 """
 
 import re
+import unicodedata
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -96,6 +99,49 @@ _FURNITURE_TYPES = frozenset(
 # Pictures of a page's header or footer: a logo, but also a seal or a signature at
 # a page's foot. Each has a line, and its lettering stays in the result (#308).
 FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
+
+# The furniture whose words the Markdown writes, once.
+_RUNNING = frozenset({ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER})
+
+# How far apart, as a fraction of the page's height, two headers or footers with
+# the same words may stand and still be a repeat.
+_SAME_HEIGHT = 0.02
+
+# The page's own number, where one of these says that a number is a page's: after
+# a word for a page or a sheet, before "of" and a total, or by itself on a line
+# or between separators. The patterns are run on lines whose runs of space are
+# one space each, and none takes time that grows with the square of a line.
+_AFTER_PAGE_WORD = re.compile(
+    r"""
+    (?<![^\W\d_])  # Not the end of a longer word.
+    (?P<before>
+        (?: page | sheet | pg
+          | पृष्ठ | पेज | पन्ना | शीट | পৃষ্ঠা | পাতা | পেজ | শিট | শীট
+        )
+        \.? \ ?
+        (?: (?: no | number | संख्या | सं | नं | क्रमांक | নং | নম্বর ) \.? \ ? )?
+        (?: [.:#|\u2013\u2014-] \ ? )?
+    )
+    (?P<number>\d+) (?! \d | [.,]\d )
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+_OF_TOTAL = re.compile(
+    r"(?<![\d.,])(?P<before>)(?P<number>\d+)(?= of (?P<total>\d+)(?![\d]|[.,]\d))",
+    re.IGNORECASE,
+)
+_ALONE = re.compile(
+    r"""
+    (?P<before> (?: \A | (?<=[|\u00b7\u2022]) ) \ ? (?P<dash>[\u2013\u2014-]?) \ ? )
+    (?P<number>\d+)
+    (?= \ ? (?P=dash) \ ? (?: \Z | [|\u00b7\u2022] ) )
+    """,
+    re.VERBOSE,
+)
+
+# What stands for the page's own number in the words of a header or footer: a
+# character for private use, which no page prints.
+_OWN_NUMBER = "\ue000"
 
 # What can stand between the two halves of a sentence that runs on over a page:
 # what floats in the body, and the pictures of headers and footers.
@@ -237,31 +283,58 @@ def to_markdown(
 def shown_elements(elements: Iterable[Element]) -> list[Element]:
     """The elements that the Markdown can show, in the order it shows them.
 
-    That is the reading order, without running headers, footers and page numbers,
-    and with the footnotes and side text of each page after its body, before the
-    pictures of its footer. Where the last paragraph of a page runs on, they
-    wait until after the first paragraph of the next page, so that they do not
-    cut the sentence, and no longer: a page's notes come before the next page's.
+    That is the reading order, without page numbers and without the running
+    headers and footers that repeat an earlier page's, and with the footnotes
+    and side text of each page after its body, before its footer. Where the last
+    paragraph of a page runs on, they wait until after the first paragraph of the
+    next page, so that they do not cut the sentence, and no longer: a page's
+    notes come before the next page's. The headers and footers that would stand
+    in that sentence wait with them, and past a page that is all one paragraph
+    of it.
+
+    A header or footer repeats if the same words stand, at the same height, in
+    one of an earlier page that is shown (``_words``). So the elements of one
+    page alone have all of theirs.
     """
     ordered = sorted(elements, key=lambda element: element.reading_order)
     pages: list[tuple[list[Element], list[Element]]] = []  # The body and notes.
+    # The heights at which the words of each header and footer are shown.
+    heights: dict[str, list[float]] = {}
     for _, found in groupby(ordered, key=lambda element: element.page):
         body: list[Element] = []
         notes: list[Element] = []
+        here: list[tuple[str, float]] = []  # Not compared with their own page.
         for element in found:
             if _is_note(element):
                 notes.append(element)
+            elif _is_running(element):
+                words = _words(element)
+                _, top, _, bottom = element.bounding_box
+                middle = (top + bottom) / 2
+                # One that failed or is empty has no words that could repeat.
+                if words:
+                    if any(
+                        abs(middle - other) <= _SAME_HEIGHT
+                        for other in heights.get(words, ())
+                    ):
+                        continue
+                    here.append((words, middle))
+                body.append(element)
             elif _is_furniture_picture(element) or not is_furniture(
                 element.type, element.layout_label
             ):
                 body.append(element)
+        for words, middle in here:
+            heights.setdefault(words, []).append(middle)
         pages.append((body, notes))
 
     shown: list[Element] = []
     held: list[Element] = []  # Notes that wait for their page's last sentence.
+    waiting: list[Element] = []  # Headers and footers that wait for a sentence.
+    ran_on = False
     for number, (body, notes) in enumerate(pages):
         runs_on = number + 1 < len(pages) and _runs_on(body, pages[number + 1][0])
-        if held:
+        if ran_on:
             # The page before ran on, so this one has a paragraph to end it. The
             # notes wait no longer, even if that one runs on too.
             end = next(
@@ -269,19 +342,122 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
                 for place, element in enumerate(body)
                 if element.type not in _BETWEEN_HALVES
             )
-            shown += [*body[: end + 1], *held]
-            body, held = body[end + 1 :], []
+            head, body = body[: end + 1], body[end + 1 :]
+            shown += [element for element in head if not _is_running(element)]
+            waiting += filter(_is_running, head)
+            shown += held
+            held = []
+            # Unless that paragraph is the one that runs on to the next page.
+            if not runs_on or any(one.type not in _BETWEEN_HALVES for one in body):
+                shown += waiting
+                waiting = []
         if runs_on:
-            shown += body
+            # From the last paragraph on, headers and footers would be inside
+            # the sentence.
+            start = len(body)
+            while start and body[start - 1].type in _BETWEEN_HALVES:
+                start -= 1
+            shown += body[:start]
+            shown += [one for one in body[start:] if not _is_running(one)]
+            waiting += filter(_is_running, body[start:])
             held = notes
         else:
             end = len(body)
-            while end and body[end - 1].layout_label == "footer_image":
-                if not _is_furniture_picture(body[end - 1]):
-                    break
+            while end and _is_at_the_foot(body[end - 1]):
                 end -= 1
+            # A header is above the notes, wherever it was read.
+            while end < len(body) and body[end].type is ElementType.PAGE_HEADER:
+                if not _is_running(body[end]):
+                    break
+                end += 1
             shown += [*body[:end], *notes, *body[end:]]
+        ran_on = runs_on
     return shown
+
+
+def _is_running(element: Element) -> bool:
+    """Whether ``element`` is a running header or footer: words, not a picture
+    and not side text."""
+    return (
+        element.type in _RUNNING
+        and element.layout_label != "aside_text"
+        and not _is_furniture_picture(element)
+    )
+
+
+def _is_at_the_foot(element: Element) -> bool:
+    """Whether a page's notes can go before ``element`` at the end of its body."""
+    return _is_running(element) or (
+        element.layout_label == "footer_image" and _is_furniture_picture(element)
+    )
+
+
+def _words(element: Element) -> str:
+    """What a header or footer says, as it is compared with another: its letters
+    and digits, apart from the page's own number, and every mark that can change
+    what a figure says. Space, and other punctuation, do not count."""
+    lines = unicodedata.normalize("NFC", element.text or "").split("\n")
+    return " ".join(
+        word
+        for line in lines
+        for word in _compared(_without_own_number(line, element.page))
+    )
+
+
+def _without_own_number(line: str, page: int) -> str:
+    """``line`` with its runs of space made one space each, and with the number
+    of page ``page`` marked where it is said to be a page's."""
+
+    def marked(found: re.Match[str]) -> str:
+        # No page has a number of ten digits, and `int` refuses very long ones.
+        digits = found["number"]
+        total = found.groupdict().get("total")
+        if len(digits) > 9 or int(digits) != page:
+            return found[0]
+        if total is not None and (len(total) > 9 or int(total) < page):
+            return found[0]
+        return found["before"] + _OWN_NUMBER
+
+    line = " ".join(line.split())
+    for pattern in (_AFTER_PAGE_WORD, _OF_TOTAL, _ALONE):
+        line = pattern.sub(marked, line)
+    return line
+
+
+def _compared(line: str) -> Iterator[str]:
+    """The words and signs of ``line`` that are compared. Punctuation counts only
+    beside a digit or a sign, where it can change a figure: `-5`, `(₹5)`, `1.5`.
+    A dash or a bar that only sets a page's number apart does not."""
+    words: list[str] = []
+    letters = ""
+    for character in line:
+        if unicodedata.category(character)[0] in "LMN" or character == _OWN_NUMBER:
+            letters += character
+            continue
+        if letters:
+            words.append(letters)
+            letters = ""
+        if not character.isspace():
+            words.append(character)
+    if letters:
+        words.append(letters)
+
+    runs = [(mark, list(run)) for mark, run in groupby(words, key=_is_punctuation)]
+    for place, (punctuation, run) in enumerate(runs):
+        if not punctuation:
+            yield from run
+            continue
+        beside = []
+        if place:
+            beside.append(runs[place - 1][1][-1][-1])
+        if place + 1 < len(runs):
+            beside.append(runs[place + 1][1][0][0])
+        if any(unicodedata.category(one)[0] in "NS" for one in beside):
+            yield from run
+
+
+def _is_punctuation(word: str) -> bool:
+    return word == "|" or unicodedata.category(word[0])[0] == "P"
 
 
 def write_markdown(
@@ -358,8 +534,9 @@ def _is_furniture_picture(element: Element) -> bool:
 
 def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
     """Whether an element of this type and label is of the page's furniture, not
-    of its body. The Markdown writes a footnote and side text after the body, and
-    of the picture of a header or footer a line, without its words; the rest it
+    of its body. The Markdown writes a footnote and side text after the body, of
+    the picture of a header or footer a line, without its words, and the words of
+    a running header or footer where no earlier page had them; page numbers it
     leaves out."""
     if layout_label == "aside_text":
         return True
