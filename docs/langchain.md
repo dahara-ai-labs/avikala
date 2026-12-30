@@ -336,7 +336,7 @@ The stores differ. The filters here also let the piece of a document that was no
 
 #### Filter by date
 
-**Documents that version 0.8.1 or earlier stored have no keys of dates.** Load them and store them again before you filter by date, in Milvus into a collection with `enable_dynamic_field=True`. Until then the filters below for FAISS, Chroma and the store in memory take their pieces for Perhaps, and those for Milvus and Qdrant find them in neither group.
+**Documents that version 0.8.1 or earlier stored have no keys of dates.** Load them and store them again before you filter by date, in Milvus into a collection with `enable_dynamic_field=True`. Until then the filters below take their pieces for Perhaps, and never for Fits.
 
 The dates are whole numbers, which every store can compare. Filter on the `document_` keys to find the pieces of documents that state a date in a time: a paragraph on payment terms does not hold its invoice's date. With `date_first`, `date_last`, `dates` and `dates_open` in their place, the same filters judge each piece by the dates that it states itself.
 
@@ -350,9 +350,12 @@ No piece is in both. What is in neither is a document whose range is closed and 
 ```python
 start, end = 20260301, 20260331
 
-# FAISS and Chroma. The first line of each is about pieces that an earlier
-# version stored, which have no `document_dates_open`. Keep the order: FAISS ends
-# in a TypeError on a comparison with a key that a piece has not.
+# In each store the first condition of `perhaps` takes the pieces that an earlier
+# version stored, which have none of these keys.
+
+# FAISS and Chroma. Keep the order: FAISS ends in a TypeError on a comparison
+# with a key that a piece has not, so the first line of `fits` keeps such a piece
+# from the others.
 fits = {
     "$and": [
         {"document_dates_open": {"$in": [0, 1]}},
@@ -379,6 +382,7 @@ fits_milvus = (
     f"document_date_first <= {end} and document_date_last >= {start}"
 )
 perhaps_milvus = (
+    'not exists $meta["document_dates"] or '
     "document_dates == 0 or (document_dates_open == 1 and "
     f"(document_date_first > {end} or document_date_last < {start}))"
 )
@@ -400,6 +404,7 @@ outside_qdrant = {
 open_qdrant = {"key": "metadata.document_dates_open", "match": {"value": 1}}
 perhaps_qdrant = {
     "should": [
+        {"is_empty": {"key": "metadata.document_dates"}},
         {"key": "metadata.document_dates", "match": {"value": 0}},
         {"must": [open_qdrant, outside_qdrant]},
     ]

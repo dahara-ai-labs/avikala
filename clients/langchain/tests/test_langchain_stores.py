@@ -254,38 +254,38 @@ def _check_the_documents(
     assert {str(p.id) for p in given} - fits - perhaps == _named(given, *NEITHER)
 
 
-# The stores whose filters on the page take a piece that an earlier version stored
-# for one that perhaps fits. In the others it is in neither group.
-EARLIER_IS_PERHAPS = ("faiss", "chroma")
-
-# Milvus alone makes columns from the first piece, so it is given both orders.
-ORDERS = [(store, False) for store in BY_DATE] + [("milvus", True)]
+# Milvus alone makes columns from the first piece, so it is given other orders
+# too: with the unread piece first, and with one of an earlier version first, as
+# in a collection that such a version made.
+ORDERS = [
+    *((store, "as-read") for store in BY_DATE),
+    ("milvus", "unread-first"),
+    ("milvus", "earlier-first"),
+]
 
 
 @IN_STORES
-@pytest.mark.parametrize(
-    ("store", "unread_first"),
-    ORDERS,
-    ids=[store + ("-unread-first" if first else "") for store, first in ORDERS],
-)
+@pytest.mark.parametrize(("store", "order"), ORDERS)
 def test_the_documented_filters_by_date_give_the_two_groups(
-    store: str, unread_first: bool, dated: list[Document]
+    store: str, order: str, dated: list[Document]
 ) -> None:
-    given = sorted(
-        dated, key=lambda p: unread_first and p.metadata["status"] != "failed"
-    )
     on_page = _on_the_page()
     of_the_document = [on_page[name] for name in BY_DATE[store]]
     of_the_piece = list(map(_of_the_piece, of_the_document))
     earlier = _stored_earlier()
     earlier_ids = {str(p.id) for p in earlier}
+    given = [*dated, *earlier]
+    if order == "unread-first":
+        given.sort(key=lambda p: p.metadata["status"] != "failed")
+    elif order == "earlier-first":
+        given.sort(key=lambda p: str(p.id) not in earlier_ids)
 
-    found = _found(store, [*given, *earlier], *of_the_document, *of_the_piece)
+    found = _found(store, given, *of_the_document, *of_the_piece)
 
+    # What an earlier version stored cannot be ruled out, in any store.
     for fits, perhaps in (found[:2], found[2:]):
         assert not fits & earlier_ids
-        expected = earlier_ids if store in EARLIER_IS_PERHAPS else set[str]()
-        assert perhaps & earlier_ids == expected
+        assert perhaps >= earlier_ids
     fits, perhaps, own_fits, own_perhaps = (group - earlier_ids for group in found)
     _check_the_groups(dated, "document_", fits, perhaps)
     _check_the_documents(dated, fits, perhaps)
