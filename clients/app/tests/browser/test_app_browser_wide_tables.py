@@ -372,3 +372,60 @@ def test_a_changed_cell_that_has_no_mark_is_brought_into_sight(
             _in_sight(page, ".texts", columns)
     assert tab.errors == []
     assert tab.violations() == []
+
+
+# Of a changed cell in a table that runs from right to left: how far the end of
+# what was put stands short of where the frame is free at the right.
+_SHORT_OF_THE_END = """cell => {
+  const frame = cell.closest('.frame');
+  const found = cell.querySelector('.now').getBoundingClientRect();
+  const view = frame.getBoundingClientRect();
+  const stays = frame.classList.contains('pinned')
+    ? frame.querySelector('.first').getBoundingClientRect().width : 0;
+  return { by: view.right - stays - found.right,
+    wider: found.width > view.width - stays };
+}"""
+
+
+@pytest.mark.parametrize("view", ["", "&view=one"], ids=["side", "one"])
+def test_right_to_left_a_long_number_shows_its_end_after_a_change(
+    open_tab: Open, browser_name: str, tmp_path: Path, view: str
+) -> None:
+    columns = 10
+    text = wide_table(columns)
+    for at, name in enumerate(_NAMES[:columns]):
+        text = text.replace(f"<td>{name}</td>", f"<td>{'אבגדהוזחטי'[at]} שם</td>", 1)
+    # The total keeps its word, so that it is judged and marked.
+    for at, label in enumerate(_LABELS[:3]):
+        text = text.replace(f"<td>{label}</td>", f"<td>{'אבג'[at]} פריט</td>")
+    table = element(1, type="table", id="t1", text=text, text_format="html")
+    tab = open_tab(width=390, height=900)
+    opened = files(tmp_path, plain_pages(1), [table])
+    with running(opened=opened, folder=tmp_path / "kept") as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=opened{view}")
+        pane = ".stage" if view else ".texts"
+        expect(page.locator(pane)).to_be_visible()
+        typefaces_in(page)
+        cell = page.locator(f'{pane} tbody tr:last-child [data-column="{columns}"]')
+        page.keyboard.press("j")
+        expect(page.locator(f"{pane} .frame")).to_have_attribute("dir", "rtl")
+        page.keyboard.press("e")
+        page.locator(".edit:visible").fill(
+            "123,456,789,012,345,678,901,234,567,890,123,456,789,012,345.00"
+        )
+        page.keyboard.press("Enter")
+        expect(page.locator(".saving")).to_have_text("Saved")
+
+        expect(cell.locator(".now")).to_be_attached()
+        # The column that stays is at the right: the number's end stands just
+        # short of it, or of the frame where no column stays.
+        for _ in range(100):
+            short = cell.evaluate(_SHORT_OF_THE_END)
+            if -1 <= short["by"] <= 48:
+                break
+            page.wait_for_timeout(50)
+        assert short["wider"], "the number is not wider than the frame is free"
+        assert -1 <= short["by"] <= 48, short
+        shoot(tab, screenshots(browser_name, f"rtl-{'one' if view else 'side'}"))
+    assert tab.errors == []

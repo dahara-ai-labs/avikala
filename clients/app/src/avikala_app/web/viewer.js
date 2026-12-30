@@ -2398,8 +2398,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     // How far the frame is to move: above nothing, further to the right.
     let by = 0;
+    // The end of what was put, by the way its own text runs: a number ends at the
+    // right also in a table that runs from right to left.
     if (put && found.width > right - left)
-      by = rtl ? found.left - left : found.right - right;
+      by =
+        getComputedStyle(cell).direction === "rtl"
+          ? found.left - left
+          : found.right - right;
     else if (found.left < left) by = found.left - left;
     else if (found.right > right) by = found.right - right;
     if (put && put.width <= right - left) {
