@@ -205,6 +205,7 @@ The rules are the [MCP tool's](mcp.md#waiting-retries-and-repeated-calls):
 - A job that outlasts `timeout` runs on, and loading the same file from the same server again in the same process continues it, also after credentials were refused while the job was being read. A job's ID is in the error and the log, never in the metadata.
 - A load that is cancelled while a document is being sent waits for the answer, at most 180 seconds, so that the job is not lost. If the event loop itself ends in that moment, a job may stay on the server whose ID is not known; a warning is logged.
 - Inside a running event loop use `aload()`. A blocking `load()` does not wait for an `aload()` of the same loop that is sending the same document: that document ends as `timed_out` at once.
+- On Windows, Ctrl-C does not end a blocking `load()` through a server before the document that is being read is done; cancelling an `aload()` ends it at once.
 - A large document that a gateway refuses while it is still being sent may end as `outcome_unknown` ([#217](https://github.com/daharalabs/avikala/issues/217)).
 
 To send several documents at once, run several loaders with `asyncio.gather`.
