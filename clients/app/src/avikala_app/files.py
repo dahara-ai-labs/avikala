@@ -621,7 +621,9 @@ def offer(taken: Taken) -> Offer:
         read=lines(taken, as_read=True),
         tables=tables,
         **taken_pictures.offered(
-            taken.result, has_file=taken.asked.pictures is not None
+            taken.result,
+            has_file=taken.asked.pictures is not None,
+            unread=_unread(taken.asked).keys(),
         ),  # pyright: ignore[reportArgumentType]
     )
 
@@ -1324,6 +1326,12 @@ def file_of(taken: Taken, kind: DownloadKind, *, as_read: bool) -> bytes:
             raise ValueError("made by pictures_of")
 
 
+def _unread(asked: Asked) -> Mapping[str, str]:
+    """The parts that were found and not read, of which the text shows no
+    picture, with why."""
+    return {part.id: _NOT_READ_PART for part in asked.gaps.parts}
+
+
 def pictures_of(
     taken: Taken, kind: DownloadKind, *, as_read: bool
 ) -> tuple[dict[str, object], bytes]:
@@ -1340,8 +1348,9 @@ def pictures_of(
         taken.result,
         beside if kind == "markdown_pictures" else None,
         taken.asked.markdown_name,
+        unread=_unread(taken.asked),
     )
-    told = {"saved": made.saved, "of": made.of, "why": made.why}
+    told = {"saved": made.saved, "of": made.of, "not": made.not_in}
     return {"pictures": told}, made.content
 
 
@@ -1398,7 +1407,8 @@ def _done(found: Taken, asked: Asked) -> tuple[dict[str, object], bytes]:
             assert asked.pictures is not None  # noqa: S101 - the server's
             assert asked.element is not None  # noqa: S101 - the server's
             place = taken_pictures.place_of(found.result, asked.element)
-            if place is None:
+            # Of a part that was not read the text shows no picture.
+            if place is None or asked.element in _unread(asked):
                 return {"missing": True}, b""
             made = taken_pictures.one_picture(
                 asked.pictures, found.result, asked.element

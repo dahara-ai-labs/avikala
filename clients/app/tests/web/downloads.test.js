@@ -96,25 +96,24 @@ test("the pictures are offered only where there are some, with how many", () => 
     formats({ ...found, pictures: count }, false).find(
       (one) => one.kind === "pictures",
     );
-  assert.equal(of(5).words, "All 5 pictures, cut from the pages, in one zip.");
-  assert.equal(of(1).words, "The one picture, cut from its page, in one zip.");
-  assert.equal(of(1200).words, "All 1,200 pictures, cut from the pages, in one zip.");
+  assert.equal(of(5).words, "5 pictures, cut from the pages, in one zip.");
+  assert.equal(of(1).words, "1 picture, cut from its page, in one zip.");
+  assert.equal(of(1200).words, "1,200 pictures, cut from the pages, in one zip.");
 });
 
 test("what a zip of pictures leaves out is said with why", () => {
+  const header = (saved, of, not) =>
+    encodeURIComponent(JSON.stringify({ saved, of, not }));
   assert.equal(leftOut(null), "");
-  assert.equal(leftOut("saved=3; of=3"), "");
+  assert.equal(leftOut("not what was sent"), "");
+  assert.equal(leftOut(header(3, 3, {})), "");
   assert.equal(
-    leftOut("saved=120; of=640; why=size"),
-    "120 of 640 pictures; the rest would make the file too large.",
+    leftOut(header(200, 210, { "the page has more than 100 figures": 10 })),
+    "200 of 210 pictures. Not in it: 10 (the page has more than 100 figures).",
   );
   assert.equal(
-    leftOut("saved=8; of=900; why=time"),
-    "8 of 900 pictures; the rest would take too long.",
-  );
-  assert.equal(
-    leftOut("saved=2; of=3; why=other"),
-    "2 of 3 pictures; the rest could not be cut.",
+    leftOut(header(1, 1204, { "there was not the time for it": 1200, other: 3 })),
+    "1 of 1,204 pictures. Not in it: 1,200 (there was not the time for it), 3 (other).",
   );
 });
 

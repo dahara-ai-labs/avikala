@@ -11,14 +11,19 @@ import hashlib
 import io
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 from avikala.pipeline import figure_files
 from avikala.pipeline.documents import DocumentConfig
-from avikala.pipeline.figure_files import MANIFEST, figure_links, save_figures
+from avikala.pipeline.figure_files import (
+    MANIFEST,
+    Figures,
+    UnsavedFigure,
+    figure_links,
+    save_figures,
+)
 from avikala.pipeline.markdown import has_figure_line, shown_elements
 from avikala.result import Element, Result
 
@@ -26,8 +31,6 @@ from avikala.result import Element, Result
 FOLDER = "figures"
 # Above so many, it is said beforehand that a file may not take them all.
 _MANY = 200
-
-type Why = Literal["size", "time", "other"]
 
 _SAMPLE = "A sample holds only pictures of its pages."
 
@@ -49,10 +52,15 @@ class Source:
     """The most that the pictures take together."""
     max_seconds: float
     """The most that cutting them takes."""
-    folder: str
-    """An empty folder of this request's, in which they are cut. The server makes
-    it and removes it, so that nothing of a document is left on the disk where
-    this process is ended before its end."""
+    folder: str | None = None
+    """An empty folder of this request's, in which they are cut; ``None`` where
+    none is cut. The server makes it and removes it, so that nothing of a
+    document is left on the disk where this process is ended before its end."""
+
+    @property
+    def cut_into(self) -> Path:
+        assert self.folder is not None  # noqa: S101 - the server's
+        return Path(self.folder)
 
     def read(self) -> bytes:
         try:
@@ -76,9 +84,10 @@ def pictured(result: Result) -> list[Element]:
     return [one for one in shown_elements(result.elements) if has_figure_line(one)]
 
 
-def offered(result: Result, *, has_file: bool) -> dict[str, object]:
-    """What the download screen says of the pictures, before any is taken."""
-    found = pictured(result)
+def offered(result: Result, *, has_file: bool, unread: Set[str]) -> dict[str, object]:
+    """What the download screen says of the pictures, before any is taken. Those
+    of the parts ``unread``, found and not read, are not shown, so not taken."""
+    found = [one for one in pictured(result) if one.id not in unread]
     if not found:
         return {}
     if not has_file:
@@ -91,8 +100,10 @@ def offered(result: Result, *, has_file: bool) -> dict[str, object]:
     made: dict[str, object] = {"pictures": len(found)}
     if can < len(found):
         made["pictures_note"] = (
-            f"At most {can:,} of the {len(found):,} pictures can be taken: the rest "
-            "are past what one document may hold, and are named in figures.json."
+            f"At most {can:,} of the {len(found):,} pictures can be taken: a page "
+            f"may give {figure_files.MAX_FIGURES_PER_PAGE:,} and a document "
+            f"{figure_files.MAX_FIGURES_PER_DOCUMENT:,}. The rest are named in "
+            f"{MANIFEST}, with why."
         )
     elif len(found) > _MANY:
         made["pictures_note"] = (
@@ -116,7 +127,7 @@ def one_picture(source: Source, result: Result, identifier: str) -> bytes | str:
     """The PNG of one picture, or why it cannot be had."""
     wanted = [one for one in pictured(result) if one.id == identifier]
     alone = result.model_copy(update={"elements": tuple(wanted)})
-    folder = Path(source.folder)
+    folder = source.cut_into
     saved = save_figures(
         source.read(),
         alone,
@@ -137,18 +148,8 @@ class Taken:
     content: bytes
     saved: int
     of: int
-    why: Why | None = None
-    """Of what is not in it: the first that is said."""
-
-
-def _why(reasons: list[str]) -> Why | None:
-    if not reasons:
-        return None
-    if any(one.startswith("the document's pictures would be over") for one in reasons):
-        return "size"
-    if "there was not the time for it" in reasons:
-        return "time"
-    return "other"
+    not_in: Mapping[str, int]
+    """How many are not in it, by why, as ``figures.json`` says it."""
 
 
 def zipped(
@@ -156,30 +157,44 @@ def zipped(
     result: Result,
     markdown: Callable[[Mapping[str, str], str | None], bytes] | None = None,
     name: str = "document.md",
+    *,
+    unread: Mapping[str, str],
 ) -> Taken:
     """The pictures of ``result`` and their ``figures.json``; with ``markdown``,
     in a folder beside the file ``name`` that it writes with links to them.
     ``markdown`` is given the links by element ID, and what is to be said of the
-    pictures that are not there."""
-    of = len(pictured(result))
-    root = Path(source.folder)
+    pictures that are not there. The pictures of the parts ``unread``, each with
+    why, are not cut, as the text does not show them, and are named with the
+    others that are not there."""
+    of = pictured(result)
+    held_back = tuple(
+        UnsavedFigure(element_id=one.id, page=one.page, reason=unread[one.id])
+        for one in of
+        if one.id in unread
+    )
+    root = source.cut_into
     folder = root / FOLDER if markdown else root
+    shown = tuple(one for one in result.elements if one.id not in unread)
     saved = save_figures(
         source.read(),
-        result,
+        result.model_copy(update={"elements": shown}),
         folder,
         source.config,
         max_bytes=source.max_bytes,
         max_seconds=source.max_seconds,
     )
+    missing = (*saved.not_saved, *held_back)
+    listed = Figures(figures=saved.figures, not_saved=missing)
+    # As the pipeline writes it.
+    manifest = (listed.model_dump_json(indent=2) + "\n").encode()
     held = io.BytesIO()
     with zipfile.ZipFile(held, "w") as archive:
         if markdown:
             links = figure_links(saved, folder, root / name)
             said = (
-                f"{len(saved.figures):,} of {of:,} pictures are in the folder "
+                f"{len(saved.figures):,} of {len(of):,} pictures are in the folder "
                 f"{FOLDER}; {MANIFEST} there names the rest, with why."
-                if saved.not_saved
+                if missing
                 else None
             )
             _add(archive, name, markdown(links, said))
@@ -189,12 +204,12 @@ def zipped(
             content = (folder / one.file).read_bytes()
             _add(archive, f"{prefix}{one.file}", content, compress=False)
             (folder / one.file).unlink()
-        _add(archive, f"{prefix}{MANIFEST}", (folder / MANIFEST).read_bytes())
+        _add(archive, f"{prefix}{MANIFEST}", manifest)
     return Taken(
         held.getvalue(),
         len(saved.figures),
-        of,
-        _why([one.reason for one in saved.not_saved]),
+        len(of),
+        Counter(one.reason for one in missing),
     )
 
 
