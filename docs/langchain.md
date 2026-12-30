@@ -255,6 +255,39 @@ A document that was read only in part replaces an earlier, whole reading, and it
 
 A text splitter drops a piece's `id` and copies the metadata to every part, so `remarks` then speaks of the whole page or element that the part came from.
 
+### Filter by the metadata
+
+**A filter hides a document that was not read, without a word.** The piece that stands for one, with `on_error="mark"`, has a `status` of `failed` and [no page and no counts](#the-metadata), so no filter on those finds it. If you store such pieces, let the filter keep them in sight. With LangChain's store in memory a filter is a function of the piece:
+
+```python
+from langchain_core.embeddings import DeterministicFakeEmbedding
+from langchain_core.vectorstores import InMemoryVectorStore
+
+from langchain_avikala import AvikalaLoader
+
+pieces = AvikalaLoader(["march.pdf", "april.pdf"], on_error="mark").load()
+vector_store = InMemoryVectorStore.from_documents(
+    pieces, DeterministicFakeEmbedding(size=256)
+)
+found = vector_store.similarity_search(
+    "How much notice ends the agreement?",
+    filter=lambda piece: (
+        piece.metadata["status"] == "failed" or piece.metadata["page"] >= 2
+    ),
+)
+```
+
+`section`, `checks_named`, `remarks` and `confidence` are on some of the other pieces only: say in the filter what is to happen to a piece without the key.
+
+The stores differ. This was tried by hand on 2026-12-30 with pieces of this loader's shape, and CI does not test it:
+
+| Store | The same filter | What to know |
+| --- | --- | --- |
+| FAISS (langchain-community 0.4.2) | `{"$or": [{"status": "failed"}, {"page": {"$gte": 2}}]}` | **It takes the 20 nearest pieces first and filters only those**, so a piece that matches is often not found. Give `fetch_k` the size of the store, `fetch_k=store.index.ntotal`, to `similarity_search` or in a retriever's `search_kwargs`. A comparison ends in a `TypeError` at a piece without the key, so the test of `status` comes first. |
+| Chroma (langchain-chroma 1.2.0) | the same | Several keys need `{"$and": [{…}, {…}]}`. `$ne` also gives the pieces without the key. |
+| Milvus (langchain-milvus 0.4.0) | `expr='status == "failed" or page >= 2'` | **As it comes, it makes its columns from the first piece.** What a later piece has beyond them, such as `remarks`, is lost without a word, and a piece that lacks one of them is refused. Create the store with `enable_dynamic_field=True`. |
+| Qdrant (langchain-qdrant 1.2.0) | `models.Filter(should=[…])` with one condition for each | The keys are `metadata.status` and `metadata.page`. |
+
 ## The engine
 
 On this computer, the engine is started at the first document that needs it, reads all the documents of the load, and ends with the load: at its end, on an error, when the iterator is closed, when an `aload` is cancelled, on Ctrl-C and when the program ends. There is one in a process: loads that overlap share it and take turns. Two programs have an engine each, which loads the model twice. A `load()` also works in a notebook.
