@@ -134,7 +134,7 @@ Its `status` is `partial`, `failed_elements` is 1, `findings` is 1 and `checks` 
 - **A doubt** is counted in `findings`, such as [a table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column). A doubt about the whole document is said, and counted, in every piece.
 - **Checks.** `checks` is the least that can be said of all of them: `could_not_run` if one could not run, else `incomplete` if one did not look at everything, else `done`, or `unknown` where the result names none. A check that did not finish is named in `remarks` of every piece, with the reason.
 
-`remarks` holds at most 20 lines besides what is said of the whole document; the last then says how many more there are, and element mode has a piece for each. The loader also logs one warning, with the numbers and none of the text, for each document with a part that could not be read, a chart, whose numbers are then missing, or a doubt. Pictures alone give no warning, as nothing went wrong: they are counted in the metadata and marked in the text, and logged at the level `INFO`.
+`remarks` holds at most 20 lines besides what is said of the whole document; the last then says how many more there are, and element mode has a piece for each. The loader also logs one warning, with the numbers and none of the text, for each document with a part that could not be read or came back without text, a chart that was not read, whose numbers are then missing, a doubt, a place that a check could not judge, or a check that did not finish. Pictures alone give no warning, as they are left unread by choice, though one can hold words: they are counted in the metadata and marked in the text, and logged at the level `INFO`.
 
 **Not everything that is missed is marked.** Print that no region of the page covers is looked for, and much of it is read after all or marked, but [some is missed without a mark](pipeline.md#print-that-no-region-covers): a short word or amount on its own, pale grey print, very large type, print in the margin. So a `status` of `succeeded` does not mean that nothing is missing.
 
@@ -257,7 +257,7 @@ A text splitter drops a piece's `id` and copies the metadata to every part, so `
 
 ### Filter by the metadata
 
-**A filter hides a document that was not read, without a word.** The piece that stands for one, with `on_error="mark"`, has a `status` of `failed` and [no page and no counts](#the-metadata), so no filter on those finds it. If you store such pieces, let the filter keep them in sight. With LangChain's store in memory a filter is a function of the piece:
+**A search does not tell you of a document that was not read.** The piece that stands for one, with `on_error="mark"`, has a `status` of `failed` and [no page and no counts](#the-metadata), so a filter on those hides it. A filter that lets it through is not enough either, as a search gives only the pieces nearest to the question, four by default. So take the names of these documents from the load, keep their pieces out of the store, and show the names with every answer:
 
 ```python
 from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -266,22 +266,22 @@ from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_avikala import AvikalaLoader
 
 pieces = AvikalaLoader(["march.pdf", "april.pdf"], on_error="mark").load()
+unread = [p.metadata["source"] for p in pieces if p.metadata["status"] == "failed"]
 vector_store = InMemoryVectorStore.from_documents(
-    pieces, DeterministicFakeEmbedding(size=256)
+    [p for p in pieces if p.metadata["status"] != "failed"],
+    DeterministicFakeEmbedding(size=256),
 )
 found = vector_store.similarity_search(
     "How much notice ends the agreement?",
-    filter=lambda piece: (
-        piece.metadata["status"] == "failed" or piece.metadata["page"] >= 2
-    ),
+    filter=lambda piece: piece.metadata["page"] >= 2,
 )
 ```
 
-`section`, `checks_named`, `remarks` and `confidence` are on some of the other pieces only: say in the filter what is to happen to a piece without the key.
+This is in page mode. In document mode there is no `page`. `section`, `checks_named`, `remarks`, `layout_label`, `text_format` and `confidence` are on some pieces only, and in element mode the piece of a page with nothing on it has no element's keys: say in the filter what is to happen to a piece without the key.
 
-The stores differ. This was tried by hand on 2026-12-30 with pieces of this loader's shape, and CI does not test it:
+The stores differ. The filters here also let the piece of a document that was not read through, for a store that holds such pieces all the same. This was tried by hand on 2026-12-30 with pieces of this loader's shape, and CI does not test it:
 
-| Store | The same filter | What to know |
+| Store | From page 2 on | What to know |
 | --- | --- | --- |
 | FAISS (langchain-community 0.4.2) | `{"$or": [{"status": "failed"}, {"page": {"$gte": 2}}]}` | **It takes the 20 nearest pieces first and filters only those**, so a piece that matches is often not found. Give `fetch_k` the size of the store, `fetch_k=store.index.ntotal`, to `similarity_search` or in a retriever's `search_kwargs`. A comparison ends in a `TypeError` at a piece without the key, so the test of `status` comes first. |
 | Chroma (langchain-chroma 1.2.0) | the same | Several keys need `{"$and": [{…}, {…}]}`. `$ne` also gives the pieces without the key. |

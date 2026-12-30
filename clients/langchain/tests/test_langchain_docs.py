@@ -510,7 +510,7 @@ def test_the_documented_block_keeps_a_retrieval_from_langsmith(
     assert bool(uploads) != in_the_block, asked
 
 
-def test_the_documented_filter_keeps_a_document_that_was_not_read(
+def test_the_documented_search_names_a_document_that_was_not_read(
     engines: Engines, folder: Path, server: Memory
 ) -> None:
     [program] = [b for b in blocks(PAGE, "python") if "filter=lambda" in b]
@@ -521,4 +521,5 @@ def test_the_documented_filter_keeps_a_document_that_was_not_read(
     run(program, server, names)
 
     found = {(p.metadata["source"], p.metadata.get("page")) for p in names["found"]}
-    assert found == {("march.pdf", 2), ("april.pdf", None)}
+    assert found == {("march.pdf", 2)}
+    assert names["unread"] == ["april.pdf"]

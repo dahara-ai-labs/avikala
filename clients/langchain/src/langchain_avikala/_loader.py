@@ -11,6 +11,7 @@ from typing import Literal, get_args
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 
+from avikala.pipeline.markdown import has_figure_line
 from avikala.result import CheckState, ElementStatus, ElementType, Result
 from langchain_avikala import _server, _sources
 from langchain_avikala._errors import (
@@ -288,7 +289,8 @@ def _say(source: str, result: Result) -> None:
         for e in result.elements
         if e.status is ElementStatus.SUCCEEDED and not (e.text or "").strip()
     ]
-    figures = [e for e in empty if e.type is ElementType.FIGURE]
+    # With the pictures of page headers and footers, such as a logo.
+    figures = [e for e in empty if e.type is ElementType.FIGURE or has_figure_line(e)]
     charts = sum(e.layout_label == "chart" for e in figures)
     blank = len(empty) - len(figures)
     judged, not_judged = counted(result.findings)
@@ -303,8 +305,8 @@ def _say(source: str, result: Result) -> None:
         ),
         _counted(
             blank,
-            "part was read and no text was found in it",
-            "parts were read and no text was found in them",
+            "part came back without text",
+            "parts came back without text",
         ),
         _counted(judged, "doubt about what was read", "doubts about what was read"),
         _counted(
@@ -316,7 +318,8 @@ def _say(source: str, result: Result) -> None:
     ]
     if any(said):
         _log.warning(
-            '%r: please compare with the page: %s. See "remarks" in the metadata.',
+            '%r: please compare with the page: %s. See "remarks" in the metadata, and '
+            "the lines in brackets in the text.",
             source,
             "; ".join(filter(None, said)),
         )

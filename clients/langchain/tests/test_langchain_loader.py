@@ -821,12 +821,20 @@ def test_the_warning_counts_what_is_of_the_whole_document_once(
     assert "1 doubt about what was read" in warning.getMessage()
 
 
+# The types of the pictures that stand in a page header or footer.
+OF_FURNITURE = {"header_image": "page_header", "footer_image": "page_footer"}
+
+
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize(
     ("labels", "warned", "told"),
     [
         (["image", "image"], None, "2 pictures found; what they show is not read"),
         (["image"], None, "1 picture found; what it shows is not read"),
+        (["header_image"], None, "1 picture found"),
+        (["footer_image"], None, "1 picture found"),
+        (["aside_text"], None, "1 picture found"),
+        (["seal"], None, "1 picture found"),
         (["chart"], "1 chart was not read, so its numbers are missing", None),
         (
             ["chart", "image", "chart"],
@@ -847,7 +855,8 @@ def test_a_picture_is_no_warning_and_a_chart_is_one(
 ) -> None:
     parse = Pipeline.parse
     figures = [
-        element(1, n, "figure", label=label) for n, label in enumerate(labels, 1)
+        element(1, n, OF_FURNITURE.get(label, "figure"), label=label)
+        for n, label in enumerate(labels, 1)
     ]
 
     async def with_figures(self: Pipeline, data: bytes) -> ParseOutcome:
@@ -892,4 +901,35 @@ def test_a_part_that_is_no_picture_and_came_back_empty_is_warned_of(
 
     (warning,) = [r for r in caplog.records if r.name == "langchain_avikala"]
     assert warning.levelno == logging.WARNING
-    assert "1 part was read and no text was found in it" in warning.getMessage()
+    assert "1 part came back without text" in warning.getMessage()
+
+
+def test_a_place_that_no_check_could_judge_is_warned_of(
+    engines: Engines,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    parse = Pipeline.parse
+
+    async def not_judged(self: Pipeline, data: bytes) -> ParseOutcome:
+        outcome = await parse(self, data)
+        assert outcome.result is not None
+        found = Finding(
+            check="lost_column",
+            rule="columns",
+            kind=FindingKind.COULD_NOT_BE_JUDGED,
+            reason="Too large.",
+            page=1,
+        )
+        result = outcome.result.model_copy(update={"findings": (found,)})
+        return replace(outcome, result=result)
+
+    monkeypatch.setattr(Pipeline, "parse", not_judged)
+
+    with caplog.at_level(logging.WARNING, "langchain_avikala"):
+        load(pdf(tmp_path, "a.pdf"))
+
+    (warning,) = [r for r in caplog.records if r.name == "langchain_avikala"]
+    assert "1 place could not be judged by a check" in warning.getMessage()
+    assert "doubt" not in warning.getMessage()
