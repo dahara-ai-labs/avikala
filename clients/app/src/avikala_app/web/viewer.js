@@ -130,6 +130,12 @@ const PROBLEMS = {
 const PHONE = matchMedia("(max-width: 899px)");
 // Between the line at hand and the panel under it, for its ring.
 const AROUND_LINE = 6;
+
+/** Whether something a person does in a pane scrolls it. @param {Event} event */
+const scrolls = (event) =>
+  !(event instanceof KeyboardEvent) ||
+  (/^(Arrow|Page|Home|End| $)/.test(event.key) &&
+    !(/** @type {Element} */ (event.target).closest("input, textarea")));
 const LOW = matchMedia("(max-height: 699px)");
 // The cell of what was read that a mark of "One at a time" is on.
 const MARKED_CELL = ".reading :is(td, th):is([data-kind], [data-gap])";
@@ -243,6 +249,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   /** @type {Frame | undefined} The page last jumped to: its text is held at the
    *   top while what is around it fills, until the person moves. */
   let jumped;
+  // Whether the line at hand is kept in sight as what is around it changes: from when
+  // it is shown until the person scrolls away from it, or goes to a page.
+  let kept = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   /** @type {EngineAt | undefined} The engine of this start of the app. */
@@ -1456,9 +1465,10 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
         pane.addEventListener(
           type,
-          () => {
+          (event) => {
             leader = pane;
             jumped = undefined;
+            if (scrolls(event)) kept = false;
           },
           { ...listen, passive: true },
         );
@@ -1494,12 +1504,12 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     });
     sizes.observe(one(".desk"));
     // The panel grows as its pictures come and as more is said in it, and takes its
-    // room from the text: the line at hand stays above it, if it was in sight.
+    // room from the text: the line at hand stays above it.
     let high = one(".textpane").clientHeight;
     panes = new ResizeObserver(([{ target }]) => {
       const was = high;
       high = target.clientHeight;
-      if (view !== "side" || high >= was || !lineSeen(was)) return;
+      if (high >= was) return;
       keepLine();
       ribbon();
     });
@@ -1948,7 +1958,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
 
   /**
    * Change what a section of the text holds without moving what is on the screen:
-   * what is first in sight stays where it is, as does what was jumped to.
+   * what is first in sight stays where it is, as does what was jumped to, and the
+   * line at hand stays whole.
    *
    * @param {() => void} change
    */
@@ -1970,6 +1981,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       const moved = anchor.getBoundingClientRect().top - was;
       if (Math.abs(moved) >= 0.5) pane.scrollTop += moved;
     }
+    // A long and wide table may have got a frame of its own, which cuts the line off.
+    keepLine();
   }
 
   /** @param {Frame} frame */
@@ -2454,6 +2467,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       if (marked) bringWithin(/** @type {HTMLElement} */ (marked));
       return;
     }
+    kept = true;
     const number = chosen?.page ?? current?.page;
     if (number === undefined) return;
     const node = textNode();
@@ -2482,30 +2496,23 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
    * Bring the whole of the line that is at hand clear of the panel and of the headings
    * over it: the one that is typed in, or else the marked one. No further than needed,
    * and of one that does not fit, its start. A part that is no line of a table is
-   * brought only where it fits.
+   * brought only where it fits. Once the person scrolls, it is left where it is.
    */
   function keepLine() {
+    if (!kept || view !== "side" || !(chosen || current)) return;
     const pane = one(".texts");
     const cell = pane.querySelector(".edit") ?? textNode();
     const line = cell?.closest("tr") ?? cell;
     if (!cell || !line) return;
-    const view = pane.getBoundingClientRect();
+    downWithin(line);
+    const room = pane.getBoundingClientRect();
     const found = line.getBoundingClientRect();
-    const top = view.top + heldOver(cell);
-    const under = found.bottom + AROUND_LINE - view.bottom;
-    if (line === cell && found.height > view.bottom - top) return;
+    // A tall frame holds its own headings.
+    const top = room.top + (cell.closest(".frame.tall") ? 0 : heldOver(cell));
+    const under = found.bottom + AROUND_LINE - room.bottom;
+    if (line === cell && found.height > room.bottom - top) return;
     if (under > 0) pane.scrollTop += Math.ceil(Math.min(under, found.top - top));
     else if (found.top < top) pane.scrollTop -= Math.ceil(top - found.top);
-  }
-
-  /** Whether that line was in sight while the pane was `high`. @param {number} high */
-  function lineSeen(high) {
-    const pane = one(".texts");
-    const cell = pane.querySelector(".edit") ?? textNode();
-    if (!cell) return false;
-    const { top } = pane.getBoundingClientRect();
-    const found = (cell.closest("tr") ?? cell).getBoundingClientRect();
-    return found.top < top + high && found.bottom > top;
   }
 
   /** The height of the headings that are held over `node`, a cell below them.
@@ -2513,6 +2520,22 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   function heldOver(node) {
     const head = node.closest(".frame.held")?.querySelector("thead");
     return head && !head.contains(node) ? head.offsetHeight : 0;
+  }
+
+  /** Scroll a frame that scrolls both ways down or up to `node`, a cell or a row,
+   * under its headings. Of one that is higher than the frame, its start is shown.
+   * @param {Element} node */
+  function downWithin(node) {
+    const frame = node.closest(".frame.tall");
+    if (!frame) return;
+    const found = node.getBoundingClientRect();
+    // Inside the frame's rule.
+    const inside = frame.getBoundingClientRect().top + frame.clientTop;
+    const top = inside + heldOver(node);
+    const under = found.bottom - inside - frame.clientHeight;
+    if (found.top < top) frame.scrollTop += Math.floor(found.top - top) - 1;
+    else if (under > 0)
+      frame.scrollTop += Math.ceil(Math.min(under, found.top - top)) + 1;
   }
 
   /** Scroll a table's own frame to `cell`: past the column that stays, clear of
@@ -2524,17 +2547,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   function bringWithin(cell) {
     const frame = cell.closest(".frame");
     if (!frame) return;
+    downWithin(cell);
     const view = frame.getBoundingClientRect();
     const found = cell.getBoundingClientRect();
-    if (frame.classList.contains("tall")) {
-      // Inside the frame's rule.
-      const inside = view.top + frame.clientTop;
-      const top = inside + heldOver(cell);
-      const bottom = inside + frame.clientHeight;
-      if (found.top < top) frame.scrollTop += Math.floor(found.top - top) - 1;
-      else if (found.bottom > bottom)
-        frame.scrollTop += Math.ceil(found.bottom - bottom) + 1;
-    }
     if (frame.scrollWidth <= frame.clientWidth) return;
     const pinned = frame.classList.contains("pinned")
       ? (frame.querySelector(".first")?.getBoundingClientRect().width ?? 0)
@@ -2660,6 +2675,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     const frame = frames[number - 1];
     leader = undefined;
     jumped = frame;
+    kept = false;
     one(".pages").scrollTop = frame.paper.offsetTop - 20;
     toTop(frame);
     markShown();

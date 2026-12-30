@@ -621,7 +621,8 @@ def test_on_a_phone_all_of_the_row_is_shown_while_it_is_typed_or_is_missing(
 
 
 # How much of the line that is at hand, the one being typed or else the marked one, is
-# covered: above by the headings, and below by the panel. Nothing once it stands still.
+# covered: above by the headings, and below by the panel, or by the edge of the frame
+# that a long and wide table scrolls in. Nothing once it stands still.
 _COVERED = """() => {
   const texts = document.querySelector(".texts");
   const cell = texts.querySelector(".edit")
@@ -631,7 +632,9 @@ _COVERED = """() => {
   const pane = texts.getBoundingClientRect();
   const head = cell.closest(".frame.held")?.querySelector("thead");
   const over = Math.max(pane.top, head?.getBoundingClientRect().bottom ?? 0);
-  const under = document.querySelector(".dock").getBoundingClientRect().top;
+  const frame = cell.closest(".frame.tall")?.getBoundingClientRect();
+  const under = Math.min(document.querySelector(".dock").getBoundingClientRect().top,
+    frame?.bottom ?? Infinity);
   return [Math.max(0, over - line.top), Math.max(0, line.bottom - under)];
 }"""
 
@@ -650,10 +653,10 @@ def _line_is_whole(page: Page) -> None:
     raise AssertionError(f"covered above and below: {covered}")
 
 
-_WINDOWS = [(1280, 800), (1280, 720), (1440, 900), (1100, 760), (1440, 640), (390, 844)]
+_ROOMS = [(1280, 800), (1280, 720), (1440, 900), (1100, 760), (1440, 640), (390, 844)]
 
 
-@pytest.mark.parametrize(("width", "height"), _WINDOWS)
+@pytest.mark.parametrize(("width", "height"), _ROOMS)
 def test_the_marked_line_is_whole_above_the_panel_at_every_mark(
     open_tab: Open, width: int, height: int
 ) -> None:
@@ -669,7 +672,7 @@ def test_the_marked_line_is_whole_above_the_panel_at_every_mark(
     _clean(tab)
 
 
-@pytest.mark.parametrize(("width", "height"), _WINDOWS)
+@pytest.mark.parametrize(("width", "height"), _ROOMS)
 def test_the_line_of_a_link_s_mark_is_whole_above_the_panel(
     open_tab: Open, width: int, height: int
 ) -> None:
@@ -718,8 +721,10 @@ def test_what_a_person_scrolled_away_from_is_not_brought_back(open_tab: Open) ->
         page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=2.1")
         expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
         _line_is_whole(page)
-        page.evaluate("document.querySelector('.texts').scrollTop = 0")
-        page.wait_for_timeout(200)
+        page.locator(".texts").hover()
+        for _ in range(12):
+            page.mouse.wheel(0, -400)
+        _until(page, "() => document.querySelector('.texts').scrollTop === 0")
         # As a longer word in the panel would.
         page.evaluate(
             "document.querySelector('.dock .reason').style.paddingBottom = '40px'"
