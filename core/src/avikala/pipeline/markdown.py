@@ -48,7 +48,7 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from itertools import accumulate, groupby, islice
+from itertools import accumulate, groupby
 
 from avikala.pipeline._table_html import reduce_table_html
 from avikala.pipeline.figure_lines import (
@@ -98,6 +98,8 @@ _FURNITURE_TYPES = frozenset(
 # Pictures of a page's header or footer: a logo, but also a seal or a signature at
 # a page's foot. Each has a line, and its lettering stays in the result (#308).
 FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
+
+_HEADINGS = frozenset({ElementType.TITLE, ElementType.SECTION_HEADING})
 
 # The furniture whose words the Markdown writes, once.
 _RUNNING = frozenset({ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER})
@@ -279,9 +281,8 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
     and side text of each page after its body, before its footer. Where the last
     paragraph of a page runs on, they wait until after the first paragraph of the
     next page, so that they do not cut the sentence, and no longer: a page's
-    notes come before the next page's. The headers and footers that would stand
-    in that sentence wait until it has ended, also over pages with no paragraph
-    and past a page that is all one paragraph of it.
+    notes come before the next page's. A header or footer waits longer where it
+    would cut a sentence (``_between_sentences``).
 
     A header or footer repeats if the same words stand, at the same height, in
     one of an earlier page that is shown (``_words``). So the elements of one
@@ -321,40 +322,18 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
 
     shown: list[Element] = []
     held: list[Element] = []  # Notes that wait for their page's last sentence.
-    waiting: list[Element] = []  # Headers and footers that wait for a sentence.
-    unfinished = False  # Whether a sentence of an earlier page still runs.
     for number, (body, notes) in enumerate(pages):
-        prose = _has_prose(body)
-        sentence = False  # Whether one runs on from this page.
-        if prose:
-            later = islice(pages, number + 1, None)
-            following = next((one for one, _ in later if _has_prose(one)), None)
-            sentence = _runs_on(body, following or [])
-        # The notes wait for a paragraph of the very next page only.
-        runs_on = sentence and _has_prose(pages[number + 1][0])
-        if unfinished and prose:
+        runs_on = number + 1 < len(pages) and _runs_on(body, pages[number + 1][0])
+        if held:
+            # The page before ran on, so this one has a paragraph to end it. The
+            # notes wait no longer, even if that one runs on too.
             end = next(
                 place
                 for place, element in enumerate(body)
                 if element.type not in _BETWEEN_HALVES
             )
-            head, body = body[: end + 1], body[end + 1 :]
-            shown += [element for element in head if not _is_running(element)]
-            waiting += filter(_is_running, head)
-            shown += held
-            held = []
-            # Unless that paragraph is the one that runs on.
-            if not sentence or _has_prose(body):
-                shown += waiting
-                waiting = []
-        if sentence or (unfinished and not prose):
-            # From the last paragraph on, headers and footers would be inside
-            # the sentence, and all of a page with none is.
-            start = len(body)
-            while start and body[start - 1].type in _BETWEEN_HALVES:
-                start -= 1
-            waiting += filter(_is_running, body[start:])
-            body = body[:start] + [e for e in body[start:] if not _is_running(e)]
+            shown += [*body[: end + 1], *held]
+            body, held = body[end + 1 :], []
         if runs_on:
             shown += body
             held = notes
@@ -368,13 +347,60 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
                     break
                 end += 1
             shown += [*body[:end], *notes, *body[end:]]
-        unfinished = sentence or (unfinished and not prose)
-    return shown
+    return _between_sentences(shown)
 
 
-def _has_prose(body: list[Element]) -> bool:
-    """Whether ``body`` holds more than what can stand inside a sentence."""
-    return any(element.type not in _BETWEEN_HALVES for element in body)
+def _between_sentences(shown: list[Element]) -> list[Element]:
+    """``shown`` with each header and footer in a place where it cuts no
+    sentence, all else as it was.
+
+    A header or footer stands where no paragraph is before it, or no text after
+    it, or where the paragraph before it has ended and the text after it is on
+    the same page. It never stands between the text of two pages: a reader can
+    write a full stop that the page does not have, so no sign is trusted there.
+    Else it waits, and those after it wait with it.
+    """
+    following: list[int | None] = []  # The page of the next text from each place.
+    page = None
+    for element in reversed(shown):
+        if _is_text(element):
+            page = element.page
+        following.append(page)
+
+    placed: list[Element] = []
+    waiting: list[Element] = []
+    last: Element | None = None  # The last paragraph, or other text no heading.
+    for element, page in zip(shown, reversed(following), strict=True):
+        free = last is None or page is None or (page == last.page and _has_ended(last))
+        # A page's notes stay above what waited.
+        if free and not _is_note(element):
+            placed += waiting
+            waiting = []
+        if _is_running(element) and (waiting or not free):
+            waiting.append(element)
+            continue
+        placed.append(element)
+        if _is_text(element) and element.type not in _HEADINGS:
+            last = element
+    return placed + waiting
+
+
+def _is_text(element: Element) -> bool:
+    """Whether ``element`` is written as text of the body, in which a sentence can
+    stand: not what floats in it, not furniture and not a note."""
+    return (
+        element.type not in _BETWEEN_HALVES
+        and not _is_note(element)
+        and (
+            element.status is ElementStatus.FAILED or bool((element.text or "").strip())
+        )
+    )
+
+
+def _has_ended(element: Element) -> bool:
+    """Whether the text of ``element`` ends as a sentence does."""
+    end = (element.text or "").rstrip()[-_END_LOOKED_AT:]
+    return _AFTER_THE_END.sub("", end)[-1:] in _SENTENCE_ENDS
 
 
 def _is_running(element: Element) -> bool:

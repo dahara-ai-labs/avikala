@@ -3,7 +3,6 @@
 Every document here is made up.
 """
 
-import itertools
 import random
 import time
 
@@ -100,8 +99,8 @@ def test_a_header_and_a_footer_are_written_once_where_they_first_stand() -> None
     assert blocks(elements) == [
         "Northfield Cooperative",
         "One.",
-        "Registered office: 4 Mill Lane",
         "Two.",
+        "Registered office: 4 Mill Lane",
     ]
 
 
@@ -110,9 +109,10 @@ def test_a_header_that_no_earlier_page_had_is_written_on_a_later_page() -> None:
         paragraph("One."),
         header("Annex: rates", page=2),
         paragraph("Two.", page=2),
+        paragraph("Three.", page=2, position=4),
     ]
 
-    assert blocks(elements) == ["One.", "Annex: rates", "Two."]
+    assert blocks(elements) == ["One.", "Two.", "Annex: rates", "Three."]
 
 
 def test_the_same_words_twice_on_one_page_are_both_written() -> None:
@@ -398,49 +398,165 @@ def test_a_header_above_an_unfinished_sentence_stays_where_it_is() -> None:
     ]
 
 
-def _made(label: str, text: str, *, page: int, position: int) -> Element:
-    if label == "header":
-        return header(text, page=page, position=position)
-    if label == "footer":
-        return footer(text, page=page, position=position)
-    if label == "text":
-        return paragraph(text, page=page, position=position)
-    if label == "footnote":
-        return footnote(text, page=page, position=position)
+def heading(text: str, *, page: int = 1, position: int = 2) -> Element:
     return element(
-        ElementType.PAGE_FOOTER,
+        ElementType.SECTION_HEADING,
         text,
-        label="footer_image",
-        y=_FOOT,
+        label="paragraph_title",
         page=page,
         position=position,
     )
 
 
-def _made_up_document(seed: int) -> list[Element]:
+@pytest.mark.parametrize(
+    ("end", "start"),
+    [
+        # A reader can write a full stop that the page does not have.
+        ("The work is first referred to a mediator.", "agreed between them."),
+        ("Fees are paid to Dr.", "Sen by Friday."),
+        ("The members agreed;", "the reserve stands."),
+        ("The work was done.", "A new one began."),
+    ],
+)
+def test_no_line_stands_between_the_paragraphs_of_two_pages(
+    end: str, start: str
+) -> None:
+    elements = [
+        paragraph(end),
+        footer("Initials"),
+        header("Credit Union", page=2),
+        paragraph(start, page=2),
+        paragraph("More.", page=2, position=4),
+    ]
+
+    assert blocks(elements) == [end, start, "Initials", "Credit Union", "More."]
+
+
+@pytest.mark.parametrize(
+    ("first", "rest", "more"),
+    [
+        (
+            "यदि कोई ठेकेदार शुल्क जमा नहीं करता",
+            "है, तो अनुबंध समाप्त होगा।",
+            "इस वर्ष शिकायतें कम हैं।",
+        ),
+        ("পরীক্ষার সময় রক্তচাপ", "124/82 ছিল।", "রোগী ভালো আছেন।"),
+    ],
+    ids=["devanagari", "bengali"],
+)
+def test_a_line_waits_past_the_rest_of_a_sentence_taken_for_a_heading(
+    first: str, rest: str, more: str
+) -> None:
+    elements = [
+        paragraph(first),
+        footer("Mill Lane"),
+        header("Annex", page=2),
+        heading(rest, page=2),
+        paragraph(more, page=2),
+        paragraph("Last.", page=2, position=4),
+    ]
+
+    assert blocks(elements) == [
+        first,
+        f"## {rest}",
+        more,
+        "Mill Lane",
+        "Annex",
+        "Last.",
+    ]
+
+
+def test_a_line_in_the_middle_of_a_page_waits_for_the_sentence_to_end() -> None:
+    elements = [
+        paragraph("The committee agreed that the"),
+        footer("Mill Lane", position=4, y=0.5),
+        paragraph("reserve stands.", position=5),
+        paragraph("Another.", position=6),
+    ]
+
+    assert blocks(elements) == [
+        "The committee agreed that the",
+        "reserve stands.",
+        "Mill Lane",
+        "Another.",
+    ]
+
+
+def test_lines_keep_their_places_among_headings_and_figures_alone() -> None:
+    def figure(page: int) -> Element:
+        return element(ElementType.FIGURE, "", label="image", page=page, position=3)
+
+    elements = [
+        heading("Statement"),
+        figure(1),
+        footer("Mill Lane"),
+        header("Annex", page=2),
+        figure(2),
+    ]
+
+    assert blocks(elements) == [
+        "## Statement",
+        "[Figure p1-3 on page 1: content not read]",
+        "Mill Lane",
+        "Annex",
+        "[Figure p2-3 on page 2: content not read]",
+    ]
+
+
+# Words and ends of sentences in three scripts, and ends that are none.
+_SCRIPTS = {
+    "latin": ("Northfield", "Body", (".", "?", " and the", ";", ",", "")),
+    "devanagari": ("नगर निगम", "बैठक", ("।", "॥", " और", ",", ".", "")),
+    "bengali": ("হাসপাতাল", "রোগী", ("।", "?", " এবং", ",", ".", "")),
+}
+_ENDS = (".", "?", "।", "॥")
+
+
+def _made_up_document(seed: int, script: str) -> list[Element]:
     chance = random.Random(seed)  # noqa: S311 - not for secrets
+    head, word, ends = _SCRIPTS[script]
     elements: list[Element] = []
-    for page in range(1, chance.randint(2, 6)):
+    for page in range(1, chance.randint(2, 7)):
         found: list[tuple[str, str]] = []
         if chance.random() < 0.7:
-            found.append(("header", chance.choice(["Northfield", f"Head {page}"])))
+            found.append(("header", chance.choice([head, f"{head} H{page}"])))
+        if chance.random() < 0.2:
+            found.append(("heading", f"{word} T{page}"))
         for number in range(chance.choice([0, 1, 1, 2, 3])):
-            end = chance.choice([".", " and the"])
-            found.append(("text", f"Body {page}.{number}{end}"))
+            found.append(("text", f"{word} {page}.{number}{chance.choice(ends)}"))
+            if chance.random() < 0.2:
+                found.append(("footer", f"{head} M{page}.{number}"))
         if chance.random() < 0.4:
             found.append(("footnote", f"Note {page}."))
         if chance.random() < 0.4:
             found.append(("footer_image", ""))
         if chance.random() < 0.7:
-            found.append(("footer", chance.choice(["Mill Lane", f"Foot {page}"])))
+            found.append(("footer", chance.choice([f"{head} F", f"{head} F{page}"])))
         for position, (label, text) in enumerate(found, start=1):
-            elements.append(_made(label, text, page=page, position=position))
+            at = {"page": page, "position": position}
+            if label == "header":
+                elements.append(header(text, **at))
+            elif label == "footer":
+                elements.append(footer(text, **at))
+            elif label == "text":
+                elements.append(paragraph(text, **at))
+            elif label == "heading":
+                elements.append(heading(text, **at))
+            elif label == "footnote":
+                elements.append(footnote(text, **at))
+            else:
+                elements.append(
+                    element(ElementType.PAGE_FOOTER, text, label=label, y=_FOOT, **at)
+                )
     return elements
 
 
+@pytest.mark.parametrize("script", _SCRIPTS)
 @pytest.mark.parametrize("seed", range(300))
-def test_made_up_documents_lose_no_words_and_gain_lines_alone(seed: int) -> None:
-    elements = _made_up_document(seed)
+def test_made_up_documents_lose_no_words_and_gain_lines_alone(
+    seed: int, script: str
+) -> None:
+    elements = _made_up_document(seed, script)
     running = [e for e in elements if e.layout_label in ("header", "footer")]
     written = blocks(elements)
     lines = {e.text for e in running}
@@ -452,14 +568,27 @@ def test_made_up_documents_lose_no_words_and_gain_lines_alone(seed: int) -> None
     number = {"type": ElementType.PAGE_NUMBER, "layout_label": "number"}
     without = [e.model_copy(update=number) if e in running else e for e in elements]
     assert [block for block in written if block not in lines] == blocks(without)
-    # None stands inside a sentence that runs over to a later page.
-    body = [e for e in elements if e.layout_label == "text"]
-    for before, after in itertools.pairwise(body):
-        first, second = before.text or "", after.text or ""
-        if before.page < after.page and first.endswith(" and the"):
-            start = written.index(first)
-            end = written.index(second)
-            assert not lines & set(written[start:end])
+    _no_line_stands_in_a_sentence(elements, written, lines)
+
+
+def _no_line_stands_in_a_sentence(
+    elements: list[Element], written: list[str], lines: set[str | None]
+) -> None:
+    """A line of a header or footer stands after a paragraph and before the next
+    paragraph or heading only on one page, and after the end of a sentence."""
+    paragraphs = {e.text: e.page for e in elements if e.layout_label == "text"}
+    after = dict(paragraphs)
+    for e in elements:
+        if e.layout_label == "paragraph_title":
+            after[f"## {e.text}"] = e.page
+    for place, block in enumerate(written):
+        if block not in lines:
+            continue
+        earlier = [one for one in written[:place] if one in paragraphs]
+        later = [one for one in written[place:] if one in after]
+        if earlier and later:
+            assert paragraphs[earlier[-1]] == after[later[0]], written
+            assert earlier[-1].endswith(_ENDS), written
 
 
 @pytest.mark.parametrize(
