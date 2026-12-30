@@ -95,9 +95,9 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `checks` | every piece | `done`, `incomplete`, `could_not_run`, or `unknown`: [the least that can be said of all the checks](#what-was-not-read-and-what-is-in-doubt). |
 | `checks_named` | where the result names any | The checks, with a comma between, such as `lost_column`. |
 | `remarks` | where there is something to say | One line for each thing not read or in doubt. |
-| `dates`, `dates_open` | every piece | How many different [dates](details.md#dates) the piece states; and 1 where the dates from `date_first` to `date_last` [may not be all](details.md#facts-to-file-and-filter-by), such as where a part failed, else 0. Where no date could be looked for, as in a document that was not read, they are 0 and 1. |
+| `dates`, `dates_open` | every piece | How many different [dates](details.md#dates) the piece states whose century is settled; and 1 where the dates from `date_first` to `date_last` [may not be all](details.md#facts-to-file-and-filter-by), such as where a part failed, else 0. Where no date could be looked for, as in a document that was not read, they are 0 and 1. |
 | `dates_unsure` | every piece of a document that was read | How many of those dates can be read two ways. |
-| `date_first`, `date_last` | where the piece states a date | The earliest and the latest, as a whole number such as `20260312`. Every reading of a date that reads two ways counts. |
+| `date_first`, `date_last` | where `dates` is not 0 | The earliest and the latest, as a whole number such as `20260312`. Every reading of a date that reads two ways counts. |
 | `document_dates`, `document_dates_open`, `document_dates_unsure`, `document_date_first`, `document_date_last` | as those above | The same of the whole document. |
 | `tables`, `pictures`, `charts`, `characters` | every piece of a document that was read | How many elements of the piece are or hold a table, are a picture, and are a chart, and how many characters their text has, without markup. |
 | `script`, `scripts` | where the piece has 20 letters or more | The script of 8 letters in 10, such as `Latin`, where one holds so many; and every script, the one with most letters first, with a comma between. |
@@ -336,7 +336,7 @@ The stores differ. The filters here also let the piece of a document that was no
 
 #### Filter by date
 
-**Documents that version 0.8.1 or earlier stored have no keys of dates.** Load them and store them again before you filter by date, in Milvus into a collection with `enable_dynamic_field=True`. Until then the filters below take their pieces for Perhaps, and never for Fits.
+**Documents that version 0.8.1 or earlier stored have no keys of dates.** Load them and store them again before you filter by date, in Milvus into a collection with `enable_dynamic_field=True`. Until then the filters below take their pieces for Perhaps, and never for Fits; a Milvus collection without dynamic fields gives an error instead.
 
 The dates are whole numbers, which every store can compare. Filter on the `document_` keys to find the pieces of documents that state a date in a time: a paragraph on payment terms does not hold its invoice's date. With `date_first`, `date_last`, `dates` and `dates_open` in their place, the same filters judge each piece by the dates that it states itself.
 
@@ -429,7 +429,7 @@ def perhaps_in_memory(piece):
 ```
 
 - **Fits says that the range meets the time, not that a date lies in it.** A range is two edges: a statement from January to December, or a law that names 1950 and 2026, meets every March with no date in March. If you need the day itself, ask the list, from [`on_details`](#the-details-of-each-document) or the command [`avikala details`](details.md).
-- **A date that reads two ways counts with both readings.** `document_dates_unsure` says how many such dates the document has; where it is 0, each date was read one way.
+- **A date that reads two ways counts with both readings.** `document_dates_unsure` says how many such dates the document has; where it is 0, each date in the range was read one way. A date whose century is open, such as 12/03/26 with nothing in the document that settles it, is in no range and not counted: it sets `document_dates_open`, and stands in the list.
 - **A search gives `k` pieces**, the nearest to the question that the filter lets through, so it does not tell you of every document, and to count a group you need a `k` as large as the store. In FAISS give `fetch_k` too, as above. To ask "is there a document that …", look in the lists that `on_details` gave you.
 - **A filter does not make a search show a document that was not read**, as a search can pass its piece by. Take the names of these documents from the load (`status` is `failed`) and show them with every answer. Their pieces are in Perhaps, for a store that holds them.
 - **No filter finds these**, which are in no range and do not open it, so that such a document can be in neither group:

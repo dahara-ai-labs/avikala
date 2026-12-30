@@ -165,7 +165,7 @@ def _dated(mode: Mode, name: str, *texts: str, failed: bool = False) -> list[Doc
 
 # The documents by the group that the dates of the document put them in.
 FITS = ("inside", "either", "spans", "unfinished")
-PERHAPS = ("open", "undated", "unread", "lost")
+PERHAPS = ("open", "undated", "century", "unread", "lost")
 NEITHER = ("outside", "neither")
 
 
@@ -197,6 +197,8 @@ def dated(request: pytest.FixtureRequest) -> list[Document]:
         *_dated(mode, "open", "Signed 2026-05-01.", failed=True),
         *_dated(mode, "unfinished", "Signed 2026-03-12.", failed=True),
         *_dated(mode, "undated", "Payment terms.", ""),
+        # No date of it is in a range: the century of its year is open.
+        *_dated(mode, "century", "Dated 12/05/20 and paid."),
     ]
 
 
