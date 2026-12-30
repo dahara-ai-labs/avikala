@@ -7,7 +7,6 @@ import hashlib
 import io
 import json
 import random
-import re
 import shutil
 import sys
 import time
@@ -922,9 +921,8 @@ def test_no_reference_stands_for_a_character_that_reorders_the_text(
     paragraph, table, code = markdown.split("\n\n")[-3:]
     # In a paragraph the screen shows a reference as it is written.
     assert "&amp;#x202E;abc &amp;rlm; &amp;#8238; &amp;#x202E; R&amp;D" in paragraph
-    assert "&#x202E;" not in table
-    assert "&#8238;" not in table
-    assert table.count("[RLO]") == 2
+    # In a table too, as core writes it.
+    assert "&amp;#x202E;abc &amp;rlm; &amp;#8238; &amp;#x202E; R&amp;D" in table
     assert "&#x202E; stays in code" in code
 
 
@@ -1098,8 +1096,8 @@ def test_no_form_of_a_numbered_reference_reorders_a_table(
         markdown = download(app, "opened", "markdown").body.decode()
 
     body = markdown.split("\n\n", 1)[1]
-    assert reference not in body
-    assert re.search(r"ab \[[A-Z0-9+]+\] cd", body), body
+    # As core writes it: a renderer shows the reference as it is printed.
+    assert f"ab &amp;{reference[1:]} cd" in body, body
 
 
 def test_the_files_say_that_no_sums_were_checked(tmp_path: Path) -> None:

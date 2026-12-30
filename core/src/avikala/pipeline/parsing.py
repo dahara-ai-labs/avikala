@@ -384,6 +384,7 @@ class _Tally:
     """By page."""
 
     figure_line_lookalikes: int = 0
+    unseen_characters_shown: int = 0
 
     pictures: dict[str, SeenColumns | NotSeen] = field(
         default_factory=dict[str, SeenColumns | NotSeen]
@@ -591,6 +592,7 @@ class Pipeline:
                 lambda elements: self._checked(elements, tally),
             )
         tally.figure_line_lookalikes = written.figure_line_lookalikes
+        tally.unseen_characters_shown = written.unseen_characters_shown
         failed = [
             element.error for element in result.elements if element.error is not None
         ]
@@ -688,6 +690,7 @@ class Pipeline:
             regions_rescued=tally.rescued,
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
             figure_line_lookalikes=tally.figure_line_lookalikes,
+            unseen_characters_shown=tally.unseen_characters_shown,
             headings_carried=tuple(
                 tally.carried[page] for page in sorted(tally.carried)
             ),

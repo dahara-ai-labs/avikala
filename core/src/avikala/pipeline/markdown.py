@@ -26,6 +26,16 @@ raw HTML or a link to it:
   that it holds no link where a renderer has raw HTML turned off and reads it
   as Markdown.
 
+What a person sees of the Markdown is what a program reads of it. A character
+that is not seen (a control other than the tab and the ends of lines, a format
+character other than the two joiners and the signs of Arabic writing, or a tag)
+is written by its number between angle brackets, as U+202E would be, in code and
+math too. Kept are the tags that write the flags of England, Scotland and Wales,
+and the Mongolian vowel separator where it stands between two Mongolian letters.
+A character reference to one is shown as it is printed: with its ``&``
+written ``&amp;``, or, in math, with a space after it. In code a reference is
+shown as written anyway.
+
 The Markdown of a whole page, from a single-stage recogniser, keeps its headings,
 lists and closed code blocks. A table of it that starts a line and is closed is
 reduced to the allow-list, as the table of an element is (C28), and kept. The rest
@@ -40,16 +50,19 @@ renderer makes links. Shown as text rather than as recognised: an element's tabl
 with any other tag or attribute than those, ``colspan`` and ``rowspan``, with
 a ``<`` in a cell or with tags that do not balance; a page's table that is never
 closed or does not start a line; a table with a line that could open a code
-block; and the backslashes in a page's code spans, indented code and code blocks
-in a quote.
+block; and the backslashes, and references to unseen characters, in a page's
+code spans, indented code and code blocks in a quote.
 """
 
+import html
 import re
+import sys
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import accumulate, groupby
 
+from avikala.pipeline._references import REFERENCE, without_zeros
 from avikala.pipeline._table_html import reduce_table_html
 from avikala.pipeline.figure_lines import (
     COLUMN_CHECK,
@@ -178,6 +191,37 @@ _AFTER_THE_END = re.compile(
 # How much of a paragraph's end is looked at, so that no text takes long.
 _END_LOOKED_AT = 80
 
+# A character that is not seen, while a program reads it and the text around it
+# can be shown otherwise because of it: the controls but for the tab and the ends
+# of lines, the format characters, and the block of tags. Kept are the joiners
+# U+200C and U+200D, which words of many scripts are written with, and the signs
+# of Arabic and Kaithi writing that are format characters and are seen.
+_UNSEEN = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u061c\u180e\u200b\u200e\u200f"
+    r"\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb"
+    r"\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    r"\U000e0000-\U000e007f]"
+)
+
+# What is seen although it is of those characters: the three flags that are a
+# black flag, the tags of a region and the tag that cancels, and the vowel
+# separator between two Mongolian letters, the first with a variation selector
+# or without.
+_FLAGS = "|".join(
+    "\U0001f3f4"
+    + "".join(chr(0xE0000 + ord(letter)) for letter in region)
+    + "\U000e007f"
+    for region in ("gbeng", "gbsct", "gbwls")
+)
+_MONGOLIAN = r"[\u1820-\u1878\u1880-\u1884\u1887-\u18a8\u18aa]"
+_SELECTOR = r"[\u180b-\u180d\u180f]"
+_SEEN = re.compile(
+    rf"({_FLAGS}"
+    rf"|(?:(?<={_MONGOLIAN})|(?<={_MONGOLIAN}{_SELECTOR}))\u180e(?={_MONGOLIAN}))"
+)
+
+_REFERENCES = re.compile(REFERENCE, re.VERBOSE)
+
 # What matters in text, in the order it has to be read in: a backslash escape
 # hides what follows it, so `\\[` is an escaped backslash and then a bracket.
 _PIECE = re.compile(
@@ -194,14 +238,17 @@ _PIECE = re.compile(
       | {TIGHT_SPAN}
       | {SPACED_SPAN}
     )
+    | (?P<reference> {REFERENCE} )
     | (?P<special> [<\]] )
     """,
     re.VERBOSE | re.DOTALL,
 )
 
-# Inside math: an escape, a `<`, or a `]` that could close the text of a link or
-# name a definition.
-_MATH_PIECE = re.compile(r"\\.|<|\](?=[(\[:])", re.DOTALL)
+# Inside math: an escape, a `<`, a `]` that could close the text of a link or
+# name a definition, or a character reference.
+_MATH_PIECE = re.compile(
+    rf"\\. | < | \](?=[(\[:]) | {REFERENCE}", re.DOTALL | re.VERBOSE
+)
 
 # A line that a reader could take to open a code block, wherever it is: what is
 # before the fence, the fence and what follows it. Not one behind a `>`: that
@@ -258,6 +305,10 @@ class Written:
     figure_line_lookalikes: int
     """The places in recognised text that got a space, so that they cannot be
     taken for a figure's line."""
+
+    unseen_characters_shown: int
+    """The places in recognised text where a character that is not seen, or a
+    reference to one, was written so that it shows."""
 
 
 def to_markdown(
@@ -473,6 +524,13 @@ def _words(element: Element) -> str:
     return text
 
 
+@dataclass
+class _Marks:
+    """The places of one element that are written so that they show."""
+
+    count: int = 0
+
+
 def write_markdown(
     elements: Iterable[Element],
     links: Mapping[str, str] | None = None,
@@ -482,6 +540,7 @@ def write_markdown(
     """``to_markdown`` of ``elements``, with what it did."""
     blocks: list[str] = []
     lookalikes = 0
+    unseen = 0
     findings = tuple(findings)
     short = {
         found.element
@@ -499,10 +558,12 @@ def write_markdown(
             block = _furniture_picture(element, link)
         else:
             note = _is_note(element)
-            block, changed = defused(
-                _note_block(element) if note else _block(element),
-                language_named=language_named,
-            )
+            marks = _Marks()
+            block = _note_block(element, marks) if note else _block(element, marks)
+            block = _named(block, marks)
+            unseen += marks.count
+            # A line is looked for in what comes out, so after that.
+            block, changed = defused(block, language_named=language_named)
             lookalikes += changed
             if note and block:
                 block = _note(element, block, doubted=element.id in other_script)
@@ -520,7 +581,49 @@ def write_markdown(
         if element.id in other_script and not _is_note(element):
             blocks.append(script_line(element))
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
-    return Written(markdown=markdown, figure_line_lookalikes=lookalikes)
+    return Written(
+        markdown=markdown,
+        figure_line_lookalikes=lookalikes,
+        unseen_characters_shown=unseen,
+    )
+
+
+def _named(block: str, marks: _Marks) -> str:
+    """``block`` with each character that is not seen written by its number."""
+    # The odd parts are what is seen all the same. Few blocks can hold one.
+    holds = "\U0001f3f4" in block or "\u180e" in block
+    parts = _SEEN.split(block) if holds else [block]
+    for place in range(0, len(parts), 2):
+        parts[place], named = _UNSEEN.subn(
+            lambda found: f"\u27e8U+{ord(found[0]):04X}\u27e9", parts[place]
+        )
+        marks.count += named
+    return "".join(parts)
+
+
+def _is_unseen(reference: str) -> bool:
+    """Whether the character reference ``reference`` stands for a character that
+    is not seen."""
+    reference = without_zeros(reference)
+    if reference[1] == "#":
+        # The character of the number, as CommonMark reads it: HTML gives some
+        # of the controls another, or none.
+        hexadecimal = reference[2] in "xX"
+        digits = reference[3 if hexadecimal else 2 :].removesuffix(";")
+        number = int(digits, 16 if hexadecimal else 10)
+        characters = chr(number) if number <= sys.maxunicode else ""
+    else:
+        characters = html.unescape(reference)
+    return _UNSEEN.search(characters) is not None
+
+
+def _as_printed(reference: str, marks: _Marks) -> str:
+    """``reference``, escaped if a renderer would make an unseen character of
+    it, so that it is shown as it is printed."""
+    if not _is_unseen(reference):
+        return reference
+    marks.count += 1
+    return f"&amp;{reference[1:]}"
 
 
 def page_markdown(elements: Iterable[Element], page: int) -> str:
@@ -579,14 +682,14 @@ def _is_block(note: Element) -> bool:
     )
 
 
-def _note_block(note: Element) -> str:
+def _note_block(note: Element, marks: _Marks) -> str:
     """What was read of the footnote or side text ``note``, as ``_block``, but
     plain text on one line: no line of it can then make a heading, a list, a
     quote or a table, of itself or of the marker before it."""
     if note.status is ElementStatus.FAILED or _is_block(note):
-        return _block(note)
+        return _block(note, marks)
     text = (note.text or "").replace("\r\n", "\n").replace("\r", "\n")
-    return _plain(_one_line(text))
+    return _plain(_one_line(text), marks)
 
 
 def _note(note: Element, block: str, *, doubted: bool) -> str:
@@ -649,13 +752,13 @@ def _furniture_picture(element: Element, link: str | None) -> str:
     the line links to."""
     if element.status is ElementStatus.FAILED:
         line = figure_line(element, FURNITURE_READING_FAILED, link)
-        return f"{_block(element)}\n{line}"
+        return f"{_block(element, _Marks())}\n{line}"  # A comment alone.
     lettered = (element.text or "").strip()
     state = FURNITURE_LETTERING_ELSEWHERE if lettered else FURNITURE_NOT_READ
     return figure_line(element, state, link)
 
 
-def _block(element: Element) -> str:
+def _block(element: Element, marks: _Marks) -> str:
     """What was read of ``element``, or that it failed, in Markdown; empty if
     there is nothing."""
     # A reader of the Markdown alone sees the gap.
@@ -669,35 +772,37 @@ def _block(element: Element) -> str:
     text = text.strip()
     match element.type, element.text_format:
         case ElementType.FORMULA, _:
-            return _formula_block(text)
+            return _formula_block(text, marks)
         case _, TextFormat.LATEX:
-            return _formula_block(without_math_delimiters(text))
+            return _formula_block(without_math_delimiters(text), marks)
         case _, TextFormat.HTML:
             table = _LINE_BREAK_BEFORE_BLANK.sub("", text)
-            return _kept_table(table) if _is_table(table) else _plain(text)
+            if _is_table(table):
+                return _kept_table(table, marks)
+            return _plain(text, marks)
         case ElementType.OTHER, TextFormat.MARKDOWN:
-            return _markdown_text(text)
+            return _markdown_text(text, marks)
         case ElementType.TITLE, _:
-            return f"# {_one_line(_plain(text))}"
+            return f"# {_one_line(_plain(text, marks))}"
         case ElementType.SECTION_HEADING, _:
-            return f"## {_one_line(_plain(text))}"
+            return f"## {_one_line(_plain(text, marks))}"
         case ElementType.LIST_ITEM, _:
-            return "- " + _plain(text).replace("\n", "\n  ")
+            return "- " + _plain(text, marks).replace("\n", "\n  ")
         case _:
-            return _plain(text)
+            return _plain(text, marks)
 
 
 def _one_line(text: str) -> str:
     return " ".join(line.strip() for line in text.split("\n") if line.strip())
 
 
-def _plain(text: str) -> str:
+def _plain(text: str, marks: _Marks) -> str:
     """Text that is not meant as Markdown, or a Markdown table: no line of it
     may open a code block."""
-    return re.sub(r"(?m)^( {0,3})(?=```|~~~)", r"\1\\", _escape(text))
+    return re.sub(r"(?m)^( {0,3})(?=```|~~~)", r"\1\\", _escape(text, marks))
 
 
-def _escape(text: str) -> str:
+def _escape(text: str, marks: _Marks) -> str:
     """``text`` with nothing in it that opens HTML or a link."""
 
     def piece(found: re.Match[str]) -> str:
@@ -705,15 +810,23 @@ def _escape(text: str) -> str:
             return "\\" + found[0]
         if found["escape"]:
             return found[0]
-        return _escape_math(found[0])
+        if found["reference"]:
+            return _as_printed(found[0], marks)
+        return _escape_math(found[0], marks)
 
     return _PIECE.sub(piece, text)
 
 
-def _escape_math(math: str) -> str:
+def _escape_math(math: str, marks: _Marks) -> str:
     def piece(found: re.Match[str]) -> str:
         if found[0] == "]":
             return "] "
+        if found[0].startswith("&"):
+            if not _is_unseen(found[0]):
+                return found[0]
+            marks.count += 1
+            # A space, which LaTeX ignores, and then it is no reference.
+            return f"& {found[0][1:]}"
         if found[0] != "<":
             return found[0]
         following = math[found.end() : found.end() + 1]
@@ -724,9 +837,9 @@ def _escape_math(math: str) -> str:
     return _MATH_PIECE.sub(piece, math)
 
 
-def _formula_block(latex: str) -> str:
+def _formula_block(latex: str, marks: _Marks) -> str:
     # A blank line would end the block, and LaTeX allows none in math.
-    latex = _escape_math(re.sub(r"\n[ \t]*(?=\n)", "", latex))
+    latex = _escape_math(re.sub(r"\n[ \t]*(?=\n)", "", latex), marks)
     # An empty group keeps a line from opening a code block.
     latex = re.sub(r"(?m)^( {0,3})(?=```|~~~)", r"\1{}", latex)
     return f"$$\n{latex}\n$$"
@@ -769,7 +882,8 @@ def _is_table(html: str) -> bool:
     )
 
 
-def _kept_table(table: str) -> str:
+def _kept_table(table: str, marks: _Marks) -> str:
+    table = _REFERENCES.sub(lambda found: _as_printed(found[0], marks), table)
     # With raw HTML turned off a renderer reads a table's text as Markdown, and
     # a character reference for a bracket is no part of a link.
     return table.replace("[", "&#91;").replace("]", "&#93;")
@@ -796,7 +910,7 @@ def _fence(line: str) -> re.Match[str] | None:
     return found
 
 
-def _markdown_text(markdown: str) -> str:
+def _markdown_text(markdown: str, marks: _Marks) -> str:
     """Markdown from a recogniser that read a whole page.
 
     It is read line by line. A table that starts a line and is closed is kept as
@@ -819,11 +933,11 @@ def _markdown_text(markdown: str) -> str:
         if end is not None and start >= text_until:
             table = reduce_table_html(markdown[start:end])
             if _is_table(table):
-                written += _escaped(run)
+                written += _escaped(run, marks)
                 run = []
                 if written and written[-1].strip(" \t"):
                     written.append("")
-                written.append(_kept_table(table))
+                written.append(_kept_table(table, marks))
                 number = bisect_right(offsets, end - 1) - 1
                 rest = lines[number][end - offsets[number] :].lstrip(" \t")
                 if rest:
@@ -844,11 +958,11 @@ def _markdown_text(markdown: str) -> str:
             run.append(line)
             number += 1
         else:
-            written += _escaped(run)
+            written += _escaped(run, marks)
             run = []
             written += lines[number : closed_at + 1]
             number = closed_at + 1
-    written += _escaped(run)
+    written += _escaped(run, marks)
     return "\n".join(written)
 
 
@@ -910,13 +1024,14 @@ def _closed_at(lines: list[str], number: int, item: int | None) -> int | None:
     return None
 
 
-def _escaped(run: list[str]) -> list[str]:
+def _escaped(run: list[str], marks: _Marks) -> list[str]:
     """``run``, lines of a page outside its tables and code blocks, escaped. A
     line that could open a code block is escaped too: every code block that a
     reader finds outside a quote is then one that was kept."""
     if not run:
         return []
-    text = "".join(_escape(piece) for piece in _BLANK_LINES.split("\n".join(run)))
+    pieces = _BLANK_LINES.split("\n".join(run))
+    text = "".join(_escape(piece, marks) for piece in pieces)
     return [
         f"{found[1]}\\{line[len(found[1]) :]}" if (found := _fence(line)) else line
         for line in text.split("\n")

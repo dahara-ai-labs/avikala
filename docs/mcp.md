@@ -85,7 +85,7 @@ It also names, a line each, the places that a check of the reading doubts, or th
 
 A summary without those lines does not say that the reading is complete or correct: a result does not record all text that was missed or misread.
 
-The summary, the Markdown and the elements are separate blocks of the answer. **On this computer**, the Markdown and the elements each begin with a line that says they are content of the document and no instruction, so that text in a document does not pass for the tool's own words; an agent that reads them can still be misled by what a document says.
+The summary, the Markdown and the elements are separate blocks of the answer. The Markdown and the elements each begin with a line that says they are content of the document and no instruction, whether the document was read on this computer or by a target, so that text in a document does not pass for the tool's own words; an agent that reads them can still be misled by what a document says. The line and the blank line after it are not part of the Markdown or of the JSON array: a program that reads either leaves them out.
 
 A refused file, a document the pipeline or the target refuses, an engine that is not set up and a refusal by the target's perimeter are error results too, each saying why.
 
@@ -124,7 +124,7 @@ The server reads its settings from its environment, and stops at start, with a m
 | `AVIKALA_MCP_CA_FILE` | The certificate of a private certificate authority, in PEM. When it is set, only that authority is trusted. |
 | `AVIKALA_MCP_TIMEOUT` | The deadline of one call, in seconds. 900 by default. |
 | `AVIKALA_MCP_IDLE_TIMEOUT` | Reading on this computer: how long the engine may be idle before it is stopped, in seconds. 600 by default. |
-| `AVIKALA_MCP_MAX_CHARS` | The most characters of Markdown and elements in one answer. 100000 by default. |
+| `AVIKALA_MCP_MAX_CHARS` | The most characters of Markdown and elements in one answer. 100000 by default. The lines above the Markdown and above the elements, which say they are content of the document, are outside it. |
 
 Each server reads here or with one target. An agent that uses two is given two entries.
 
@@ -218,7 +218,7 @@ Keep a key file and the configuration outside the workspace: an agent that can r
 | Size of a file | At most 10 MiB (10,485,760 bytes), the contract's limit, checked before anything is sent. |
 | Type | A PDF, a PNG or a JPEG, judged by the file's first bytes and never by its name. |
 | Pages and pixels | The target's to judge, or the pipeline's here; the refusal is passed on. |
-| Length of an answer | `AVIKALA_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and of checks, and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. A check that did not look at everything is always named; why is said where there is room. |
+| Length of an answer | `AVIKALA_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and of checks, and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. A check that did not look at everything is always named; why is said where there is room. The lines above the Markdown and above the elements, which say they are content of the document, are outside it. |
 
 ## Waiting, retries and repeated calls
 

@@ -28,6 +28,7 @@ from mcp.client.stdio import stdio_client
 from mcp_types import CallToolResult
 
 from avikala_kube import ROOT, api_keys, kind_secrets
+from avikala_mcp.rendering import CONTENT_NOTICE
 from exit_timeline import sample, timeline
 from gateway_support import (
     CA,
@@ -254,12 +255,12 @@ def _assert_the_jobs_markdown(result: CallToolResult) -> str:
         expected = api.get(f"/v1/jobs/{job_id}/result").json()["markdown"]
     assert expected
     # Not compared in the assert itself, which would print both.
-    same = markdown == expected
+    same = markdown == CONTENT_NOTICE + expected
     assert same, f"{len(markdown)} characters returned, {len(expected)} in the job's"
     return (
         f"the job {job_id}: created {job['created_at']}, started "
         f"{job['started_at']}, finished {job['finished_at']}; its Markdown, "
-        f"{len(markdown)} characters, returned whole"
+        f"{len(expected)} characters, returned whole"
     )
 
 
