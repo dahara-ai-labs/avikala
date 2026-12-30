@@ -420,11 +420,12 @@ def test_right_to_left_a_long_number_shows_its_end_after_a_change(
         expect(cell.locator(".now")).to_be_attached()
         # The column that stays is at the right: the number's end stands just
         # short of it, or of the frame where no column stays.
+        short = cell.evaluate(_SHORT_OF_THE_END)
         for _ in range(100):
-            short = cell.evaluate(_SHORT_OF_THE_END)
             if -1 <= short["by"] <= 48:
                 break
             page.wait_for_timeout(50)
+            short = cell.evaluate(_SHORT_OF_THE_END)
         assert short["wider"], "the number is not wider than the frame is free"
         assert -1 <= short["by"] <= 48, short
         shoot(tab, screenshots(browser_name, f"rtl-{'one' if view else 'side'}"))
