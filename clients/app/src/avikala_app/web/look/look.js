@@ -60,13 +60,15 @@ function choose(next) {
   dispatchEvent(new Event("look"));
 }
 
-/** Set the look, and show the switch where one was ever asked for. */
-export function applyLook() {
-  const wanted = known(asked.get("look")) ?? known(sessionStorage.getItem(KEPT));
-  apply();
-  if (!wanted) return;
+/** The switch is there once a look was asked for; Shift+L asks for the next. */
+function showSwitch() {
   sessionStorage.setItem(KEPT, current);
   if (asked.get("switch") !== "off") document.body.append(holder);
+}
+
+export function applyLook() {
+  apply();
+  if (known(asked.get("look")) ?? known(sessionStorage.getItem(KEPT))) showSwitch();
   addEventListener("keydown", (event) => {
     const typing = /** @type {Element | null} */ (event.target)?.closest?.(
       "input, textarea",
@@ -74,5 +76,6 @@ export function applyLook() {
     if (event.key !== "L" || event.metaKey || event.ctrlKey || typing) return;
     const at = LOOKS.findIndex(([name]) => name === current);
     choose(LOOKS[(at + 1) % LOOKS.length][0]);
+    showSwitch();
   });
 }

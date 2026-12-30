@@ -212,6 +212,11 @@
       fill-opacity: 0.1;
     }
 
+    .now[data-kind="could_not_be_judged"] .body {
+      fill: var(--line-strong);
+      fill-opacity: 0.4;
+    }
+
     .hover .body {
       fill-opacity: 0.1;
     }
@@ -363,11 +368,6 @@
   .cover.refused {
     --ink-2: var(--on-field);
     background: var(--field);
-
-    .button.main {
-      background: var(--on-field);
-      color: var(--field);
-    }
   }
 
   .issues {
