@@ -212,7 +212,8 @@ _AUDIT = """() => {
       const where = `${node.localName} ${name}=${value.slice(0, 80)}`;
       if (name.startsWith("on")) found.push(where);
       if (value.includes("zq7")) found.push(`document text in ${where}`);
-      if (name === "id" && !/^hatch-\\d+$/.test(value) && !menu(node)) found.push(where);
+      if (name === "id" && !/^hatch-\\d+$/.test(value) && !menu(node))
+        found.push(where);
       if (name === "style" && value.includes("url(")) found.push(where);
       if (name === "href" && !(own.test(value) || sheets.includes(node)))
         found.push(where);

@@ -157,10 +157,12 @@ def test_both_ways_to_add_a_row_are_within_a_narrow_screen(
         page = _open(tab, app, rest)
         if not rest:
             page.locator('.texts [data-row="4"][data-column="2"]').first.click()
+        # Behind the last button of the panel's one line, and whole when it is opened.
+        more = page.get_by_role("button", name="More to do here")
+        expect(more).to_be_in_viewport(ratio=1)
+        more.click()
         for side in ("above", "below"):
-            button = _button(page, side)
-            button.scroll_into_view_if_needed()
-            expect(button).to_be_in_viewport(ratio=0.99)
+            expect(_button(page, side)).to_be_in_viewport(ratio=1)
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
         _button(page, "below").click()
         _fill(page, "Late", "1.00")

@@ -11,7 +11,7 @@ Checking a page is what an editor does, so the app is an **editor's desk, cleare
 Three things follow from it.
 
 - **The light is on the page.** It is white, in full ink, in either theme and at every mark: it is the evidence, and a person compares with all of it. Nothing is laid over it but the frames of what was found. At a mark the room steps back a little, and never the page.
-- **The ribbon joins the sheets.** It is the one thing to remember: a mark's colour runs in full from its part of the page, across the fold, to the very row it is about.
+- **The ribbon joins the sheets.** It is the one thing to remember: a mark's colour runs in full from its part of the page, across the fold, to the very row it is about, with an edge that is seen where its field is as light or as dark as the desk.
 - **The marks are done with the desk's own tools:** a red pencil, a blue pencil, a highlighter, and black tape for what was not read. So a colour is there only with a meaning, and what is pressed is ink.
 
 By day the desk stands in a cool north light; by night it is dark. The system's setting chooses, and a switch in the app overrules it.
@@ -53,6 +53,8 @@ The greys of the sheets have no tint, and the room's by day has a little blue, a
 
 The app's name stands in the masthead of the start page, in both scripts and in the colours of the logo: ink and gold by day, ivory and gold by night. The colours are the logo's alone. Beside a document they would read as a mark, since yellow is for what is doubtful, so the logo does not stand there. The files are copies of those in `docs/assets/logo/`, and a test holds them the same.
 
+Where the system chooses the colours, lines say what surfaces and fields said: round the sheets, the chosen view and the page at hand.
+
 Measured in both themes: text has at least 4.5:1 against what it stands on, and signs, frames and rings at least 3:1.
 
 ## Type
@@ -89,7 +91,7 @@ Each page is shown from its top, with its name, its pages, and what is to be sai
 A switch in the masthead, or the key V, leads from one to the other. The corrections go along, and so does the place: a mark leads to the same mark, and a page to the first mark from that page on. The masthead is the same in both, but that only side by side has Find, and there the count of places opens the list of all that was found. What can be done with the document as a whole, "Read it again" and "Delete", is behind the three dots, which are there at a mark and on a phone too.
 
 - **Side by side**, which opens first. The page left, what was read right, and the ribbon across, for the part that is chosen or pointed at; it starts at the part itself. The two sides scroll together. Below the text a panel holds the mark's name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. **What one can do stays at the panel's foot**, and what is above it scrolls, so that no button is ever cut. Of what is said beside the reason the first sentence stands with it, and the rest below the buttons. After a change, the word that it is kept and "Next mark" stand first at the foot, and what is above them scrolls to the changed line. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
-- **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and below it, on a sheet as wide, what was read, so that the two are compared column by column.
+- **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and below it, on a sheet as wide, what was read, so that the two are compared column by column. A picture with a mark has its own ways, "Save as PNG" and "Copy", in the line above it, on a phone too, as what comes of a press is said there.
 
 On a phone there are three tabs: the text, the page, and one at a time. A mark's panel takes less than half of the screen, so that the row in question is seen above it: the name, the reason, one strip of the page twice as large, with the half that holds the named cell, and one line of buttons. What is done less often is in a menu at the end of that line. The theme and the keys are behind the three dots. In "One at a time" the picture is in two halves, the row's name above and its figures below.
 
