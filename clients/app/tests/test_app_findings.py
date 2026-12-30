@@ -1258,6 +1258,8 @@ def test_the_details_of_an_invoice_are_not_said_to_be_left_unsummed(
         ["(5.00)", "-2.50"],
         ["$5", "USD 20"],
         ["5.00 Dr", "1,200.00 Cr"],
+        ["रु. 500.00", "रुपये 450"],
+        ["টাকা ৫০০", "৪৫০ টাকা"],
     ],
 )
 def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(

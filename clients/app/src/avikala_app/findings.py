@@ -908,9 +908,9 @@ def _holds_amounts(table: Table) -> bool:
 
 # What is written beside an amount that says it is money, but for a currency sign,
 # and what says to which side of an account it goes.
+_CURRENCY_WORDS = r"(?:rs\.?|inr|tk\.?|usd|eur|gbp|रुपये|रु\.?|টাকা)"
 _CURRENCY = re.compile(
-    r"^(?:rs\.?|inr|tk\.?|usd|eur|gbp) *|(?: *(?:rs\.?|inr|tk\.?|usd|eur|gbp)|/-)$",
-    re.IGNORECASE,
+    rf"^{_CURRENCY_WORDS} *|(?: *{_CURRENCY_WORDS}|/-)$", re.IGNORECASE
 )
 _SIDE = re.compile(r" *(?:cr|dr)\.?$", re.IGNORECASE)
 _NUMBER = re.compile(r"\d(?:[\d.,' \u00a0]*\d)?")
