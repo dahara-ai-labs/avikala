@@ -1970,3 +1970,65 @@ def test_the_documents_pictures_are_as_large_as_shown_and_come_as_they_are_near(
         # Each is asked for once.
         assert len(asked) == len(set(asked)) == len({id_ for id_, _ in asked})
     assert tab.errors == []
+
+
+@pytest.mark.parametrize("width", [1440, 1100, 390])
+def test_what_can_be_done_with_a_whole_document_is_at_the_panel_s_foot_too(
+    open_tab: Open, width: int
+) -> None:
+    """Where a person looks who has just read that nothing was found."""
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with() as app:
+        page = home(tab, app)
+        (id_,) = _own(app, 1)
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={id_}")
+        dock = page.locator(".dock")
+        again = dock.get_by_role("button", name="Read it again")
+        delete = dock.get_by_role("button", name="Delete")
+        expect(again).to_be_visible()
+        expect(delete).to_be_visible()
+        # In this order, side by side, and below all that is said there.
+        one, other = again.bounding_box(), delete.bounding_box()
+        assert one is not None
+        assert other is not None
+        assert abs(one["y"] - other["y"]) < 1
+        assert one["x"] + one["width"] <= other["x"]
+        lowest = dock.evaluate(
+            "(dock) => Math.max(...[...dock.querySelectorAll('h2, p')]"
+            ".map((one) => one.getBoundingClientRect().bottom))"
+        )
+        assert lowest <= one["y"]
+        assert "main" not in (again.get_attribute("class") or "").split()
+        # Its word stands at the edge the other words stand at.
+        edge = dock.evaluate(
+            """(dock) => {
+          const left = (node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect().left;
+          };
+          const again = dock.querySelector(".of-whole .button");
+          return left(again) - left(dock.querySelector("h2"));
+        }"""
+        )
+        assert abs(edge) < 6
+
+        # Behind the dots as well, which say what they are where there is room.
+        more = page.get_by_role("button", name="More", exact=True)
+        said = more.evaluate("(one) => one.innerText.trim()")
+        assert said == ("More" if width >= 1100 else "")
+        expect(in_menu(page, "Read it again")).to_be_visible()
+        page.keyboard.press("Escape")
+
+        # At a part that is chosen the panel is the part's.
+        page.locator(".part").first.click()
+        expect(dock.get_by_role("button", name="Read it again")).to_have_count(0)
+        expect(more).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(again).to_be_visible()
+        again.click()
+        dialog = page.get_by_role("dialog", name="Read it again?")
+        dialog.get_by_role("button", name="Keep it").click()
+        expect(dialog).to_have_count(0)
+        assert_no_finding_of_axe(tab)
+    assert tab.errors == []

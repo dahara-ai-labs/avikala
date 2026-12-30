@@ -1229,15 +1229,15 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   const readHere = (opened) =>
     opened.source === "library" && opened.state === "finished";
 
-  /** What can be done with a whole document of the library is above both views; below
-   * the text it stands only where a part is missing, which asks for more. */
+  /** What can be done with a whole document of the library is behind the dots above
+   * both views, and at the foot of what is said of the document too, where nothing in
+   * it is at hand. */
   const actsNow = () =>
-    shown && readHere(shown) && shown.findings.failed
+    shown && readHere(shown)
       ? finishedActs(shown, own.acts, own.said.notice, own.said.doing)
       : undefined;
 
-  const actsBelow = () =>
-    Boolean(actsNow()) && (view === "one" || (!current && !chosen));
+  const actsBelow = () => Boolean(actsNow()) && !current && (view === "one" || !chosen);
 
   function drawOne() {
     const root = /** @type {HTMLElement | null} */ (

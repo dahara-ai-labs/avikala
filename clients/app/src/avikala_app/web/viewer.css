@@ -93,6 +93,22 @@
 .about {
   position: relative;
 
+  /* Three dots say little to one who does not know them. */
+  .word {
+    display: none;
+  }
+
+  @media (min-width: 1100px) {
+    & > .button.icon {
+      width: auto;
+      padding-inline: 12px;
+    }
+
+    .word {
+      display: inline;
+    }
+  }
+
   .notice {
     position: absolute;
     inset-inline-end: 0;
@@ -399,6 +415,16 @@
 
     &:empty {
       display: none;
+    }
+
+    /* Of the document as a whole, under what can be done next. */
+    &.of-whole {
+      margin-top: 10px;
+
+      /* The word, and not its unseen pill, stands at the edge. */
+      &:has(> .button.plain:first-child) {
+        margin-left: -10px;
+      }
     }
   }
 

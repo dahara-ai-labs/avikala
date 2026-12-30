@@ -173,8 +173,8 @@ function end({ desk, reading, after, total, start }) {
             @click=${() => desk.setUnjudged(true)}>Go through what could not be judged</button>`
           : nothing
       }
-      ${after ?? nothing}
     </div>
+    ${after ? html`<div class="acts of-whole">${after}</div>` : nothing}
   </div>`;
 }
 
@@ -336,8 +336,8 @@ function story(told) {
   ].filter(Boolean);
   // Before an answer, moving on is the quieter way.
   const next = desk.correcting && !desk.correcting.done ? "button" : "button main next";
-  // Stop, "Read it again" and Delete are not lost by being at a mark.
-  const { reading: unended, after } = told;
+  // Stop is not lost by being at a mark; the rest is behind the dots above.
+  const { reading: unended } = told;
   return html`${notChecked(desk.document.checks, 2)}
     <header class="field" data-kind=${kind}>
       <div class="title">${sign(kind)}<h2 class="cut" tabindex="-1">${wordOf(finding)}</h2></div>
@@ -368,7 +368,6 @@ function story(told) {
       <a class=${total > 1 ? "button plain across" : "button main across"}
         href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>
       ${others("others-one", place("lesser", told.chosen, desk))}
-      ${after ?? nothing}
     </footer>`;
 }
 

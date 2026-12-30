@@ -113,13 +113,13 @@ function ofNothing({ desk, total, start, reading, after }) {
         : nothing
     }</p>
     ${
-      first || after || unjudged
+      first || unjudged
         ? html`<div class="acts">
           ${first ? [toFirst, seeAll("See them all")] : unjudged ? seeAll("See what could not be judged") : nothing}
-          ${after ?? nothing}
         </div>`
         : nothing
-    }`;
+    }
+    ${after ? html`<div class="acts of-whole">${after}</div>` : nothing}`;
 }
 
 /** A part or page that was not read: all of it is what a person has to see.

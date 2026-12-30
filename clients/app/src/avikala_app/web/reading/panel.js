@@ -131,7 +131,7 @@ export const closeMenu = {
 export const aboutDocument = ({ document, acts, notice, doing, narrow }) =>
   html`<div class=${document ? "about" : "about narrow-place"}>
     <button class="button plain icon" type="button" aria-label="More" title="More"
-      popovertarget="about-document">${icon("more")}</button>
+      popovertarget="about-document">${icon("more")}<span class="word">More</span></button>
     <div id="about-document" class="menu" popover @click=${closeMenu}>
       ${
         document
