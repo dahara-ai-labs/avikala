@@ -63,30 +63,35 @@
 }
 
 /* What can be done with the document as a whole, behind one button (panel.js). */
-.about {
-  position: relative;
+.menu {
+  position: fixed;
+  inset: 56px 14px auto auto;
+  width: 240px;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--lift);
 
-  [popover] {
-    position: fixed;
-    inset: 56px 14px auto auto;
-    width: 230px;
-    margin: 0;
-    padding: 6px;
-    border: 0;
-    border-radius: 14px;
-    background: var(--raised);
-    color: var(--ink);
-    box-shadow: var(--lift);
-  }
-
-  [popover] .button {
+  .button.plain {
     width: 100%;
     min-height: 44px;
     justify-content: flex-start;
     gap: 12px;
     padding: 0 12px;
     border-radius: 9px;
+    font-size: var(--text-m);
   }
+
+  kbd {
+    margin-left: auto;
+  }
+}
+
+.about {
+  position: relative;
 
   .notice {
     position: absolute;
@@ -411,7 +416,8 @@
     background: var(--room);
 
     .acts,
-    .way {
+    .way,
+    .lesser {
       display: contents;
     }
 
@@ -426,6 +432,8 @@
     padding-bottom: var(--pad);
   }
 
+  /* What else is said of it stands below what can be done. */
+  .foot ~ .notes,
   .toggle {
     margin-top: 2px;
     color: var(--ink-2);
@@ -550,9 +558,11 @@
   }
 }
 
-/* Until there is a narrower window it has a button of its own. */
-.about .narrow-act,
-.about.narrow-place {
+/* What has a button of its own where there is room for it, and is in a menu where
+   there is not. */
+.narrow-act,
+.about.narrow-place,
+.others {
   display: none;
 }
 
@@ -627,11 +637,25 @@
     display: block;
   }
 
-  .about .narrow-act {
+  .menu .narrow-act {
     display: flex;
   }
 
-  .about [popover] {
+  .others:has(.menu .button) {
+    display: block;
+    margin-left: auto;
+  }
+
+  .others .menu {
+    inset: auto 12px 76px auto;
+  }
+
+  .dock .foot .lesser,
+  .stage .lesser {
+    display: none;
+  }
+
+  .about .menu {
     inset: 56px 8px auto auto;
   }
 
@@ -741,33 +765,10 @@
       }
     }
 
-    /* One line of buttons, which goes on to the side. */
+    /* One line of buttons: what else can be done is behind the last of them. */
     .foot {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
       margin-inline: -16px;
       padding: 8px 16px;
-
-      .done {
-        grid-column: 1 / -1;
-        margin: 0;
-      }
-
-      .acts {
-        display: flex;
-        grid-column: 1 / -1;
-        flex-wrap: nowrap;
-        margin: -4px -16px;
-        padding: 4px 16px;
-        overflow-x: auto;
-        scrollbar-width: none;
-      }
-
-      .way:has(.button) + .acts {
-        grid-column: 2;
-        margin-left: -4px;
-        padding-left: 4px;
-      }
     }
 
     .toggle {
@@ -777,13 +778,6 @@
 
   .app[data-view="page"] .dock .peek {
     display: none;
-  }
-}
-
-/* Once a change is made there is more to say, and the row has been seen to. */
-@media (max-width: 899px) {
-  .dock:has(.way .done) {
-    max-height: 54dvh;
   }
 }
 

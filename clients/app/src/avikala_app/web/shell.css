@@ -425,7 +425,7 @@ svg.icon {
     grid-row: 2;
   }
 
-  .issues li:first-child {
+  .issues li.next {
     grid-column: -3 / -1;
     grid-row: 1 / span 5;
 
@@ -440,7 +440,7 @@ svg.icon {
       grid-row: 4;
     }
 
-    .bin {
+    .below {
       grid-row: 5;
     }
 
@@ -456,41 +456,6 @@ svg.icon {
     margin-bottom: 40px;
     padding: 40px;
     border-radius: var(--cut-corner);
-  }
-}
-
-/* A document alone has its shelf's name above it, and the words stand beside both. */
-@media (min-width: 900px) {
-  .spread:has(.issues li:only-child) {
-    grid-template-rows: auto auto auto 1fr;
-
-    .cover {
-      grid-row: 1 / span 4;
-      align-content: center;
-    }
-
-    .issues > .about-shelf {
-      grid-column: -3 / -1;
-      grid-row: 1;
-      padding-top: 12px;
-    }
-
-    .issues li {
-      grid-row: 2 / span 3;
-
-      .front {
-        grid-row: 1;
-        max-height: max(280px, 100dvh - 340px);
-      }
-
-      .what {
-        grid-row: 2;
-      }
-
-      .bin {
-        grid-row: 3;
-      }
-    }
   }
 }
 
@@ -612,12 +577,27 @@ svg.icon {
     background: var(--paper-button);
   }
 
-  .bin {
+  .below {
     grid-area: 3 / 1;
-    justify-self: start;
-    align-self: start;
+    display: grid;
+    justify-items: start;
+    align-content: start;
+    gap: 4px;
     z-index: 1;
     margin-top: 4px;
+  }
+
+  /* A dozen of the same word is noise: it comes as its page is pointed at or gone to,
+     and is always there where nothing can point. */
+  @media (hover: hover) {
+    .bin {
+      opacity: 0;
+      transition: opacity var(--quick) var(--ease);
+    }
+
+    li:is(:hover, :focus-within) .bin {
+      opacity: 1;
+    }
   }
 
   li {
@@ -684,9 +664,10 @@ svg.icon {
 
     .issues > .about-shelf {
       grid-column: 1 / -1;
+      grid-row: auto;
     }
 
-    .issues li:first-child {
+    .issues li.next {
       grid-column: 1 / -1;
       grid-row: span 3;
 
@@ -700,7 +681,7 @@ svg.icon {
         grid-row: 2;
       }
 
-      .bin {
+      .below {
         grid-row: 3;
       }
     }

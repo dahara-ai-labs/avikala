@@ -6,7 +6,7 @@ import { nothing } from "./vendor/lit-html/lit-html.js";
 
 /**
  * @typedef {"views" | "remote" | "found" | "search" | "downloads" | "keys"
- *   | "overview" | "progress" | "actions" | "way"} Place
+ *   | "overview" | "progress" | "actions" | "lesser" | "way"} Place
  *
  * - `views`, the switch between the two views (14.7)
  * - `remote`, that pictures go to an engine elsewhere (14.5)
@@ -17,6 +17,7 @@ import { nothing } from "./vendor/lit-html/lit-html.js";
  * - `overview`, everything that was found (14.7)
  * - `progress`, how far the reading is (14.5)
  * - `actions`, what can be done with what is chosen (14.7, 14.8)
+ * - `lesser`, those of them that a phone has in a menu
  */
 
 /** @typedef {(context: unknown, desk?: unknown) => unknown} Draw */

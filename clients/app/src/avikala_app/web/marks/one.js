@@ -2,7 +2,7 @@
 // contents, and the one at hand as a headline, with the page's own picture above
 // what was read right below it.
 
-import { hint, padded, placeCrop, unjudgedToo, walk } from "../dock.js";
+import { hint, others, padded, placeCrop, unjudgedToo, walk } from "../dock.js";
 import { place } from "../places.js";
 import { icon, sign } from "../signs.js";
 import { verdict } from "../state.js";
@@ -358,6 +358,7 @@ function story(told) {
       }
       <a class=${total > 1 ? "button plain across" : "button main across"}
         href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>
+      ${others("others-one", place("lesser", told.chosen, desk))}
       ${after ?? nothing}
     </footer>`;
 }

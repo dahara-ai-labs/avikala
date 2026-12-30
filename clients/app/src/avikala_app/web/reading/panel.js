@@ -101,6 +101,10 @@ export const finishedActs = (document, acts, notice, doing) =>
   <button class="button plain" type="button" @click=${acts.remove}>Delete</button>
   ${outcome(notice, doing)}`;
 
+/** A menu goes once something in it was pressed. @param {Event} event */
+export const closeMenu = (event) =>
+  /** @type {HTMLElement} */ (event.currentTarget).hidePopover();
+
 /**
  * What can be done with the document as a whole, behind one button above both views:
  * it is there at a mark, and on a narrow screen, where it holds the theme and the keys
@@ -118,8 +122,7 @@ export const aboutDocument = ({ document, acts, notice, doing, narrow }) =>
   html`<div class=${document ? "about" : "about narrow-place"}>
     <button class="button plain icon" type="button" aria-label="More" title="More"
       popovertarget="about-document">${icon("more")}</button>
-    <div id="about-document" popover @click=${(/** @type {Event} */ event) =>
-      /** @type {HTMLElement} */ (event.currentTarget).hidePopover()}>
+    <div id="about-document" class="menu" popover @click=${closeMenu}>
       ${
         document
           ? html`<button class="button plain" type="button"

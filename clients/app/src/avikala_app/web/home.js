@@ -248,14 +248,14 @@ export function openHome({ container, key, send, give, given }) {
   }
 
   /** @param {Listed} listed @param {boolean} large Whether it is the one that lies
-   * beside the headline. */
-  function entry(listed, large) {
+   * beside the headline. @param {unknown} [below] What is said below it. */
+  function entry(listed, large, below) {
     const about = [
       listed.pages ? `${listed.pages} ${listed.pages === 1 ? "page" : "pages"}` : "",
       listed.read_by?.shape === "single-stage" ? "read whole" : "",
     ].filter(Boolean);
     const sample = listed.source === "recording";
-    return html`<li>
+    return html`<li class=${large ? "next" : ""}>
       <a href=${`#doc=${encodeURIComponent(listed.id)}`}>
         <span class="front"><img alt="" data-document=${listed.id}
           data-wide=${large ? 1100 : 560} hidden /></span>
@@ -269,26 +269,54 @@ export function openHome({ container, key, send, give, given }) {
           ${large && sample ? html`<span class="button open">Open this sample</span>` : nothing}
         </span>
       </a>
-      ${
-        listed.source === "library"
-          ? html`<button class="link bin" type="button"
-              aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}>Delete</button>`
-          : nothing
-      }
+      <div class="below">
+        ${
+          listed.source === "library"
+            ? html`<button class="link bin" type="button"
+                aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}>Delete</button>`
+            : nothing
+        }
+        ${below ?? nothing}
+      </div>
     </li>`;
   }
 
-  /** @param {string} title @param {Listed[]} listed @param {unknown} note
-   * @param {boolean} first Whether it is the shelf below the headline. */
-  function shelf(title, listed, note, first) {
+  /** What came of deleting, and that it is being done. */
+  const ofDeleting = () => html`
+    ${notice ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+    ${deleting ? html`<p class="notice" role="status">Deleting…</p>` : nothing}`;
+
+  /** The person's own documents, the latest of them beside the headline. One alone has
+   * what is said of it below it, as the row beside it is the samples'.
+   * @param {Listed[]} listed */
+  function own(listed) {
     if (listed.length === 0) return nothing;
-    return html`<section class="issues" aria-label=${title}>
-      <div class="about-shelf">
-        <h2>${title}</h2>
-        ${note ? html`<p class="quiet">${note}</p>` : nothing}
-        ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
-        ${deleting && title !== "Samples" ? html`<p class="notice" role="status">Deleting…</p>` : nothing}
+    const alone = listed.length === 1;
+    const kept = keptNote(listed);
+    return html`<section class="issues" aria-label="Your documents">
+      <div class="about-shelf" ?hidden=${alone}>
+        <h2>Your documents</h2>
+        ${kept ? html`<p class="quiet">${kept.how} ${kept.all}</p>` : nothing}
+        ${alone ? nothing : ofDeleting()}
       </div>
+      <ul role="list">${listed.map((one, at) =>
+        entry(
+          one,
+          at === 0,
+          alone
+            ? html`${kept ? html`<p class="quiet">${kept.how}</p>` : nothing}${ofDeleting()}`
+            : nothing,
+        ),
+      )}</ul>
+    </section>`;
+  }
+
+  /** @param {Listed[]} listed @param {boolean} first Whether the first of them lies
+   * beside the headline. */
+  function samples(listed, first) {
+    if (listed.length === 0) return nothing;
+    return html`<section class="issues" aria-label="Samples">
+      <div class="about-shelf"><h2>Samples</h2><p class="quiet">${OURS}</p></div>
       <ul role="list">${listed.map((one, at) => entry(one, first && at === 0))}</ul>
     </section>`;
   }
@@ -343,15 +371,17 @@ export function openHome({ container, key, send, give, given }) {
       screen.keeps === "until_stopped"
         ? "Kept in a temporary folder that is removed when the app stops."
         : "Kept where only you can read them, until you delete them.";
-    return html`${how}
-      <button class="link" type="button" @click=${removeAll}>Delete all</button>`;
+    return {
+      how,
+      all: html`<button class="link" type="button" @click=${removeAll}>Delete all</button>`,
+    };
   }
 
   function draw() {
     if (closed) return;
     const { status, remote, cover } = screen;
-    const own = documents.filter((one) => one.source !== "recording");
-    const samples = documents.filter((one) => one.source === "recording");
+    const mine = documents.filter((one) => one.source !== "recording");
+    const ours = documents.filter((one) => one.source === "recording");
     const keyed = screen.cover !== null && key !== null;
     render(
       html`<div class="home">
@@ -382,9 +412,9 @@ export function openHome({ container, key, send, give, given }) {
         }
         <div class="spread">
           ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
-          ${own.length ? shelf("Your documents", own, keptNote(own), true) : shelf("Samples", samples, OURS, true)}
+          ${own(mine)}${mine.length > 1 ? nothing : samples(ours, mine.length === 0)}
         </div>
-        ${own.length ? shelf("Samples", samples, OURS, false) : nothing}
+        ${mine.length > 1 ? samples(ours, false) : nothing}
       </div>`,
       container,
     );
