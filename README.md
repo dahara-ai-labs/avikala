@@ -36,7 +36,7 @@
 
 <sub>The app reading a made-up invoice on an Apple M6; the reading is played back faster than it ran. The invoice's own total is wrong, so the mark is right. [How this was recorded](docs/assets/README.md).</sub>
 
-> **Version 0.7.1 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it.
+> **Version 0.8.0 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it.
 
 ---
 
@@ -87,6 +87,7 @@ Text can look complete and have a gap in it. In Avikala's Markdown, a gap that i
 - **A picture, chart or seal** has a line where it stands.
 - **A part whose reading failed** is marked, with the reason in the result.
 - **Print that the layout step passed over** is read after all, or marked.
+- **A table that may have lost a column** has a line under it. This is a guess, and it [misses some](#03--what-it-cannot-do-yet).
 - **A table's total that does not add up** is pointed out by `avikala check`, in the Excel file and in the app.
 
 It cannot notice everything. A word read wrongly looks like a word read rightly, and [some print is missed without a mark](docs/pipeline.md#print-that-no-region-covers).
@@ -141,12 +142,12 @@ Your browser opens. Drop a PDF, PNG or JPEG on the page, or choose one. You can 
 
 1. **The first document starts the reader**, which takes a moment. The page says so and goes on by itself.
 2. **You watch it being read**: the page on the left, with the parts found on it outlined, and the text, tables and formulas filling in on the right.
-3. **What needs a look is marked**: a part whose reading failed, a total that does not add up. A picture or chart stands in the text with a line that says what of it was not read. A misread word or figure gets no mark unless it breaks a sum in a table. <kbd>J</kbd> and <kbd>K</kbd> go from one to the next, and each shows the place on the page beside what was read.
+3. **What needs a look is marked**: a part whose reading failed, a total that does not add up, a table that may have lost a column. A picture or chart stands in the text with a line that says what of it was not read. A misread word or figure gets no mark unless it breaks a sum in a table. <kbd>J</kbd> and <kbd>K</kbd> go from one to the next, and each shows the place on the page beside what was read.
 
 No document at hand? Five made-up samples are on the start page. They need no `avikala setup`.
 
 - **What it keeps.** The documents you drop in, and what was read, stay in a folder of yours until you delete them there or in the app. With `avikala app --forget` everything is removed when the app stops.
-- **Putting it right, and taking it away.** What was read can be [corrected where it is read](docs/app.md#corrections), and a document downloaded as Excel, CSV, Markdown or JSON, with your corrections or as read.
+- **Putting it right, and taking it away.** What was read can be [corrected where it is read](docs/app.md#corrections), where a table you change is added up again, and a document downloaded as Excel, CSV, Markdown or JSON, with your corrections or as read.
 - **Who can open it.** Only this computer, with a key made at each start. [What leaves your computer](docs/app.md#what-leaves-your-computer): nothing, unless you name an engine on another computer and allow it with `--remote-engine`.
 
 [Everything about the app](docs/app.md).
@@ -170,7 +171,7 @@ Each option adds a file; take the ones you want.
 
 | Option | What you get |
 |---|---|
-| `--markdown my.md` | The text, headings, lists, tables and formulas, ready for a reader or a language model |
+| `--markdown my.md` | The text, headings, lists, tables, formulas and footnotes, ready for a reader or a language model |
 | `--output my.json` | Everything, with types, places and statuses. Without it the JSON goes to the terminal |
 | `--tables my.xlsx` | A sheet for each table, merged cells kept, and a list of what does not add up. `--tables-csv FOLDER` writes CSV |
 | `--figures FOLDER` | Each picture and chart as an image file, linked from the Markdown |
@@ -181,7 +182,7 @@ From a result you have, without reading again:
 
 ```sh
 avikala tables my.json --tables my.xlsx    # the tables, as Excel
-avikala check my.json                      # what does not add up in them
+avikala check my.json                      # what does not add up, and what is in doubt
 ```
 
 A number becomes a number in Excel only where its column proves it; anything doubtful stays text, as it was read. [What the workbook holds](docs/export.md). The files are checked by tests, and a sample was opened in Excel 16 on a Mac without a warning.
@@ -240,7 +241,7 @@ claude mcp add avikala -e AVIKALA_MCP_WORKSPACE="$HOME/Documents/to-read" -- avi
 
 <sub>Recorded from [`docs/assets/recordings/mcp.tape.in`](docs/assets/recordings/mcp.tape.in), with [a small client of our own](docs/assets/recordings/mcp_client.py) on the official Python SDK.</sub>
 
-- **The answer begins with what was not read**, so that the assistant can tell you.
+- **The answer begins with what was not read**, and names the places a check doubts, so that the assistant can tell you.
 - **The first call takes longer**, as it starts the reader. The reader stops after 10 minutes without a call, and with the client.
 - **The document stays on your computer. The text that was read goes to your assistant**, and so to whoever runs its model.
 - A long document can need more than the 15 minutes a call has: set `AVIKALA_MCP_TIMEOUT`, in seconds.
@@ -329,13 +330,13 @@ You get `202` and the job's ID; `/v1/jobs/{id}` tells its status and `/v1/jobs/{
 | | |
 |---|---|
 | **A reader of its own beyond the Mac** | The local reader runs on Apple-silicon Macs only. Elsewhere you name an engine. |
-| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` a part of 20 letters or more that is mostly in another script is marked (a shorter one, or one with as much English in it, is not), and without it nothing is. A wrong reading in the right script is not marked either way. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
+| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` a part of 20 letters or more that is mostly in another script is marked (a shorter one, or one with as much English in it, is not), and without it nothing is. A wrong reading in the right script is not marked either way. The app and a server take no language yet. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
 | **Columns and sidebars** | The order of the text can be wrong on pages with columns, sidebars or side headings, and no mark says so. The order has not been measured ([#247](https://github.com/daharalabs/avikala/issues/247)). |
-| **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table ([#252](https://github.com/daharalabs/avikala/issues/252)). |
+| **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table. A later page without headings is read with those of the page before [where it is seen to go on](docs/pipeline.md#a-table-that-goes-on-over-the-page). Where that does not happen, it can lose amounts, or have them under the wrong heading, without a mark ([#252](https://github.com/daharalabs/avikala/issues/252)). |
 | **Sideways and tilted scans** | A page scanned sideways or at a slant is read as it lies, without a mark, and a value in a tilted table can land in the row above or below. A rotation that the PDF itself states is applied ([#246](https://github.com/daharalabs/avikala/issues/246)). |
 | **Pictures and charts** | The default reader does not read what they show. Each is named in the Markdown, and `--figures` saves it. [The lettering in them](docs/pipeline.md#pictures-a-recogniser-is-not-sent) can be asked for with `--read-pictures on`. Words under a stamp, a seal or a watermark can be lost ([#248](https://github.com/daharalabs/avikala/issues/248)). |
 | **Handwriting, photographs of pages** | Nothing has been published on how well they are read, and [our own test pages](docs/failure-set.md) cover neither. |
-| **Wide tables** | The reader can leave a whole column out of a table. A check of the table's picture finds many such cases and says that the table may have lost a column; it does not find all of them, and can say so of a whole table. [More](docs/pipeline.md#a-table-that-may-have-lost-a-column) |
+| **Columns of a table** | The reader can leave a whole column out of a wide table. A check of the table's picture finds many such cases and says that the table may have lost a column; it does not find all of them, and can say so of a whole table. Two columns read as one are mostly not marked. [More](docs/pipeline.md#a-table-that-may-have-lost-a-column) |
 | **Wrong words** | A misread word or digit is not marked, unless it breaks a table's sum. The reader can also correct a typing error that is on the page, without saying so. [What the table check finds](docs/table-check.md) is only a part of the faults. |
 | **Many identical lines** | On such a page the reader can repeat itself until it is cut off. The part is marked as failed and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)). |
 | **Headings of tables** | The default reader does not say which row is a table's heading. In Excel a heading is shown only where the values prove one. |
@@ -405,8 +406,8 @@ One interface, the **contract**, and two **targets** behind it ([why](docs/adr/0
 | | Kubernetes | Modal |
 |---|---|---|
 | **What it is** | A Rust API, a job queue and Python workers, behind a gateway with TLS, API keys and rate limits | The same interface on rented GPUs that are off when idle |
-| **What is shown** | In CI, on a real cluster with fake GPUs: [from no worker and no engine to several and back](docs/kubernetes.md#from-zero-and-back), every job finished; a killed worker's job [finished by another](docs/worker.md#what-the-exit-evidence-shows) | The engines ran on real GPUs, with [cold starts and costs recorded](docs/modal.md#cold-starts-and-spend) |
-| **What is not** | No real engine or GPU has run in the cluster | The service itself is being built (milestone 6) |
+| **What is shown** | In CI, on a real cluster with fake GPUs: [from no worker and no engine to several and back](docs/kubernetes.md#from-zero-and-back), every job finished; a killed worker's job [finished by another](docs/worker.md#what-the-exit-evidence-shows) | The engines ran on real GPUs, with [cold starts and costs recorded](docs/modal.md#cold-starts-and-spend). The service ran there with a real engine and [passed the contract suite](docs/modal.md#what-the-modal-target-did-on-modal) |
+| **What is not** | No real engine or GPU has run in the cluster | Milestone 6 is not closed. With a real engine, the suite's partly failed and failed outcomes were not run, and one limit on stopping was missed by a second |
 
 Read on: [the Kubernetes target](docs/kubernetes.md), [the API](docs/api.md), [the worker](docs/worker.md), [the job store](docs/job-store.md), [Modal](docs/modal.md).
 
@@ -455,14 +456,14 @@ Every deviation, with its reason, is in [`docs/deviations.md`](docs/deviations.m
   <img alt="Figure 6, benchmarks: an empty accuracy-versus-cost chart marked no figures yet, with first scores in milestone 5 and the full chart in milestone 10. To be measured: accuracy on OmniDocBench v1.6 and olmOCR-bench with their official scorers (milestones 5 and 10); throughput (milestone 5); cost per 1,000 pages (milestones 5 and 10); cold start end to end (milestone 6). The harness is trusted only after it reproduces one published score." src="docs/assets/benchmarks-light.svg" width="100%">
 </picture>
 
-**No accuracy, throughput or cost per page is published yet.** What has been measured is how long an engine takes to start from nothing on a rented GPU, and what those sessions cost: [cold starts and spend](docs/modal.md#cold-starts-and-spend).
+**No accuracy, throughput or cost per page is published yet.** What has been measured is how long an engine takes to start from nothing on a rented GPU, what those sessions cost ([cold starts and spend](docs/modal.md#cold-starts-and-spend)), and how long [a job sent to the Modal service](docs/modal.md#what-the-modal-target-did-on-modal) takes from nothing.
 
 | What | How | When |
 |---|---|---|
 | Accuracy | OmniDocBench v1.6 and olmOCR-bench with their official scorers, plus permissively licensed documents of our own; the harness must first reproduce one published score | Milestone 5, then 10 |
 | Throughput and latency | Pages per second and latency percentiles at a stated concurrency | Milestone 5 |
 | **Cost per 1,000 pages** | The compute consumed, at a stated GPU, concurrency and warm state | Milestones 5 and 10 |
-| **Cold start** | Container start, weights load and first token, per engine: [measured](docs/modal.md#cold-starts-and-spend). End to end, from a job sent to its result | Milestones 4 (done) and 6 |
+| **Cold start** | Container start, weights load and first token, per engine: [measured](docs/modal.md#cold-starts-and-spend). End to end, from a job sent to its result: [measured](docs/modal.md#what-the-modal-target-did-on-modal) for the Modal service | Milestones 4 (done) and 6 |
 | Comparisons | Recognisers on vLLM and SGLang; other open pipelines, such as Docling, MinerU and olmOCR, on the same GPU; four hosted services on a 500-page subset | Milestone 10 |
 
 The aim is the lowest measured cost per accurately read page among open self-hosted pipelines ([ADR 0004](docs/adr/0004-compete-on-accuracy-versus-cost.md)). Every figure will state its hardware, versions and command. The [failure set](docs/failure-set.md), our own made pages with the right answer beside each, shows what a reader gets wrong without saying so; you can run it on any reader.
@@ -557,7 +558,7 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 | Document | What it holds |
 |---|---|
 | [Glossary](GLOSSARY.md) | The project's vocabulary |
-| [Milestone plan](plans/02-milestones.md) | The fifteen milestones: their order, scope and the evidence that ends each one; the breakdown of each is beside it in [`plans/`](plans/) |
+| [Milestone plan](plans/02-milestones.md) | The sixteen milestones: their order, scope and the evidence that ends each one; the breakdown of each is beside it in [`plans/`](plans/) |
 | [Settled decisions](plans/01-decisions.md), [decision records](docs/adr/) | Every design decision agreed so far, and why the surprising ones were made |
 | [Deviations from the reference](docs/deviations.md), [reference analysis](plans/00-reference-analysis.md) | Where this project deliberately differs, and the study behind it |
 | [Benchmarks](docs/benchmarks.md), [result files](results/README.md), [failure set](docs/failure-set.md) | How it is measured, what a run records, and our own test pages |
