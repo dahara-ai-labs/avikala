@@ -14,7 +14,13 @@ import pytest
 from playwright.sync_api import Locator, Page, Response, Route, expect
 
 from browser.conftest import Open, Tab
-from browser.viewer_support import screenshots, shoot, to_next_mark, typefaces_in
+from browser.viewer_support import (
+    open_unsaved,
+    screenshots,
+    shoot,
+    to_next_mark,
+    typefaces_in,
+)
 from marks_support import finding, paragraph, recording
 from opened_support import element, plain_pages, result_of
 from webapp_support import TOKEN, Running, running
@@ -416,7 +422,7 @@ def test_what_could_not_be_saved_outlives_the_view(
             assert _leaving_asks(page)
         finally:
             _allow(folder)
-        alert.get_by_role("link", name="Open it").click()
+        open_unsaved(page)
         cell = page.locator('.part tr[data-row="10"] td[data-column="3"]').first
         expect(cell.locator(".now")).to_have_text("118.60")
         expect(page.locator(".saving")).to_have_text("Saved")
