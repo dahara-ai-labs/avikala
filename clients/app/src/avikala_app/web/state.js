@@ -315,7 +315,9 @@ function notAll(missed) {
     totals?.why ?? "",
     not.length ? `Not everything was checked: ${not.join(" ")}` : "",
     changed?.why ?? "",
-    ...missed.filter((check) => check.state === "incomplete").map(missedWords),
+    ...missed
+      .filter((check) => check.state === "incomplete" && check.id !== "totals")
+      .map(missedWords),
   ]
     .filter(Boolean)
     .join(" ");
@@ -376,15 +378,18 @@ const COUNTED = `${SHAPE} and their stated totals (`;
 
 /** @param {Check} check */
 const uncounted = (check) => {
-  if (check.id === "totals") return { ...check, why: NO_TOTAL_AS_READ };
+  if (check.id === "totals") return { ...check, why: noTotalAsRead(check) };
   return check.id === "tables" && check.name.startsWith(COUNTED)
     ? { ...check, name: "Shape and stated totals of tables" }
     : check;
 };
 
 // After a change a total may be recognised that was not before.
-const NO_TOTAL_AS_READ =
-  "No stated total was recognised in its tables as they were read.";
+/** @param {Check} check */
+const noTotalAsRead = ({ state }) =>
+  state === "incomplete"
+    ? "In some of its tables no stated total was recognised as they were read."
+    : "No stated total was recognised in its tables as they were read.";
 
 /** @param {string} text */
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -426,6 +431,8 @@ export function sinceChanged(checks, again = false, partly = false) {
   const ran = said.filter(
     (check) =>
       check.state !== "could_not_run" &&
+      // What it says of the sums is of the check of tables, not a check by itself.
+      check.id !== "totals" &&
       !(again && ["tables", "reading"].includes(check.id)),
   );
   if (again && !ran.length) return said;

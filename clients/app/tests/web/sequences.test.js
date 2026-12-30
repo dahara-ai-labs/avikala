@@ -527,6 +527,8 @@ function opened(app, key) {
       element: ELEMENTS.find((one) => one.id === element),
     }),
     lost() {},
+    ended: () => false,
+    reopen() {},
     stay: () => overtaken(window),
     going: () => window.move?.promise ?? null,
   };

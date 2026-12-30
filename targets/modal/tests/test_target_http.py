@@ -249,8 +249,9 @@ def test_a_body_of_many_small_parts_does_not_hold_up_a_status_read() -> None:
     status, waits = asyncio.run(run())
 
     assert status == 202
-    # Parsed in one go, the body holds the event loop for well over a second.
-    assert max(waits) < 0.5
+    # Parsed in one go, the body holds up one read for nearly all of the time. A
+    # share, not seconds: a slow machine or one pause of it must not fail this.
+    assert max(waits) < sum(waits) / 2, waits
 
 
 @pytest.mark.parametrize(

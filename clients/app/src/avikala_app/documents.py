@@ -29,6 +29,7 @@ from avikala_app.sources.library import (
     Kept,
     Library,
     RefusedError,
+    StaleError,
 )
 
 # Wider than any page is drawn (the pipeline's long side), so any more is a mistake.
@@ -111,6 +112,8 @@ def _changes(library: Library, corrections: Corrections) -> list[Route]:
                 await done(found)
             except ElsewhereError:
                 return _elsewhere()
+            except StaleError:
+                return JSONResponse({"error": "it was read anew since"}, 412)
             except NotKeptError as error:
                 return JSONResponse({"error": str(error)}, 507)
             return Response(status_code=status)
@@ -134,13 +137,18 @@ def _changes(library: Library, corrections: Corrections) -> list[Route]:
             return JSONResponse({"error": str(error)}, 507)
         return Response(status_code=204)
 
+    async def read_again(request: Request) -> Response:
+        meant = request.query_params.get("reading")
+        again = change(lambda found: library.read_again(found, meant), 202)
+        return await again(request)
+
     one = "/api/documents/{document}"
     return [
         Route("/api/documents", take, methods=["POST"]),
         Route("/api/documents", delete_all, methods=["DELETE"]),
         Route(one, delete, methods=["DELETE"]),
         Route(one + "/stop", change(library.stop, 200), methods=["POST"]),
-        Route(one + "/read", change(library.read_again, 202), methods=["POST"]),
+        Route(one + "/read", read_again, methods=["POST"]),
     ]
 
 
@@ -188,7 +196,11 @@ def routes(
         since = _count(request.query_params.get("since", "0"), 0, 15)
         if since is None:
             return JSONResponse({"error": "since is a revision"}, 400)
-        return _answer(await source.document(since))
+        found = await source.document(since)
+        if found.given_again and isinstance(source, Kept):
+            # Said once: opened again, it is a document like any other.
+            source.given_again = False
+        return _answer(found)
 
     async def page(request: Request) -> Response:
         source = sources.get(request.path_params["document"])

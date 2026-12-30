@@ -56,7 +56,7 @@ A total is checked only where the table states one: a row labelled, or a column 
 
 A total at the top holds if the rows below add up to it, and is otherwise not judged. A named total, such as *Total assets*, is found wrong only if another total of the table adds up, because in a list of figures it is a figure of its own. A column is found wrong only if it is headed *Total* and no more, and the same columns add up to it in most rows.
 
-The words are a list in a few languages and cannot be complete, which is why the last three rules look at the numbers alone.
+The words are a list in a few languages and cannot be complete, which is why the last three rules look at the numbers alone. It holds no word of an Indian language yet, such as `कुल` or `মোট`, and a table whose figures are in native digits is not summed: there the check finds no stated total and says so in its count.
 
 ### A heading of years that is not marked
 

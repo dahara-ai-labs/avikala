@@ -298,8 +298,8 @@ def test_what_is_typed_while_reading_again_is_asked_for_is_listed(
         id_ = _taken(app, gate)
         page = _one_at_a_time(tab, app, id_)
         gate.unlink()
-        page.route("**/read", held.append)
-        with page.expect_request("**/read"):
+        page.route("**/read*", held.append)
+        with page.expect_request("**/read*"):
             page.get_by_role("button", name="Read it again").click()
         _type(page, "Typed while asking.", enter=False)
         held.pop().continue_()
@@ -1042,7 +1042,7 @@ def test_a_reading_that_was_asked_for_and_refused_is_said(
         _type(page, "Put right before it is given again.")
         expect(page.locator(".saving")).to_have_text("Saved")
         page.get_by_role("link", name="Documents").click()
-        page.route("**/read", lambda route: route.fulfill(status=409, body="{}"))
+        page.route("**/read*", lambda route: route.fulfill(status=409, body="{}"))
         drop(page, ("statement.pdf", content))
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         expect(page.locator(".notice[role=alert]")).to_have_text(
@@ -1069,13 +1069,13 @@ def test_a_refusal_that_comes_after_the_list_was_left_is_said_on_it(
         _type(page, "Put right before it is given again.")
         expect(page.locator(".saving")).to_have_text("Saved")
         page.get_by_role("link", name="Documents").click()
-        page.route("**/read", held.append)
+        page.route("**/read*", held.append)
         drop(page, ("statement.pdf", content))
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         sample = page.get_by_role("region", name="Samples").get_by_role("link").first
         sample.click()
         expect(page.locator(".app .masthead")).to_be_visible()
-        with page.expect_response("**/read"):
+        with page.expect_response("**/read*"):
             held[0].fulfill(status=409, body="{}")
         said = page.locator(".notice[role=alert]")
         page.get_by_role("link", name="Documents").click()

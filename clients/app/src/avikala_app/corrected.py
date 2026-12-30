@@ -383,7 +383,15 @@ def _settled(one: ChangedTable, pair: checking.Found, still: set[str]) -> bool:
             for at, name in enumerate(one.rows)
             if isinstance(name, str) and _holds_text(one.table, at)
         )
-        return pair.rule not in still and any(below)
+        # Or what was missing was typed, as a figure, into the row that lacked it.
+        typed = any(
+            read_number(_cell_of(one, one.table, row, column + 1)) is not None
+            and _cell_of(one, one.table, row, column + 1)
+            != _cell_of(one, one.read, row, column + 1)
+            for row in pair.rows
+            for column in range(one.read.column_count)
+        )
+        return pair.rule not in still and (typed or any(below))
     if pair.rule != "two_numbers":
         # A row's width is not altered by what stands in its cells.
         return False

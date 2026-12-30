@@ -555,6 +555,66 @@ def test_the_mcp_jobs_run_the_loader_s_engine_tests_on_macos() -> None:
     )
 
 
+def test_the_mcp_job_runs_the_loader_s_other_tests_on_windows() -> None:
+    """On Linux the Python job runs them, and on Windows nothing else does."""
+    for job in ("mcp", "mcp-macos"):
+        (step,) = (
+            step
+            for step in _jobs()[job]["steps"]
+            if step.get("run") == "just test-langchain"
+        )
+        assert step["if"] == "runner.os == 'Windows'"
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+    assert "uv run --locked pytest clients/langchain/tests --no-cov" in justfile
+
+
+def test_contract_api_runs_the_loader_against_its_three_servers() -> None:
+    """The APIs of the three outcomes, and the metrics of the first; and the
+    recipe has the tests fail, rather than skip, without them."""
+    (step,) = (
+        step
+        for step in _jobs()["contract-api"]["steps"]
+        if step.get("run", "").startswith("just test-langchain-target ")
+    )
+    assert step["run"].split()[2:] == [
+        f"http://127.0.0.1:{port}" for port in (18101, 18102, 18103, 18301)
+    ]
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+    (recipe,) = (
+        line
+        for line in justfile.splitlines()
+        if line.startswith("test-langchain-target ")
+    )
+    assert recipe.endswith('$AVIKALA_REQUIRE_SERVERS="1":')
+
+
+@pytest.mark.parametrize(
+    ("job", "tests"),
+    [
+        (
+            "api",
+            (
+                "clients/langchain/tests/conftest.py",
+                "clients/langchain/tests/test_langchain_target.py",
+            ),
+        ),
+        ("kind", ("deploy/tests/test_kind_gateway_langchain.py",)),
+    ],
+)
+def test_a_change_of_the_loader_runs_the_jobs_that_test_it(
+    job: str, tests: tuple[str, ...]
+) -> None:
+    """`contract-api` reads with it against the API and the worker, and
+    `kubernetes-gateway` through the gateway."""
+    package = [*ROOT.glob("clients/langchain/src/**/*.py")]
+    found = _imported_in_turn([*package, *(ROOT / path for path in tests)])
+    loader = sorted(p for p in found if p.startswith("clients/langchain/"))
+    assert "clients/langchain/src/langchain_avikala/_server.py" in loader
+    if job == "api":
+        assert "clients/langchain/tests/langchain_support.py" in loader
+    assert ci_jobs.affecting(loader, job) == loader
+
+
 def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:
     plugins = [_in_the_repository(name) for name in _pytest_plugins()]
     roots = [
@@ -1328,9 +1388,16 @@ def _shards() -> dict[str, list[str]]:
     return {row["shard"]: row["select"].split() for row in rows}
 
 
-def _tests(*arguments: str) -> set[str]:
-    """The tests that pytest would run with ``arguments``."""
-    environment = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+def _tests(*arguments: str, half: str = "") -> set[str]:
+    """The tests that pytest would run with ``arguments``, of the app's the half
+    that ``half`` names."""
+    environment = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTEST_ADDOPTS", "AVIKALA_APP_HALF")
+    }
+    if half:
+        environment["AVIKALA_APP_HALF"] = half
     listing = subprocess.run(  # noqa: S603 - this interpreter, on this repository
         [
             sys.executable,
@@ -1358,11 +1425,19 @@ def test_every_test_of_the_python_job_runs_in_exactly_one_shard() -> None:
     """A selection that misses a test leaves it never run, and two that share one
     run it twice. pytest itself reads each shard's arguments."""
     shards = _shards()
-    assert sorted(shards) == ["app", "benchmarks", "core", "rest"]
+    assert sorted(shards) == ["app-1", "app-2", "benchmarks", "core", "rest"]
+    halves = {
+        row["shard"]: row.get("half", "")
+        for row in _jobs()["python"]["strategy"]["matrix"]["include"]
+    }
     whole = [f"--deselect={path}" for path in _OTHER_JOBS_TESTS]
     # Side by side: each takes some seconds, and they share nothing.
     with ThreadPoolExecutor() as pool:
-        asked = [pool.submit(_tests, *a) for a in (whole, *shards.values())]
+        asked = [pool.submit(_tests, *whole)]
+        asked += [
+            pool.submit(_tests, *arguments, half=halves[shard])
+            for shard, arguments in shards.items()
+        ]
     every, *selected = [done.result() for done in asked]
     runs = Counter(test for tests in selected for test in tests)
     assert {test: runs[test] for test in every | set(runs) if runs[test] != 1} == {}
@@ -1387,6 +1462,7 @@ def test_each_shard_runs_the_tests_as_the_job_did() -> None:
     tests = steps["just test-python"]
     assert "if" not in tests
     assert tests["env"]["PYTEST_ADDOPTS"] == "--verbose ${{ matrix.select }}"
+    assert tests["env"]["AVIKALA_APP_HALF"] == "${{ matrix.half }}"
     for required in ("SIMULATOR", "VALKEY", "LAYOUT_MODEL", "KUBECTL"):
         assert tests["env"][f"AVIKALA_REQUIRE_{required}"] == "1"
 

@@ -35,10 +35,14 @@ import { addedRows, correctionAt } from "./model.js";
  * @property {number} block
  * @property {number} before
  * @property {number} columns
+ * @property {string} [ahead] The added row that the new one stands above.
+ * @property {string} [behind] The added row that it stands below.
  *
  * @typedef {object} Offers
  * @property {Change | null} change
  * @property {NewRow | null} row
+ * @property {NewRow | null} below A row under the last of the table, or under one
+ *   that was added.
  * @property {string | null} right The answer "Right as read", as it is called here.
  * @property {boolean} undo
  * @property {boolean} redo
@@ -120,20 +124,43 @@ function changeAt({ element, block, caption, cell }, entries) {
   return change(entries, label, { element: id, block: number }, read);
 }
 
-/** @param {Chosen} chosen @param {Mark | null} finding @returns {NewRow | null} */
-function rowAt({ element, cell }, finding) {
-  if (!cell || cell.added !== undefined) return null;
+/** @param {Chosen} chosen @param {Mark | null} finding @param {Entry[]} entries
+ * @returns {{ row: NewRow | null, below: NewRow | null }} */
+function rowsAt({ element, cell }, finding, entries) {
+  const none = { row: null, below: null };
+  if (!cell) return none;
   const found = element.blocks[cell.block - 1];
-  if (found?.kind !== "table") return null;
-  const { header_rows: heads, columns } = found.table;
+  if (found?.kind !== "table") return none;
+  const { header_rows: heads, columns, rows } = found.table;
+  const made = (
+    /** @type {string} */ label,
+    /** @type {number} */ before,
+    missing = false,
+  ) => ({ label, missing, element: element.id, block: cell.block, before, columns });
+  if (cell.added !== undefined) {
+    const beside = addedRows(entries, element.id, cell.block).find(
+      (one) => one.row_added.id === cell.added,
+    );
+    if (!beside) return none;
+    const { before } = beside.row_added;
+    return {
+      row: { ...made("Add a row above", before), ahead: cell.added },
+      below: { ...made("Add a row below", before), behind: cell.added },
+    };
+  }
   const missing = Boolean(finding?.missing_above && !finding.state);
   // In a cell over several rows, the row the person is in.
   const { row } = cell.via ?? cell;
   const before = missing ? Math.min(...(finding?.rows ?? [row])) : row;
-  // Where merged cells run through every column, a new row would have no cell.
-  if (before <= heads || !freeColumns(found.table, before).length) return null;
   const label = missing ? "Add the missing row" : "Add a row above";
-  return { label, missing, element: element.id, block: cell.block, before, columns };
+  // Where merged cells run through every column, a new row would have no cell.
+  const above =
+    before > heads && freeColumns(found.table, before).length
+      ? made(label, before, missing)
+      : null;
+  const span = cell.via ? 1 : (cellAt(found.table, row, cell.column)?.row_span ?? 1);
+  const last = row + span - 1 >= rows && rows >= heads;
+  return { row: above, below: last ? made("Add a row below", rows + 1) : null };
 }
 
 /** What "Right as read" is called for a mark that is open, or nothing.
@@ -156,7 +183,7 @@ export function offers({ chosen, finding, entries, canUndo, canRedo = false }) {
   const made = chosen ? changeAt(chosen, entries) : null;
   return {
     change: made,
-    row: chosen ? rowAt(chosen, finding) : null,
+    ...(chosen ? rowsAt(chosen, finding, entries) : { row: null, below: null }),
     right: answerOf(finding),
     undo: canUndo,
     redo: canRedo,

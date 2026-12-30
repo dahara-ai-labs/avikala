@@ -213,6 +213,11 @@ class Document(Shape):
     kept_whole: Literal[True] | None = None
     """There where a new reading did not come to its end and what is shown is still
     the whole result of the one before."""
+    reading: str | None = None
+    """Names the reading that is shown, of a document of the app's own: a call to
+    read it again sends it back, and is refused where another stands by then."""
+    given_again: Literal[True] | None = None
+    """There where the file was given again and the kept reading was opened."""
     pages: list[DocumentPage]
     findings: Counts
     checks: list[Check]
@@ -646,6 +651,8 @@ class Checked(Shape):
     """Of the corrections file that was checked."""
     tables: list[CheckedTable]
     findings: list[CheckedFinding]
+    gone: list[str] | None = None
+    """The IDs of answered marks that are no more: a later change took them."""
 
 
 class UnreadPart(Shape):

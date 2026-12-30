@@ -165,8 +165,9 @@ export async function upload(key, send, file, unsaved = []) {
  * @param {typeof fetch} send
  * @param {"POST" | "DELETE"} method
  * @param {string} path
- * @returns {Promise<{ kind: "ok" | "no_key" | "missing" | "elsewhere" | "gone" }
- *   | { kind: "failed", message: string }>}
+ * @returns {Promise<{ kind: "ok" | "no_key" | "missing" | "elsewhere" | "stale" | "gone" }
+ *   | { kind: "failed", message: string }>} `stale`: what it was asked from does not
+ *   stand any more.
  */
 export async function act(key, send, method, path) {
   if (!key) return { kind: "no_key" };
@@ -176,11 +177,32 @@ export async function act(key, send, method, path) {
     if (answer.status === 401) return { kind: "no_key" };
     if (answer.status === 404) return { kind: "missing" };
     if (answer.status === 409) return { kind: "elsewhere" };
+    if (answer.status === 412) return { kind: "stale" };
     const said = await answer.json();
     return { kind: "failed", message: String(said.error ?? "") };
   } catch {
     return { kind: "gone" };
   }
+}
+
+/** Whether the app was started to keep nothing once it stops, as the server
+ * wrote it into the page. */
+export const forgets = () =>
+  globalThis.document
+    ?.querySelector('meta[name="avikala-app-keeps"]')
+    ?.getAttribute("content") === "until_stopped";
+
+/** What is said where the app cannot come back to what is not saved. */
+export const NOT_TO_BE_SAVED =
+  "The app was started with --forget, so what it held is removed with it, and what you changed cannot be saved. Copy what you need from this page before you close it.";
+
+/** What is said of such an app that no longer answers, of what this page shows.
+ * @param {boolean} another Whether it is another start that answers.
+ * @param {boolean} unsaved */
+export function forgotten(another, unsaved) {
+  if (unsaved) return NOT_TO_BE_SAVED;
+  const gone = another ? "The app was started again" : "The app has stopped";
+  return `${gone}. It was started with --forget, so what you see here is all that is left of it.`;
 }
 
 /** How to start the app again so that this tab can go on with it: on its own

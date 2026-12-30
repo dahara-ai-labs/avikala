@@ -6,6 +6,7 @@ import { failureNotes, onFailure } from "../downloads/failed.js";
 import { REST_AS_READ } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { sinceChanged } from "../state.js";
+import { standsAt } from "../table/grid.js";
 import { marked } from "../text/marked.js";
 import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -33,7 +34,16 @@ import {
   setNote,
   take,
 } from "./held.js";
-import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
+import {
+  about,
+  addRow,
+  changeRow,
+  correctionAt,
+  lookAt,
+  put,
+  removeRow,
+  touches,
+} from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
 
@@ -84,10 +94,19 @@ const madeAt = new WeakMap();
  * @property {() => string} name The document's.
  * @property {(element: string) => { page: number, element: Element } | undefined} find
  * @property {() => void} lost The app did not answer a save.
+ * @property {() => boolean} ended Whether an app that keeps nothing has stopped, so
+ *   that nothing can be saved any more.
  * @property {() => void} stay Drop a move that was asked for and has not arrived.
  * @property {() => Promise<boolean> | null} going The move that is under way, which
  *   resolves to whether the window got there; `null` where it is where it shows.
+ * @property {() => void} reopen Open the document anew, the page staying.
  */
+
+/** @param {Element | undefined} element @param {number | undefined} block */
+const tableOf = (element, block) => {
+  const held = element?.blocks[(block ?? 1) - 1];
+  return held?.kind === "table" ? held.table : undefined;
+};
 
 /**
  * @param {object} options
@@ -127,8 +146,9 @@ export function correcting({ send, key, id, host }) {
   // How many entries of the note the app had not kept, when last looked.
   let refusals = noteOf(id)?.refused.length ?? 0;
   let announced = false;
-  /** @type {{ element: string, block: number, table: boolean } | undefined} The
-   *   part that was changed last, and whether it was a cell or a row. */
+  /** @type {{ element: string, block: number, table: boolean, back?: boolean } |
+   *   undefined} The part that was changed last, whether it was a cell or a row,
+   *   and whether what was read was typed back. */
   let last;
   /** @type {WeakMap<PageShape, { entries: Entry[],
    *   again: import("../types.js").Checked | undefined, page: PageShape }>} */
@@ -277,12 +297,13 @@ export function correcting({ send, key, id, host }) {
     // Asked for each part that is drawn: of a document with no change, no work.
     if (!entries().length) return undefined;
     const stamp = saved() ? kept?.stamp() : undefined;
-    return stamp ? again.of(stamp, entries()) : undefined;
+    return (stamp && again.of(stamp, entries())) ?? again.still(entries());
   };
 
   /** What became of the change just made, once it is kept.
    * @returns {keyof typeof DONE} */
   function outcome() {
+    if (last?.back) return "back";
     const stamp = kept?.stamp();
     if (!last?.table || !stamp) return "kept";
     const found = checkedNow();
@@ -392,11 +413,11 @@ export function correcting({ send, key, id, host }) {
     done = false;
     const { cell, row, caption } = what;
     const part = row
-      ? `a new row before row ${row.before}`
+      ? `a new row ${standsAt(tableOf(found.element, what.block), row.before)}`
       : cell
         ? cell.added === undefined
           ? `row ${cell.row}, column ${cell.column}`
-          : `a row you added before row ${cell.row}, column ${cell.column}`
+          : `a row you added ${standsAt(tableOf(found.element, what.block), cell.row)}, column ${cell.column}`
         : caption
           ? "a caption"
           : nameOf(found.element).toLowerCase();
@@ -438,11 +459,13 @@ export function correcting({ send, key, id, host }) {
     type(what, [offer.now], offer.read);
   }
 
-  function addBefore() {
-    const offer = ready() ? offered().row : null;
+  /** @param {"row" | "below"} [side] Which of the rows offered. */
+  function addBefore(side = "row") {
+    const offer = ready() ? offered()[side] : null;
     if (!offer) return;
-    const { block, before, missing, columns } = offer;
-    type({ block, row: { before, missing } }, Array(columns).fill(""));
+    const { block, before, missing, columns, ahead, behind } = offer;
+    const row = { before, missing, ahead, behind };
+    type({ block, row }, Array(columns).fill(""));
   }
 
   /**
@@ -457,7 +480,8 @@ export function correcting({ send, key, id, host }) {
     editing = null;
     const { element, block, cell, row, values, was } = made;
     let made_ = false;
-    last = { element, block, table: Boolean(row || cell) };
+    // Whether what was typed is what was read, so that nothing of it is kept.
+    let back = false;
     if (row) {
       const texts = values.map((value) => value.trim());
       if (texts.some(Boolean)) {
@@ -466,6 +490,7 @@ export function correcting({ send, key, id, host }) {
           { element, block, before: row.before },
           texts,
           now(),
+          row,
         );
         made_ = make(added.entries, { where: made.where });
         // Chosen once it is there, by a column that it has a cell in.
@@ -476,7 +501,12 @@ export function correcting({ send, key, id, host }) {
     } else if (values.join("\n") !== was) {
       const value = cell ? values[0].trim() : values[0];
       made_ = make(rewritten(made, value), { where: made.where });
+      const place = cell
+        ? { element, block, row: cell.row, column: cell.column }
+        : { element, block };
+      back = made_ && cell?.added === undefined && !correctionAt(entries(), place);
     }
+    last = { element, block, table: Boolean(row || cell), back };
     done = made_ && !quiet;
     announced = false;
     host.redraw();
@@ -499,12 +529,15 @@ export function correcting({ send, key, id, host }) {
     return changeRow(entries(), added, texts, now());
   }
 
+  /** What was asked for and not yet done is taken back. */
+  function unwish() {
+    if (!wished) return;
+    wished = null;
+    host.redraw();
+  }
+
   function leave() {
-    // What was asked for and not yet done is taken back.
-    if (wished) {
-      wished = null;
-      host.redraw();
-    }
+    unwish();
     if (!editing) return;
     editing = null;
     host.redraw();
@@ -585,9 +618,16 @@ export function correcting({ send, key, id, host }) {
       ? {
           offers: offered(),
           editing: editing !== null,
+          // A text is typed in a field of several lines, a cell in one line.
+          lines: Boolean(
+            editing &&
+              (editing.long?.some(Boolean) ||
+                !(editing.cell || editing.row || editing.caption)),
+          ),
           done: done ? progress() : /** @type {const} */ (false),
           change,
-          addRow: addBefore,
+          addRow: () => addBefore(),
+          addBelow: () => addBefore("below"),
           right,
           undo: () => back("undo"),
           redo: () => back("redo"),
@@ -627,7 +667,8 @@ export function correcting({ send, key, id, host }) {
     const found = host.find(id);
     const page = found ? `Page ${found.page}` : "A page not loaded";
     if ("row_added" in entry) {
-      const where = `${page}, a row before row ${entry.row_added.before}`;
+      const { block, before } = entry.row_added;
+      const where = `${page}, a row ${standsAt(tableOf(found?.element, block), before)}`;
       const texts = entry.now.filter(Boolean).join(", ");
       return removed
         ? `${where}: you had taken it out.`
@@ -682,6 +723,20 @@ export function correcting({ send, key, id, host }) {
           ? entry.now.join("\t")
           : entry.now;
     return { words: clashSaid({ entry, removed }), text };
+  }
+
+  /** The rows that a person added after the last of a table, in order.
+   * @param {Element} element @param {number | undefined} block */
+  function addedLast(element, block) {
+    const rows = tableOf(element, block)?.rows ?? 0;
+    return entries().flatMap((entry) =>
+      "row_added" in entry &&
+      entry.row_added.element === element.id &&
+      entry.row_added.block === block &&
+      entry.row_added.before > rows
+        ? [entry.row_added.id]
+        : [],
+    );
   }
 
   /** What is typed, changed or taken back here and is not saved. */
@@ -854,8 +909,9 @@ export function correcting({ send, key, id, host }) {
         <p dir="auto">${words}</p>${ways}</div>`;
     const message = marked(state.message ?? "");
     const again = button("Try again", () => void kept?.retry());
+    // That it cannot be saved is said of the page, and no way is offered.
     if (state.status === "failed" || state.status === "unread")
-      return said(message, again);
+      return host.ended() ? nothing : said(message, again);
     if (state.status === "conflict")
       return said(message, [
         button("Keep both", () => {
@@ -875,7 +931,12 @@ export function correcting({ send, key, id, host }) {
     if (state.status === "stale")
       return said(
         html`${message} ${lines()}`,
-        button("Load again", () => location.reload()),
+        // What is not saved is noted, as where the app says it was read anew, and
+        // the page stays, so that the note does.
+        button("Load again", () => {
+          reset();
+          host.reopen();
+        }),
       );
     // Not where it was this window that deleted it.
     if (state.status === "deleted" && !isOrdered(id))
@@ -917,18 +978,26 @@ export function correcting({ send, key, id, host }) {
       done = false;
       await kept?.retry();
       await kept?.settled();
+      // A mark that a later change took is not one that was left as read. Asked
+      // first, so that what is counted below is what stands as it is counted.
+      const answered = entries().some((one) => "finding" in one);
+      const gone = new Set(answered ? await again.gone() : []);
       const onDisk = kept ? await kept.onDisk() : [];
       const all = new Map(
         [...(onDisk ?? []), ...entries()].map((one) => [about(one), one]),
       );
-      const left = [...all.values()].filter((one) => "finding" in one).length;
+      const answers = [...all.values()].flatMap((one) =>
+        "finding" in one ? [one.finding] : [],
+      );
+      const left = answers.filter((one) => !gone.has(one)).length;
       return {
         unsaved: pending().length > 0,
         unknown: onDisk === null || kept?.state.status === "unread",
-        changes: all.size - left,
+        changes: all.size - answers.length,
         left,
       };
     },
+    unwish,
     /** The document is deleted: nothing of it is held any more. */
     forget() {
       unsay();
@@ -954,6 +1023,9 @@ export function correcting({ send, key, id, host }) {
       before.retry();
     },
     entries,
+    /** The rows added after the last of the table that a cell is of.
+     * @param {Element} element @param {{ block?: number } | undefined} cell */
+    addedAfterLast: (element, cell) => (cell ? addedLast(element, cell.block) : []),
     /** A page as it was read, with where a person has left each finding.
      * @param {PageShape | undefined} read */
     page(read) {
@@ -1023,7 +1095,7 @@ export function correcting({ send, key, id, host }) {
       explain("This place cannot be changed here.");
     },
     change: () => once(change, true),
-    addRow: () => once(addBefore, true),
+    addRow: () => once(() => addBefore(), true),
     /** What "E" does: back to what is being typed, else the missing row where one
      * is, else a change. */
     edit() {

@@ -15,6 +15,7 @@ import {
   expectation,
   FROM_BEFORE,
   fillsPage,
+  foundIn,
   kindOf,
   linesOf,
   places,
@@ -322,7 +323,7 @@ function story(told) {
       ? "This page was read in one go, so where this stands on it is not known."
       : "",
     kind === "could_not_be_judged" ? "Nothing is claimed about this." : "",
-    dealt ? "That is what was found in what was read." : "",
+    dealt ? foundIn(finding) : "",
   ].filter(Boolean);
   // Before an answer, moving on is the quieter way.
   const next = desk.correcting && !desk.correcting.done ? "button" : "button main next";

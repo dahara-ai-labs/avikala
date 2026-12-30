@@ -66,6 +66,8 @@ async function opened(id) {
     name: () => "d.pdf",
     find: () => ({ page: 1, element: ELEMENT }),
     lost() {},
+    ended: () => false,
+    reopen() {},
     stay() {},
     going: () => window.move,
   };
@@ -235,6 +237,8 @@ function openedLate(id, first = 200) {
     name: () => "d.pdf",
     find: () => ({ page: 1, element: ELEMENT }),
     lost() {},
+    ended: () => false,
+    reopen() {},
     stay() {},
     going: () => null,
   };
@@ -314,6 +318,8 @@ async function saving(id, saves) {
     name: () => "d.pdf",
     find: () => ({ page: 1, element: ELEMENT }),
     lost() {},
+    ended: () => false,
+    reopen() {},
     stay() {},
     going: () => null,
   };
