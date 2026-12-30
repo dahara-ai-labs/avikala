@@ -17,7 +17,7 @@ from avikala_app import downloads
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.test_app_browser_reading import drop
-from browser.viewer_support import assert_no_finding_of_axe, typefaces_in
+from browser.viewer_support import assert_no_finding_of_axe, in_menu, typefaces_in
 from certificate import EMBLEM, LOGO, PHOTO, certificate, document, parts
 from document_support import STANDIN_READING, scripted
 from engine_support import standin_engine
@@ -530,10 +530,8 @@ def test_what_was_said_at_a_picture_is_gone_with_a_new_reading(
         copied = page.locator(".texts .ways button", has_text="Copied")
         expect(copied).to_have_count(1)
 
-        page.get_by_role("button", name="Read it again").click()
-        dialog = page.get_by_role("dialog")
-        if dialog.count():
-            dialog.get_by_role("button", name="Read it again").click()
+        in_menu(page, "Read it again").click()
+        page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
 
         expect(copy).to_be_visible()
         expect(copied).to_have_count(0)
