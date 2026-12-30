@@ -4,58 +4,48 @@
    a full field with a sign and a word, above both views the switch and what was
    found, and the list of it over the text. */
 
-kbd {
-  font: 600 0.75rem / 1 var(--sans);
-  min-width: 18px;
-  padding: 3px 5px;
-  text-align: center;
-  border: 1px solid color-mix(in srgb, currentcolor 55%, transparent);
-}
-
 /* --- Above both views --- */
 
-.switch.views {
+/* Two ways to see one thing, side by side in one shape. */
+.switch:is(.views, .version) {
   display: flex;
   flex: none;
-  gap: 20px;
+  gap: 2px;
+  width: fit-content;
+  padding: 3px;
+  border-radius: var(--pill);
+  background: var(--quiet);
 
-  a {
+  :is(a, button) {
     display: flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 30px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--pill);
+    background: none;
+    color: var(--ink-2);
+    font: 500 0.875rem / 1.2 var(--sans);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--quick) var(--ease);
   }
-}
 
-.switch.views a,
-.switch.tabs a {
-  color: var(--ink-2);
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-}
+  :is(a, button):hover {
+    color: var(--ink);
+  }
 
-.switch.views a:hover,
-.switch.tabs a:hover {
-  color: var(--ink);
-}
-
-.switch.tabs a {
-  display: flex;
-  align-items: center;
-  min-height: 40px;
-}
-
-.switch.views a[aria-current],
-.switch.tabs a[aria-current] {
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: inset 0 -3px 0 0 var(--ink);
+  :is([aria-current], [aria-pressed="true"]) {
+    background: var(--paper-button);
+    color: var(--ink);
+    font-weight: 600;
+  }
 }
 
 .masthead .status {
   gap: 9px;
-  padding: 0 10px;
-  font-weight: 600;
+  padding: 0 12px;
 
   svg.icon:last-child {
     width: 12px;
@@ -126,13 +116,13 @@ kbd {
   }
 }
 
-/* The page's picture is never dark, so what stands on it takes the light colours. */
+/* The page's picture is never dark, so what stands on it takes the page's colours. */
 .pin[data-kind] {
   --failed: var(--page-failed);
   --doubtful: var(--page-doubtful);
   --sums: var(--page-sums);
   --unjudged: var(--page-unjudged);
-  --kind: var(--page-kind);
+  --corrected: var(--page-corrected);
 }
 
 /* --- In the text --- */
@@ -152,8 +142,9 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 9px;
+  padding: 4px 12px 4px 9px;
   border: 0;
+  border-radius: var(--pill);
   background: var(--field);
   color: var(--on-field);
   font-size: var(--text-s);
@@ -188,7 +179,8 @@ kbd {
     font: inherit;
     font-size: var(--text-m);
     text-align: start;
-    padding: 8px 12px;
+    padding: 10px 16px 10px 12px;
+    border-radius: 14px;
 
     strong {
       white-space: nowrap;
@@ -205,7 +197,7 @@ kbd {
 }
 
 .block:focus-visible {
-  outline: 2.5px solid var(--ink);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -223,6 +215,19 @@ kbd {
   color: var(--on-field);
   font-weight: 600;
   --knock: var(--field);
+}
+
+/* A marked row is one soft band with round ends, and the cell a field in it. */
+.read .frame:not(.pinned) table.grid tr[data-kind] > :first-child {
+  border-radius: var(--soft) 0 0 var(--soft);
+}
+
+.read .frame:not(.pinned) table.grid tr[data-kind] > :last-child {
+  border-radius: 0 var(--soft) var(--soft) 0;
+}
+
+.read table.grid tr > :is(th, td)[data-kind] {
+  border-radius: 5px;
 }
 
 .read table.grid {
@@ -279,9 +284,16 @@ kbd {
   }
 
   .current[data-kind] {
+    border-radius: 5px;
     box-shadow:
       inset 0 0 0 2px var(--panel),
       0 0 0 2px var(--selected);
+  }
+
+  /* Over the cells beside it, so that its ring is whole. */
+  .current[data-kind]:not(.first) {
+    position: relative;
+    z-index: 1;
   }
 }
 
@@ -311,7 +323,9 @@ kbd {
     margin-left: auto;
     display: flex;
     align-items: center;
-    gap: 10px;
+    align-self: center;
+    gap: 8px;
+    font-size: 0.875rem;
     white-space: nowrap;
 
     .quiet {
@@ -328,11 +342,6 @@ kbd {
     overflow-wrap: anywhere;
   }
 
-  .head h2.counted + .walk,
-  .head h2 + .walk {
-    align-self: center;
-  }
-
   .figures {
     margin-top: 6px;
     font-variant-numeric: tabular-nums;
@@ -340,9 +349,25 @@ kbd {
   }
 
   .note {
-    margin-top: 8px;
-    font-size: var(--text-m);
+    color: var(--ink-2);
+    font-size: 0.875rem;
   }
+}
+
+/* The names done with a tool that lies under the words, as on paper: the highlighter,
+   and black tape. */
+:is(.dock, .stage > header).field:is([data-kind="doubtful"], [data-kind="failed"]) h2 {
+  --kind: var(--on-field);
+
+  padding: 0.04em 0.16em 0.08em;
+  background: var(--field);
+  color: var(--on-field);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+:is(.dock, .stage > header).field[data-kind="failed"] h2 {
+  box-shadow: 0 0 0 1.5px var(--tape-edge);
 }
 
 @media (max-width: 899px) {
@@ -360,9 +385,10 @@ kbd {
   }
 
   .masthead .status {
-    padding: 0 6px;
+    padding: 0 8px;
 
-    .long {
+    .long,
+    svg.icon:last-child {
       display: none;
     }
 
@@ -371,28 +397,25 @@ kbd {
     }
   }
 
-  .dock {
+  .dock,
+  .stage {
     kbd {
       display: none;
     }
+  }
 
-    .walk {
-      gap: 6px;
+  .dock .head .where {
+    padding-top: 2px;
+    font-size: var(--text-s);
+  }
 
-      .button.icon {
-        width: 42px;
-      }
-    }
+  .dock .walk {
+    gap: 4px;
+  }
 
-    .head .where {
-      width: 100%;
-    }
-
-    /* A long name wraps beside the buttons, so that the panel stays low. */
-    .head .sign + h2 {
-      flex: 1 1 8ch;
-      min-width: 8ch;
-    }
+  .dock.field:is([data-kind="doubtful"], [data-kind="failed"]) .head h2 {
+    flex-grow: 0;
+    min-width: min-content;
   }
 }
 
@@ -403,13 +426,14 @@ kbd {
   grid-column: 1;
   justify-self: end;
   z-index: 6;
-  width: min(460px, 100%);
+  width: min(480px, 100%);
   min-height: 0;
   overflow-y: auto;
-  padding: 18px 26px 32px;
+  padding: 22px 28px 40px;
   background: var(--raised);
-  border-left: 2px solid var(--ink);
   box-shadow: var(--lift);
+  --panel: var(--raised);
+  --hover: var(--well);
   --knock: var(--raised);
 
   h2 {
@@ -426,7 +450,7 @@ kbd {
   h3 {
     font: var(--head-s) / 1.15 var(--display);
     letter-spacing: -0.012em;
-    margin: 26px 0 8px;
+    margin: 30px 0 8px;
   }
 
   & > p {
@@ -438,13 +462,15 @@ kbd {
   }
 
   .unchecked {
-    margin-top: 16px;
-    border-block: 2px solid var(--ink);
-    padding-block: 4px 12px;
+    margin-top: 20px;
+    padding: 14px 18px 16px;
+    border-radius: var(--soft);
+    background: var(--well);
+    --knock: var(--well);
     overflow-wrap: anywhere;
 
     h3 {
-      margin-top: 8px;
+      margin-top: 0;
     }
   }
 
@@ -506,8 +532,7 @@ kbd {
 
     .button {
       min-height: 32px;
-      padding: 0 10px;
-      border-color: var(--line-strong);
+      padding: 0 13px;
       font-weight: 600;
     }
 
@@ -524,14 +549,11 @@ kbd {
 
     .button {
       min-height: 32px;
-      padding: 0 10px;
-      font-weight: 500;
-      border-color: var(--line);
+      padding: 0 13px;
     }
 
     .button[aria-pressed="true"] {
-      border-color: var(--ink);
-      background: var(--hover);
+      box-shadow: inset 0 0 0 2px var(--ink);
       font-weight: 600;
     }
   }
@@ -563,6 +585,7 @@ kbd {
   width: calc(100% + 24px);
   margin: 0 -12px;
   padding: 9px 12px;
+  border-radius: 12px;
   text-align: start;
   border: 0;
   background: none;
@@ -600,11 +623,10 @@ kbd {
   margin-top: 8px;
 
   input {
-    accent-color: var(--ink);
     flex: none;
     margin: 0;
-    width: 17px;
-    height: 17px;
+    width: 18px;
+    height: 18px;
   }
 }
 
@@ -616,7 +638,6 @@ kbd {
   .found-panel {
     width: 100%;
     padding-inline: 16px;
-    border-left: 0;
   }
 }
 
@@ -625,16 +646,7 @@ kbd {
 .keys {
   width: 440px;
   max-width: calc(100vw - 24px);
-  border: 2px solid var(--ink);
-  padding: 18px 24px 24px;
-  background: var(--raised);
-  color: var(--ink);
-  box-shadow: var(--lift);
-  --knock: var(--raised);
-
-  &::backdrop {
-    background: rgb(0 0 0 / 0.42);
-  }
+  padding: 24px 28px 28px;
 
   h2 {
     font: var(--head-m) / 1.04 var(--display);
@@ -649,7 +661,7 @@ kbd {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    padding: 6px 0;
+    padding: 8px 0;
     border-bottom: 1px solid var(--line);
   }
 
@@ -691,7 +703,7 @@ kbd {
 
   input {
     flex: none;
-    margin-top: 3px;
+    margin-top: 1px;
   }
 }
 

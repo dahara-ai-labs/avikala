@@ -6,7 +6,6 @@
 import { appCommand, askState, takeKey } from "./api.js";
 import { anyNote, notSaved } from "./corrections/held.js";
 import { openHome } from "./home.js";
-import { applyLook } from "./look/look.js";
 import { askAgain } from "./reading/acts.js";
 import { intake } from "./reading/intake.js";
 import "./reading/panel.js";
@@ -169,12 +168,6 @@ addEventListener("popstate", () => {
   if (!history.state?.refused) taking.clear();
 });
 applyTheme();
-applyLook();
-// What a look adds to the page is drawn, or goes.
-addEventListener("look", () => {
-  home?.show(screen(known, appCommand()));
-  viewer?.redraw();
-});
 darkSystem.addEventListener("change", () => home?.show(screen(known, appCommand())));
 // The address of another start, opened in this tab, changes only the fragment.
 addEventListener("hashchange", () => {

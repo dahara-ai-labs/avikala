@@ -154,7 +154,7 @@ function acts(told) {
       : html`<button class="button plain" type="button" @click=${showLarger}>
           ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
           ${hint(desk, "Z")}</button>`;
-  return html`${place("way", chosen, desk)}<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div>${zoom}</div>`;
+  return html`<div class="foot">${place("way", chosen, desk)}<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div>${zoom}</div></div>`;
 }
 
 /** What is said where a mark stands less exactly than it names, or where no place on
@@ -247,16 +247,18 @@ function ofMark(told, finding) {
     </div>
     <p class="reason" dir="auto">${reasonOf(chosen, finding)}</p>
     ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
-    ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
-    ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
-    ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
-    ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
-    ${dealt ? html`<p class="note">${foundIn(finding)}</p>` : nothing}
-    ${notes(told)}
-    ${notRun(told)}
-    ${unjudgedToo(desk, "note")}
+    <div class="notes">
+      ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
+      ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
+      ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
+      ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
+      ${dealt ? html`<p class="note">${foundIn(finding)}</p>` : nothing}
+      ${notes(told)}
+      ${notRun(told)}
+    </div>
     ${chosen && pictured && !chosen.element.whole_page ? peek(chosen.element.box, notRead(chosen.element)) : nothing}
-    ${acts(told)}`;
+    ${acts(told)}
+    ${unjudgedToo(desk, "note")}`;
 }
 
 /** What is said of a part that is chosen and has no mark at hand.

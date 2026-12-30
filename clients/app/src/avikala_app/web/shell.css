@@ -1,5 +1,7 @@
-/* The frame of the app and the home page, as the design draws the first screen
-   (DESIGN.md). The colours, type and spacing are tokens.css's. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is of another element or state. */
+
+/* The frame of the app, what is pressed, and the first screen (DESIGN.md). The
+   colours, type and spacing are tokens.css's. */
 
 *,
 *::before,
@@ -14,7 +16,7 @@ body {
 }
 
 body {
-  background: var(--panel);
+  background: var(--room);
   color: var(--ink);
   font: var(--text-m) / 1.45 var(--sans);
   -webkit-font-smoothing: antialiased;
@@ -52,7 +54,7 @@ ul {
 }
 
 :focus-visible {
-  outline: 2.5px solid var(--ink);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -61,41 +63,49 @@ button {
   color: inherit;
 }
 
+input {
+  accent-color: var(--ink);
+}
+
 /* A place for a part that a later task provides: it takes no room of its own. */
 .place {
   display: contents;
 }
 
+/* What is pressed is a pill, and nothing else is one but the name of a mark. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 36px;
-  padding: 0 14px;
-  border: 1.5px solid var(--ink);
-  border-radius: 0;
-  background: transparent;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--quiet);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   transition:
     background var(--quick) var(--ease),
-    color var(--quick) var(--ease);
+    scale 120ms var(--ease);
 
   &:hover {
-    background: var(--hover);
+    background: var(--quiet-over);
   }
 
   &:active {
-    background: var(--line);
+    scale: 0.96;
   }
 
   &.plain {
-    border-color: transparent;
-    font-weight: 500;
+    background: transparent;
+
+    &:hover {
+      background: var(--quiet);
+    }
   }
 
   &.icon {
@@ -106,17 +116,35 @@ button {
   &.main {
     background: var(--ink);
     color: var(--on-ink);
+    font-weight: 600;
 
     &:hover {
-      background: color-mix(in srgb, var(--ink) var(--pressed, 82%), var(--on-ink));
+      background: var(--main-over);
     }
   }
 
   &:disabled {
-    color: var(--ink-2);
-    border-color: var(--line);
-    cursor: default;
     background: transparent;
+    color: var(--ink-3);
+    cursor: default;
+    scale: 1;
+  }
+}
+
+/* The key of a button, for who looks for it. */
+kbd {
+  min-width: 18px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentcolor 13%, transparent);
+  font: 500 0.75rem / 1 var(--sans);
+  text-align: center;
+
+  .button & {
+    min-width: 0;
+    padding: 0;
+    background: none;
+    opacity: 0.78;
   }
 }
 
@@ -167,22 +195,30 @@ svg.icon {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  /* Between the edge of the window and all that lies on the desk. */
+  --edge: clamp(16px, 4vw, 56px);
+  --knock: var(--room);
 }
 
 .home .masthead {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   column-gap: 6px;
-  min-height: 68px;
-  padding: 0 16px 0 clamp(16px, 4vw, 56px);
-  border-bottom: 2px solid var(--ink);
+  min-height: 64px;
+  padding: 0 16px 0 var(--edge);
+  background: var(--glass);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
 
   /* The names in colour, here alone: beside a document a colour is a mark. */
   .logo {
     flex: none;
-    width: 230px;
+    width: 200px;
     margin-right: 22px;
     aspect-ratio: 1695.46 / 206;
     background: var(--logo) center / contain no-repeat;
@@ -201,6 +237,8 @@ svg.icon {
     gap: 9px;
     align-items: center;
     min-width: 0;
+    color: var(--ink-2);
+    font-size: 0.875rem;
   }
 
   /* Its own line, as wide as the masthead: it is never to be missed. */
@@ -208,40 +246,29 @@ svg.icon {
     order: 9;
     width: 100%;
     margin-bottom: 8px;
-    padding: 7px 12px;
+    padding: 8px 16px;
+    border-radius: var(--soft);
     background: var(--ink);
-    color: var(--panel);
+    color: var(--on-ink);
     font-size: var(--text-s);
     overflow-wrap: anywhere;
   }
 }
 
-/* A document that is refused: the cover is the field of what was not read. */
-.cover.refused {
-  background: var(--field);
-
-  h1 {
-    font-family: var(--display);
-    font-size: clamp(2.5rem, 7.6vw, 8rem);
-    line-height: 0.94;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-  }
-}
+/* --- What the app says before there is a document: a headline and one thing to do --- */
 
 .cover {
   flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: center;
-  gap: 22px;
-  padding: 34px clamp(16px, 4vw, 56px);
+  gap: 24px;
+  padding: 34px var(--edge);
 
-  /* biome-ignore lint/style/noDescendingSpecificity: the refused one is above. */
   h1 {
     font-family: var(--display);
-    font-size: clamp(3.25rem, min(12.4vw, 22dvh), 13rem);
-    line-height: 0.88;
+    font-size: clamp(3.25rem, min(9vw, 14.5dvh), 10.5rem);
+    line-height: 0.9;
     letter-spacing: -0.04em;
   }
 
@@ -255,26 +282,11 @@ svg.icon {
     gap: 22px;
   }
 
-  .cut-70 {
-    font-family: "Redaction 70", var(--display);
-  }
-
-  .cut-50 {
-    font-family: "Redaction 50", var(--display);
-  }
-
-  .cut-35 {
-    font-family: "Redaction 35", var(--display);
-  }
-
-  .cut-0 {
-    font-family: var(--display);
-  }
-
   .lead {
+    max-width: 40em;
+    color: var(--ink-2);
     font-size: clamp(1.125rem, 1.5vw, 1.375rem);
     line-height: 1.42;
-    max-width: 40em;
     text-wrap: pretty;
     overflow-wrap: anywhere;
   }
@@ -284,6 +296,14 @@ svg.icon {
     flex-wrap: wrap;
     align-items: center;
     gap: 12px 22px;
+    margin-top: 6px;
+    color: var(--ink-2);
+    font-size: var(--text-l);
+  }
+
+  .button.main {
+    min-height: 48px;
+    padding: 0 26px;
     font-size: var(--text-l);
   }
 
@@ -291,38 +311,201 @@ svg.icon {
     display: flex;
     flex-wrap: wrap;
     align-items: stretch;
-    border: 2px solid var(--ink);
     max-width: 100%;
+    border-radius: 12px;
+    background: var(--sheet);
+    color: var(--ink);
+    overflow: hidden;
 
     code {
       min-width: 0;
-      font: 1.0625rem / 46px var(--mono);
-      padding: 0 18px;
+      font: 1.0625rem / 48px var(--mono);
+      padding: 0 20px;
       overflow-x: auto;
       white-space: nowrap;
     }
 
     .button {
       flex: 1 0 auto;
-      border-width: 0 0 0 2px;
-      min-height: 46px;
+      min-height: 48px;
+      border-radius: 0;
     }
   }
 }
 
-/* The documents, under the cover, as the contents of a shelf. */
-.issues {
-  flex: none;
-  padding: 16px clamp(16px, 4vw, 56px) 30px;
-  background: var(--ground);
+/* A document that is refused: the cover is what was blacked out. */
+.cover.refused {
+  h1 {
+    font-size: clamp(2.5rem, min(6vw, 14dvh), 6.5rem);
+    line-height: 0.96;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
 
-  & > div {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 4px 16px;
-    margin-bottom: 14px;
+/* The headline comes out of what cannot be made out into clean letters, once, in
+   about a second (home.js). */
+[data-focusing] .cover.takes h1 span {
+  animation: focus 900ms step-end both;
+
+  &:nth-of-type(n + 2) {
+    animation-delay: 80ms;
+  }
+
+  &:nth-of-type(n + 3) {
+    animation-delay: 160ms;
+  }
+
+  &:nth-of-type(n + 4) {
+    animation-delay: 240ms;
+  }
+
+  &:nth-of-type(n + 5) {
+    animation-delay: 320ms;
+  }
+}
+
+@keyframes focus {
+  0% {
+    font-family: "Redaction 70", "Redaction", serif;
+  }
+
+  34% {
+    font-family: "Redaction 50", "Redaction", serif;
+  }
+
+  67% {
+    font-family: "Redaction 35", "Redaction", serif;
+  }
+
+  100% {
+    font-family: "Redaction", serif;
+  }
+}
+
+/* --- The first screen: the documents lie on the desk below the words, and the one to
+   open next, a person's latest or else our first sample, is the large one --- */
+
+.spread,
+.issues {
+  --columns: 6;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  column-gap: clamp(20px, 2.2vw, 36px);
+  padding-inline: var(--edge);
+}
+
+.spread {
+  flex: 1 0 auto;
+  grid-template-rows: 1fr;
+  padding-block: 12px 40px;
+
+  .cover {
+    grid-column: 1 / -3;
+    grid-row: 1;
+    padding: 12px 0 36px;
+  }
+
+  /* With no document to lie beside it, it has the whole width. */
+  &:not(:has(.issues li)) .cover {
+    grid-column: 1 / -1;
+  }
+
+  .issues {
+    display: contents;
+  }
+
+  .issues > .about-shelf {
+    grid-column: 1 / -3;
+    grid-row: 2;
+  }
+
+  .issues li:first-child {
+    grid-column: -3 / -1;
+    grid-row: 1 / span 5;
+
+    .front {
+      grid-row: 1 / span 3;
+      align-self: end;
+      aspect-ratio: 1 / 1.34;
+      max-height: max(280px, 100dvh - 260px);
+    }
+
+    .what {
+      grid-row: 4;
+    }
+
+    .bin {
+      grid-row: 5;
+    }
+
+    strong {
+      font-size: 1.625rem;
+    }
+  }
+}
+
+.cover.refused.field {
+  .spread & {
+    align-content: center;
+    margin-bottom: 40px;
+    padding: 40px;
+    border-radius: var(--cut-corner);
+  }
+}
+
+/* A document alone has its shelf's name above it, and the words stand beside both. */
+@media (min-width: 900px) {
+  .spread:has(.issues li:only-child) {
+    grid-template-rows: auto auto auto 1fr;
+
+    .cover {
+      grid-row: 1 / span 4;
+    }
+
+    .issues > .about-shelf {
+      grid-column: -3 / -1;
+      grid-row: 1;
+      padding-top: 12px;
+    }
+
+    .issues li {
+      grid-row: 2 / span 3;
+
+      .front {
+        grid-row: 1;
+        max-height: max(280px, 100dvh - 340px);
+      }
+
+      .what {
+        grid-row: 2;
+      }
+
+      .bin {
+        grid-row: 3;
+      }
+    }
+  }
+}
+
+/* Another shelf, below. */
+.home > .issues {
+  flex: none;
+  padding-block: 32px 56px;
+  background: var(--room-deep);
+  --knock: var(--room-deep);
+
+  > .about-shelf {
+    grid-column: 1 / -1;
+  }
+}
+
+.issues {
+  .about-shelf {
+    display: grid;
+    gap: 4px;
+    align-content: end;
+    margin-bottom: 20px;
   }
 
   h2 {
@@ -331,26 +514,37 @@ svg.icon {
   }
 
   ul {
+    display: contents;
+  }
+
+  /* Its picture, its words and its button are rows of the shelf's own, so that the
+     words of all begin on one line. */
+  li,
+  a {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 24px;
-    padding: 0;
+    grid-template: subgrid / minmax(0, 1fr);
+    grid-row: span 3;
+    min-width: 0;
   }
 
   a {
-    display: grid;
-    grid-template-columns: 80px minmax(0, 1fr);
-    gap: 14px;
+    grid-area: 1 / 1 / -1 / -1;
     color: inherit;
     text-decoration: none;
+    border-radius: var(--cut-corner);
   }
 
   .front {
-    height: 104px;
+    position: relative;
+    display: block;
+    align-self: end;
+    width: 100%;
+    aspect-ratio: 1 / 1.2;
+    max-height: max(150px, 24dvh);
     overflow: hidden;
-    background: #fff;
-    box-shadow: var(--paper);
-    transition: translate var(--quick) var(--ease);
+    border-radius: 1px;
+    background: #ffffff;
+    box-shadow: var(--lit);
 
     img {
       display: block;
@@ -361,27 +555,82 @@ svg.icon {
     }
   }
 
-  a:hover .front {
-    translate: 0 -4px;
+  a:hover strong {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
   }
 
   .what {
     display: grid;
     align-content: start;
+    justify-items: start;
     gap: 3px;
     min-width: 0;
+    padding-top: 16px;
   }
 
+  /* The name of a file is another's, in any script and of any length. */
   strong {
-    font: 1.1875rem / 1.12 var(--display);
+    display: -webkit-box;
+    max-width: 100%;
+    font: 1.1875rem / 1.22 var(--display);
     letter-spacing: -0.01em;
+    overflow: hidden;
     overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .state {
+    text-wrap: pretty;
+  }
+
+  /* What kinds of marks it has, before how many. */
+  .kinds {
+    display: inline-flex;
+    gap: 5px;
+    margin-inline-end: 7px;
+    vertical-align: -3px;
+
+    .sign svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  /* On the picture, so that a sample is known for one, and for a way in. */
+  .open {
+    justify-self: start;
+    margin-top: 12px;
+    background: var(--paper-button);
+  }
+
+  .bin {
+    grid-area: 3 / 1;
+    justify-self: start;
+    align-self: start;
+    z-index: 1;
+    margin-top: 4px;
+  }
+
+  li {
+    margin-bottom: 36px;
   }
 }
 
+.home > .issues li {
+  margin-bottom: 28px;
+}
+
 @media (max-width: 1240px) {
-  .issues ul {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .spread,
+  .issues {
+    --columns: 5;
+  }
+
+  .cover h1 {
+    font-size: clamp(3rem, min(8vw, 14.5dvh), 7rem);
   }
 }
 
@@ -391,7 +640,7 @@ svg.icon {
     padding-inline: 16px 8px;
 
     .logo {
-      width: 180px;
+      width: 160px;
       margin-right: auto;
     }
 
@@ -400,15 +649,67 @@ svg.icon {
     .engine {
       flex-basis: 100%;
       order: 8;
-      padding-bottom: 12px;
+      padding-bottom: 10px;
       font-size: var(--text-s);
       min-height: 1lh;
       box-sizing: content-box;
     }
   }
 
+  .spread,
+  .issues {
+    --columns: 2;
+    column-gap: 20px;
+  }
+
+  .issues .front {
+    max-height: none;
+  }
+
+  .spread {
+    grid-template-rows: none;
+    padding-block: 8px 32px;
+
+    .cover {
+      grid-column: 1 / -1;
+      gap: 18px;
+      padding: 24px 0 40px;
+    }
+
+    .issues > .about-shelf {
+      grid-column: 1 / -1;
+    }
+
+    .issues li:first-child {
+      grid-column: 1 / -1;
+      grid-row: span 3;
+
+      .front {
+        grid-row: 1;
+        aspect-ratio: 1 / 0.82;
+        max-height: 60dvh;
+      }
+
+      .what {
+        grid-row: 2;
+      }
+
+      .bin {
+        grid-row: 3;
+      }
+    }
+  }
+
   .cover h1 {
-    font-size: 19vw;
+    font-size: min(19vw, 24dvh, 6.5rem);
+  }
+
+  .cover.refused h1 {
+    font-size: min(12vw, 18dvh, 4.5rem);
+  }
+
+  .spread .cover.refused.field {
+    padding: 28px 22px;
   }
 
   /* A long command breaks, with its button under it. */
@@ -420,18 +721,19 @@ svg.icon {
       padding-block: 10px;
       white-space: pre-wrap;
     }
-
-    .button {
-      border-width: 2px 0 0;
-    }
   }
+}
 
-  .cover.refused h1 {
-    font-size: 13vw;
+/* Without blur, or where less of it is asked for, a bar is whole. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass: var(--room);
   }
+}
 
-  .issues ul {
-    grid-template-columns: minmax(0, 1fr);
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--room);
   }
 }
 
@@ -449,8 +751,12 @@ svg.icon {
 }
 
 @media (forced-colors: active) {
+  .button {
+    border: 1px solid;
+  }
+
   .button.main {
-    border: 2px solid;
+    border-width: 2px;
   }
 
   .sign {

@@ -44,7 +44,6 @@ import { arrangeOne, oneView } from "./marks/one.js";
 import "./marks/masthead.js";
 import { nearList } from "./marks/near.js";
 import "./marks/overview.js";
-import { gallery } from "./look/look.js";
 import { where } from "./marks/where.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
@@ -69,7 +68,7 @@ import { cutText, LIMITS } from "./text/limits.js";
 import { marked } from "./text/marked.js";
 import { markScrollers } from "./text/scroll.js";
 import { pageText } from "./text/text.js";
-import { darkSystem, themeButton } from "./theme.js";
+import { darkSystem, themeButton, themeLine } from "./theme.js";
 import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
@@ -153,7 +152,7 @@ const counted = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
  * @param {() => void} options.noKey The key is refused.
  * @param {Asked} options.asked
  * @param {() => void} options.reopen Open the document anew, the page staying.
- * @returns {{ leave: () => void, show: (asked: Asked) => void, redraw: () => void }}
+ * @returns {{ leave: () => void, show: (asked: Asked) => void }}
  */
 export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   const leaving = new AbortController();
@@ -1071,11 +1070,15 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
           <div class="place" data-place="downloads">${place("downloads", opened, given)}</div>
           <div class="place" data-place="keys">${place("keys", opened, given)}</div>
           ${themeButton(refresh)}
-          ${
-            gallery() && shown?.source === "library" && shown.state === "finished"
-              ? aboutDocument(shown, own.acts, own.said.notice, own.said.doing)
-              : nothing
-          }
+          ${aboutDocument({
+            document: readHere(opened) ? opened : undefined,
+            acts: own.acts,
+            notice: own.said.notice,
+            doing: own.said.doing,
+            narrow: html`${themeLine(refresh)}
+              <button class="button plain narrow-act" type="button"
+                @click=${given.showKeys}>${icon("keys")} Keys</button>`,
+          })}
         </div>
       </header>
       <nav class="switch tabs" aria-label="What to show">
@@ -1185,14 +1188,14 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   const readingNow = () =>
     shown ? readingPanel({ document: shown, ...own.said, acts: own.acts }) : undefined;
 
-  /** Whether they stand below the text too: in the gallery they have a place of
-   * their own above both views, and only a reading with a part missing asks for more.
-   * @param {DocumentShape} opened */
-  const beside = (opened) => !gallery() || opened.findings.failed > 0;
+  /** Whether a document was read here to its end. @param {DocumentShape} opened */
+  const readHere = (opened) =>
+    opened.source === "library" && opened.state === "finished";
 
-  /** What can be done with a whole document of the library. */
+  /** What can be done with a whole document of the library is above both views; below
+   * the text it stands only where a part is missing, which asks for more. */
   const actsNow = () =>
-    shown?.source === "library" && shown.state === "finished" && beside(shown)
+    shown && readHere(shown) && shown.findings.failed
       ? finishedActs(shown, own.acts, own.said.notice, own.said.doing)
       : undefined;
 
@@ -2827,6 +2830,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       // A table's picture is cut to whole rows, by its box as it is.
       const tabled = element.blocks.some((one) => one.kind === "table");
       const box = tabled ? element.box : padded(element.box, frame);
+      // Before they are measured, as only one half is shown.
+      if (block?.kind === "table" && current)
+        namedHalf(node, block.table, changedColumn(element) ?? current.columns?.[0]);
       // The pictures are measured without their heights, and the panel, which is
       // shorter meanwhile, would be left scrolled less far.
       const at = node.scrollTop;
@@ -2845,8 +2851,6 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       }
       fitPeek(node);
       node.scrollTop = at;
-      if (block?.kind === "table" && current)
-        namedFirst(node, block.table, changedColumn(element) ?? current.columns?.[0]);
     }
     // The way on stays in sight where the person is at it, also as a save that
     // arrives later adds to what is said.
@@ -2871,7 +2875,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         (one) => one.getBoundingClientRect().height,
       )
     );
-    const way = panel.querySelector(".way")?.getBoundingClientRect().height ?? 0;
+    const way = panel.querySelector(".foot")?.getBoundingClientRect().height ?? 0;
     // Whatever else is gone to stays clear of the foot too.
     panel.style.setProperty("scroll-padding-bottom", `${way}px`);
     const room = panel.clientHeight - way;
@@ -2946,27 +2950,22 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   }
 
   /**
-   * Where the two halves of a wide table's picture do not both fit in the window,
-   * show first the one that holds the cell that is named, or else the figures,
-   * which are what a person came for.
+   * On a phone one half of a wide table's picture is shown, twice as large: the one
+   * that holds the cell that is named, or else the figures, which are what a person
+   * came for. The row's name is in the panel's own words.
    *
    * @param {HTMLElement} node The panel.
    * @param {import("./types.js").Table} table
    * @param {number | undefined} column The named one.
    */
-  function namedFirst(node, table, column) {
-    const peek = node.querySelector(".peek.broad");
-    if (!peek) return;
-    peek.classList.remove("right-first");
-    const second = peek.querySelector(".half.right");
-    if (!second || second.getBoundingClientRect().bottom <= innerHeight) return;
+  function namedHalf(node, table, column) {
     // Which half a column is in is not known: figures stand to the right.
     const figured = figureColumns(table);
     const right =
       column === undefined
         ? figured.size > 0
         : figured.has(column) || column - 1 >= table.columns / 2;
-    peek.classList.toggle("right-first", right);
+    node.querySelector(".peek.broad")?.classList.toggle("right-first", right);
   }
 
   /** Fit the whole of a part that was not read into the panel's picture, and say
@@ -3162,11 +3161,5 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       document.title = "Avikala";
     },
     show: showView,
-    /** Everything drawn again, as after a change of the look. */
-    redraw: () => {
-      if (!shown) return;
-      refresh();
-      drawOne();
-    },
   };
 }

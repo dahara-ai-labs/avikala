@@ -24,7 +24,6 @@ import {
   unanswered,
 } from "./corrections/held.js";
 import { failureNotes, onFailure } from "./downloads/failed.js";
-import { gallery, look } from "./look/look.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
@@ -42,13 +41,12 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 // How often the list is asked for while something on it may change.
 const AGAIN = 1000;
+// What is said of the samples.
+const OURS = "Our own documents, with what a reader might have read written by hand.";
 const TAKEN = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
 
-// The headline comes into focus as it is read, from left to right: its parts are
-// set in cuts of the face that break up less and less, the last one whole.
-const CUTS = ["cut-70", "cut-50", "cut-35", "cut-0"];
-
-// In the gallery that is a motion, once as the app opens, that ends in clean letters.
+// The headline comes into focus, out of cuts of its face that break up less and less:
+// once, as the app opens, and in clean letters after that (shell.css).
 let focused = false;
 
 /** Have the headline come into focus, once its cuts are there to be shown. */
@@ -68,17 +66,31 @@ async function focusOnce() {
 }
 
 /** @param {string[][]} title */
-function heading(title) {
-  let left = title.flat().filter((part) => part !== BREAK).length;
-  const cut = () => CUTS[Math.max(0, CUTS.length - left--)];
-  return html`<h1 aria-label=${headline(title)}>${title.map(
+const heading = (title) =>
+  html`<h1 aria-label=${headline(title)}>${title.map(
     (parts, at) =>
       html`${at > 0 ? html`<br />` : nothing}${parts.map((part) =>
         part === BREAK
           ? html`<br class="narrow" />`
-          : html`<span class=${cut()} aria-hidden="true">${part}</span>`,
+          : html`<span aria-hidden="true">${part}</span>`,
       )}`,
   )}</h1>`;
+
+// The kinds of marks that are shown by their signs on the list, the first of them
+// the most pressing.
+const SHOWN = /** @type {const} */ (["failed", "does_not_add_up", "doubtful"]);
+
+/** The signs of what a document holds, before the words that say it.
+ * @param {Listed} listed */
+function kinds({ findings, corrected, state }) {
+  const found = SHOWN.filter(
+    (kind) => findings[kind] > 0 || (kind === "failed" && state === "failed"),
+  );
+  const all = [...found, ...(corrected?.changed ? ["corrected"] : [])];
+  if (!all.length) return nothing;
+  return html`<span class="kinds">${all.map((kind) =>
+    sign(/** @type {Parameters<typeof sign>[0]} */ (kind)),
+  )}</span>`;
 }
 
 /**
@@ -141,21 +153,10 @@ export function openHome({ container, key, send, give, given }) {
   const chooseButton = (words) =>
     html`<button class="button main" type="button" @click=${choose}>${words}</button>`;
 
-  /** The first sample, large, in the light, and the way into it. */
-  function lit() {
-    const first = documents.find((one) => one.source === "recording");
-    if (look() !== "b" || !first) return nothing;
-    return html`<a class="lit" href=${`#doc=${encodeURIComponent(first.id)}`}>
-      <span class="button">Open this sample</span>
-      <span class="front"><img alt="" data-document=${first.id} data-wide="1100"
-        hidden /></span></a>`;
-  }
-
   /** @param {Cover} cover */
   function coverPage({ title, lead, command, note, choose: chooses }) {
     return html`<main class=${chooses ? "cover takes" : "cover"}>
       ${heading(title)}
-      ${chooses ? lit() : nothing}
       ${lead ? html`<p class="lead">${lead}</p>` : nothing}
       ${chooses ? html`<div class="how">${chooseButton("Choose a file")}<p>${note}</p></div>` : nothing}
       ${
@@ -246,23 +247,26 @@ export function openHome({ container, key, send, give, given }) {
     return found.kind === "ok" ? found.value.documents.map((one) => one.id) : null;
   }
 
-  /** @param {Listed} listed */
-  function entry(listed) {
+  /** @param {Listed} listed @param {boolean} large Whether it is the one that lies
+   * beside the headline. */
+  function entry(listed, large) {
     const about = [
       listed.pages ? `${listed.pages} ${listed.pages === 1 ? "page" : "pages"}` : "",
       listed.read_by?.shape === "single-stage" ? "read whole" : "",
     ].filter(Boolean);
+    const sample = listed.source === "recording";
     return html`<li>
       <a href=${`#doc=${encodeURIComponent(listed.id)}`}>
         <span class="front"><img alt="" data-document=${listed.id}
-          data-wide=${gallery() ? 560 : 200} hidden /></span>
+          data-wide=${large ? 1100 : 560} hidden /></span>
         <span class="what">
           <strong dir="auto">${marked(listed.name)}</strong>
           <span class="quiet">${about.join(", ")}</span>
-          <span class="state">${listedWords({
+          <span class="state">${kinds(listed)}${listedWords({
             ...listed,
             unsaved: behind.has(listed.id),
           })}</span>
+          ${large && sample ? html`<span class="button open">Open this sample</span>` : nothing}
         </span>
       </a>
       ${
@@ -274,17 +278,18 @@ export function openHome({ container, key, send, give, given }) {
     </li>`;
   }
 
-  /** @param {string} title @param {Listed[]} listed @param {unknown} [note] */
-  function shelf(title, listed, note) {
+  /** @param {string} title @param {Listed[]} listed @param {unknown} note
+   * @param {boolean} first Whether it is the shelf below the headline. */
+  function shelf(title, listed, note, first) {
     if (listed.length === 0) return nothing;
     return html`<section class="issues" aria-label=${title}>
-      <div>
+      <div class="about-shelf">
         <h2>${title}</h2>
         ${note ? html`<p class="quiet">${note}</p>` : nothing}
+        ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+        ${deleting && title !== "Samples" ? html`<p class="notice" role="status">Deleting…</p>` : nothing}
       </div>
-      ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
-      ${deleting && title !== "Samples" ? html`<p class="notice" role="status">Deleting…</p>` : nothing}
-      <ul>${listed.map(entry)}</ul>
+      <ul role="list">${listed.map((one, at) => entry(one, first && at === 0))}</ul>
     </section>`;
   }
 
@@ -369,15 +374,17 @@ export function openHome({ container, key, send, give, given }) {
         ${unsaved()}
         ${refused()}
         ${wayBack()}
-        ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
           silent
             ? html`<p class="silent notice" role="status">The app does not answer.
               This page asks again.</p>`
             : nothing
         }
-        ${shelf("Your documents", own, keptNote(own))}
-        ${shelf("Samples", samples, "Our own documents, with what a reader might have read written by hand.")}
+        <div class="spread">
+          ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
+          ${own.length ? shelf("Your documents", own, keptNote(own), true) : shelf("Samples", samples, OURS, true)}
+        </div>
+        ${own.length ? shelf("Samples", samples, OURS, false) : nothing}
       </div>`,
       container,
     );
@@ -469,7 +476,7 @@ export function openHome({ container, key, send, give, given }) {
     list();
   });
   list();
-  if (look() === "b") focusOnce();
+  focusOnce();
 
   return {
     /** @param {Screen} next */

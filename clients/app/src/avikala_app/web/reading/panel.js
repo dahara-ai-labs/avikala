@@ -102,26 +102,35 @@ export const finishedActs = (document, acts, notice, doing) =>
   ${outcome(notice, doing)}`;
 
 /**
- * The same, from a button of its own above both views, which is there at a mark and
- * on a narrow screen too.
+ * What can be done with the document as a whole, behind one button above both views:
+ * it is there at a mark, and on a narrow screen, where it holds the theme and the keys
+ * too, for which there is no room beside it.
  *
- * @param {DocumentShape} document
- * @param {Acts} acts
- * @param {string | undefined} notice
- * @param {string | undefined} doing
+ * @param {object} options
+ * @param {DocumentShape | undefined} options.document One that was read here to its
+ *   end, which can be read again or deleted.
+ * @param {Acts} options.acts
+ * @param {string | undefined} options.notice
+ * @param {string | undefined} options.doing
+ * @param {unknown} options.narrow What is in it on a narrow screen alone.
  */
-export const aboutDocument = (document, acts, notice, doing) =>
-  html`<div class="about">
-    <button class="button plain icon" type="button" aria-label="This document"
-      title="This document" popovertarget="about-document">${icon("more")}</button>
+export const aboutDocument = ({ document, acts, notice, doing, narrow }) =>
+  html`<div class=${document ? "about" : "about narrow-place"}>
+    <button class="button plain icon" type="button" aria-label="More" title="More"
+      popovertarget="about-document">${icon("more")}</button>
     <div id="about-document" popover @click=${(/** @type {Event} */ event) =>
       /** @type {HTMLElement} */ (event.currentTarget).hidePopover()}>
-      <button class="button plain" type="button" @click=${() => acts.read(document)}
-        >${icon("again")} Read it again</button>
-      <button class="button plain" type="button" @click=${acts.remove}
-        >${icon("bin")} Delete</button>
+      ${
+        document
+          ? html`<button class="button plain" type="button"
+              @click=${() => acts.read(document)}>${icon("again")} Read it again</button>
+            <button class="button plain" type="button" @click=${acts.remove}
+              >${icon("bin")} Delete</button>`
+          : nothing
+      }
+      ${narrow}
     </div>
-    ${outcome(notice, doing)}
+    ${document ? outcome(notice, doing) : nothing}
   </div>`;
 
 provide("progress", (context) => {

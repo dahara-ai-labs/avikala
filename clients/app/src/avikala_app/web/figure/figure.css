@@ -3,6 +3,7 @@
 .read .picture {
   .crop {
     max-width: 100%;
+    border-radius: var(--cut-corner);
     outline: 1px solid var(--line);
     background: #fff;
   }
