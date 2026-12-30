@@ -17,12 +17,16 @@ def process(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_server, "jobs", _server.Jobs())
 
 
-@pytest.mark.parametrize("how", ["load", "aload"])
-def test_a_load_through_a_server_works_on_a_selector_loop(
+@pytest.mark.parametrize(
+    "how", ["load", "aload"], ids=["load-holding-it-up", "aload-on-it"]
+)
+def test_a_load_through_a_server_works_from_a_selector_loop(
     tmp_path: Path, how: str
 ) -> None:
     """Windows has two kinds of event loop, and a program may have chosen the one
-    that is not its default."""
+    that is not its default. ``aload`` asks the server from that loop; ``load``
+    holds it up, and asks from a loop of the system's default kind on a thread of
+    its own."""
 
     async def read(url: str) -> int:
         loader = AvikalaLoader(pdf(tmp_path, "a.pdf"), server=url, auth="none")

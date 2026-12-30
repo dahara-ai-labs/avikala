@@ -40,7 +40,7 @@ from prometheus_client.openmetrics.parser import (
 from avikala.result import Result
 from langchain_avikala import AvikalaLoader, DocumentNotReadError, _server
 from langchain_avikala._pieces import Mode, pieces
-from langchain_support import pdf
+from langchain_support import assert_the_text_is_the_result_s, pdf
 
 _NAMES = ("SUCCEEDED", "PARTIAL", "FAILED", "METRICS")
 _GIVEN = {name: os.environ.get(f"AVIKALA_TEST_SERVER_{name}", "") for name in _NAMES}
@@ -152,6 +152,7 @@ def assert_the_shape_of(
     found: list[Document], result: dict[str, Any], mode: Mode
 ) -> None:
     """The pieces against the result's own JSON, apart from the loader's code."""
+    assert_the_text_is_the_result_s(found, result, mode)
     assert {piece.metadata["pages"] for piece in found} == {len(result["pages"])}
     assert {piece.metadata["schema_version"] for piece in found} == {
         result["schema_version"]
@@ -173,19 +174,33 @@ def assert_the_shape_of(
         ] == [element["id"] for element in ordered]
 
 
-def accepted(servers: dict[str, str]) -> float:
-    """The submissions that the server of the ``succeeded`` outcome has made a
-    job for, by its own count."""
+def counted(servers: dict[str, str], name: str, **labels: str) -> float:
+    """What the server of the ``succeeded`` outcome has counted under ``name``
+    with ``labels``, by its metrics."""
     said = asked(servers["metrics"], "/metrics").text
     assert "avikala_api_job_store_up 1" in said.splitlines()
     return sum(
         sample.value
         for family in text_string_to_metric_families(said)
         for sample in family.samples
-        if sample.name == "avikala_api_request_seconds_count"
-        and sample.labels.get("operation") == "submitDocument"
-        and sample.labels.get("status") == "202"
+        if sample.name == name and labels.items() <= sample.labels.items()
     )
+
+
+def accepted(servers: dict[str, str]) -> float:
+    """The submissions that it has made a job for."""
+    return counted(
+        servers,
+        "avikala_api_request_seconds_count",
+        operation="submitDocument",
+        status="202",
+    )
+
+
+def turned_down(servers: dict[str, str], reason: str) -> float:
+    """The submissions that it has answered without a job for ``reason``."""
+    name = "avikala_api_submissions_refused_total"
+    return counted(servers, name, reason=reason)
 
 
 # A document that is read.
@@ -348,6 +363,8 @@ def test_after_refused_documents_the_next_one_is_read(
     servers: dict[str, str], tmp_path: Path
 ) -> None:
     before = accepted(servers)
+    codes = ["unreadable_document", "too_many_pages", "unsupported_document_type"]
+    refusals = [turned_down(servers, code) for code in codes]
     paths = [
         refused(tmp_path, "encrypted.pdf"),
         refused(tmp_path, "too many pages"),
@@ -359,11 +376,11 @@ def test_after_refused_documents_the_next_one_is_read(
     found = loader(servers["succeeded"], paths, on_error="mark").load()
 
     marked, read = found[:3], found[3:]
-    assert [piece.metadata["error"] for piece in marked] == [
-        "unreadable_document",
-        "too_many_pages",
-        "unsupported_document_type",
-    ]
+    assert [piece.metadata["error"] for piece in marked] == codes
+    # The server turned down the first two, and was never sent the third.
+    now = [turned_down(servers, code) for code in codes]
+    assert [after - was for after, was in zip(now, refusals, strict=True)] == [1, 1, 0]
+    assert marked[2].metadata["remarks"] == "the document is not a PDF, PNG or JPEG"
     assert read
     for piece in read:
         assert piece.metadata["source"] == TWO_PAGES

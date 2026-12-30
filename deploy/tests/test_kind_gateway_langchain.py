@@ -33,6 +33,7 @@ from kind_jobs import (
 from kind_support import scale, unfinished, wait_until
 from langchain_avikala import AvikalaLoader, LoaderSetupError, _server
 from langchain_avikala._pieces import pieces
+from langchain_support import assert_the_text_is_the_result_s
 
 pytestmark = pytest.mark.kubernetes
 
@@ -103,8 +104,10 @@ def test_the_loader_reads_a_document_over_tls_with_an_api_key(
     with api_client() as api:
         job = api.get(f"/v1/jobs/{job_id}").json()
         assert_succeeded(api, job)
-        answer = api.get(f"/v1/jobs/{job_id}/result").content
-    result = Result.model_validate_json(answer)
+        answer = api.get(f"/v1/jobs/{job_id}/result")
+    # The text against the result's own JSON, with none of the loader's code.
+    assert_the_text_is_the_result_s(found, answer.json(), "page")
+    result = Result.model_validate_json(answer.content)
     sha = hashlib.sha256(document.read_bytes()).hexdigest()
     expected = pieces(result, source=source, sha=sha, mode="page")
     assert [piece.metadata["page"] for piece in found] == [1, 2]
