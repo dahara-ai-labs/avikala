@@ -561,7 +561,13 @@ class Kept:
                 result = made.model_dump_json().encode()
             gaps = self._gaps()
             if self.marking is told:
-                return Held(result, sha256, self.about.name, gaps=gaps)
+                return Held(
+                    result,
+                    sha256,
+                    self.about.name,
+                    gaps=gaps,
+                    document=self._library.keep.file(self.key, DOCUMENT),
+                )
 
     async def shown_page(self, number: int) -> Page | None:
         """What is shown of a page, without its findings."""

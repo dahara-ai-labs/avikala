@@ -1,0 +1,306 @@
+"""The pictures of a document as files (#372): one by itself, all of them in a
+zip, and the Markdown beside them that links them, cut, named and listed as
+``avikala parse --figures`` does it."""
+
+import io
+import json
+import sys
+import zipfile
+from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from avikala.pipeline.figure_files import figure_links, save_figures
+from avikala.result import Result
+from avikala_app import downloads
+from avikala_app.engine import EngineAddress
+from certificate import BOXES, EMBLEM, LOGO, PHOTO, certificate, document, parts
+from document_support import STANDIN_READING, scripted
+from engine_support import standin_engine
+from findings_support import answered, change, corrected, opened_document, put
+from library_support import taken, until
+from opened_support import element, files, pdf
+from test_app_downloads import download, saved_as
+from webapp_support import Answer, Running, running
+
+_NAMES = ["p1-1.png", "p1-3.png", "p1-5.png"]
+
+
+@contextmanager
+def _opened(written: tuple[Path, Path]) -> Generator[Running]:
+    """The app with this document and result, once it has opened them."""
+    with running(opened=written) as app:
+        opened_document(app)
+        yield app
+
+
+def _zip(answer: Answer) -> dict[str, bytes]:
+    assert answer.status == 200, answer.body
+    with zipfile.ZipFile(io.BytesIO(answer.body)) as held:
+        return {one: held.read(one) for one in held.namelist()}
+
+
+def _told(answer: Answer) -> str:
+    [said] = answer.headers["avikala-pictures"]
+    return said
+
+
+def _picture(app: Running, identifier: str, document: str = "opened") -> Answer:
+    return app.call(f"/api/documents/{document}/pictures/{identifier}")
+
+
+def _colour(data: bytes) -> tuple[int, int, int]:
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    found = image.getpixel((image.width // 2, image.height // 2))
+    assert isinstance(found, tuple)
+    return found[0], found[1], found[2]
+
+
+def _close(a: tuple[int, int, int], b: tuple[int, int, int]) -> bool:
+    return all(abs(x - y) < 6 for x, y in zip(a, b, strict=True))
+
+
+def _of_the_command(document: Path, result: Path, folder: Path) -> dict[str, bytes]:
+    """What ``avikala parse --figures`` writes of the same document."""
+    read = Result.model_validate_json(result.read_bytes())
+    save_figures(document.read_bytes(), read, folder)
+    return {one.name: one.read_bytes() for one in folder.iterdir()}
+
+
+def test_the_screen_says_how_many_pictures_there_are(tmp_path: Path) -> None:
+    with _opened(certificate(tmp_path, pages=2)) as app:
+        found = answered(app, "/api/documents/opened/downloads")
+
+    assert found["pictures"] == 6
+    assert "pictures_note" not in found
+    assert "no_pictures" not in found
+
+
+def test_the_zip_of_pictures_is_what_the_command_saves(tmp_path: Path) -> None:
+    document, result = certificate(tmp_path)
+    expected = _of_the_command(document, result, tmp_path / "command")
+
+    with _opened((document, result)) as app:
+        made = download(app, "opened", "pictures")
+
+    assert _zip(made) == expected
+    assert sorted(expected) == ["figures.json", *_NAMES]
+    assert saved_as(made) == "certificate (pictures).zip"
+    assert made.headers["content-type"] == ["application/zip"]
+    assert _told(made) == "saved=3; of=3"
+
+
+def test_the_markdown_beside_the_pictures_links_them_as_the_command_does(
+    tmp_path: Path,
+) -> None:
+    document, result = certificate(tmp_path)
+    pictures = _of_the_command(document, result, tmp_path / "command" / "figures")
+    read = Result.model_validate_json(result.read_bytes())
+    saved = save_figures(document.read_bytes(), read, tmp_path / "again")
+    links = figure_links(saved, tmp_path / "again", tmp_path / "text.md")
+
+    with _opened((document, result)) as app:
+        made = _zip(download(app, "opened", "markdown_pictures"))
+        plain = download(app, "opened", "markdown").body.decode()
+
+    assert sorted(made) == [
+        "certificate.md",
+        "figures/figures.json",
+        *(f"figures/{one}" for one in _NAMES),
+    ]
+    assert {one: made[f"figures/{one}"] for one in pictures} == pictures
+    text = made["certificate.md"].decode()
+    assert list(links) == ["p1-1", "p1-3", "p1-5"]
+    for name in _NAMES:
+        assert f"](figures/{name})" in text
+    assert "](" not in plain
+    # Nothing but the links differs.
+    for name in _NAMES:
+        text = text.replace(f"](figures/{name})", "]")
+    assert text.count("![") == 0
+    assert plain.splitlines()[:3] == text.splitlines()[:3]
+
+
+def test_one_picture_is_had_by_itself(tmp_path: Path) -> None:
+    document, result = certificate(tmp_path, pages=2)
+    expected = _of_the_command(document, result, tmp_path / "command")
+
+    with _opened((document, result)) as app:
+        made = [_picture(app, one) for one in ("p1-1", "p1-3", "p2-5")]
+        title = _picture(app, "p1-2")
+        nothing = _picture(app, "p9-9")
+
+    assert [one.status for one in made] == [200, 200, 200]
+    assert [saved_as(one) for one in made] == [
+        "certificate (page 1, picture 1).png",
+        "certificate (page 1, picture 2).png",
+        "certificate (page 2, picture 3).png",
+    ]
+    assert [one.headers["content-type"] for one in made] == [["image/png"]] * 3
+    assert [one.body for one in made] == [
+        expected[one] for one in ("p1-1.png", "p1-3.png", "p2-5.png")
+    ]
+    colours = [_colour(one.body) for one in made]
+    assert all(map(_close, colours, [LOGO, PHOTO, EMBLEM]))
+    assert (title.status, nothing.status) == (404, 404)
+
+
+def test_no_name_is_made_of_what_was_read(tmp_path: Path) -> None:
+    found = parts()
+    found[0]["id"] = "../../Specimen certificate"
+    found[2]["text"] = "Awarded/to:nobody"
+    document, result = files(
+        tmp_path, certificate(tmp_path)[0].read_bytes(), found, "what? a:b.pdf"
+    )
+
+    with _opened((document, result)) as app:
+        made = download(app, "opened", "markdown_pictures")
+        one = _picture(app, "p1-3")
+
+    assert saved_as(made) == "what- a-b (with pictures).zip"
+    assert saved_as(one) == "what- a-b (page 1, picture 2).png"
+    names = sorted(_zip(made))
+    assert "what- a-b.md" in names
+    assert all(".." not in one and "Specimen" not in one for one in names)
+
+
+@pytest.mark.parametrize(
+    ("limit", "value", "why"),
+    [("PICTURE_BYTES", 2000, "size"), ("PICTURE_TIME", 0.0, "time")],
+)
+def test_what_a_limit_leaves_out_is_named_and_said(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    value: float,
+    why: str,
+) -> None:
+    monkeypatch.setattr(downloads, limit, value)
+
+    with _opened(certificate(tmp_path, pages=4)) as app:
+        made = download(app, "opened", "markdown_pictures")
+        alone = download(app, "opened", "pictures")
+
+    held = _zip(made)
+    listed = json.loads(held["figures/figures.json"])
+    saved, left = len(listed["figures"]), len(listed["not_saved"])
+    assert saved + left == 12
+    assert left > 0
+    assert _told(made) == _told(alone) == f"saved={saved}; of=12; why={why}"
+    assert sorted(one for one in held if one.endswith(".png")) == sorted(
+        f"figures/{one['file']}" for one in listed["figures"]
+    )
+    text = held["certificate.md"].decode()
+    said = f"{saved} of 12 pictures are in the folder figures; figures.json there"
+    assert said in text
+
+
+def test_the_markdown_beside_the_pictures_holds_the_corrections(
+    tmp_path: Path,
+) -> None:
+    was = "Awarded to nobody at all."
+    with _opened(certificate(tmp_path)) as app:
+        status, _ = put(app, corrected(app, change("p1-4", was, "Awarded to you.")))
+        assert status == 200
+        made = download(app, "opened", "markdown_pictures")
+        as_read = download(app, "opened", "markdown_pictures", "?as_read=1")
+
+    changed, read = _zip(made), _zip(as_read)
+    assert "Awarded to you." in changed["certificate.md"].decode()
+    assert saved_as(as_read) == "certificate (as read) (with pictures).zip"
+    text = read["certificate (as read).md"].decode()
+    assert was in text
+    assert "Awarded to you." not in text
+    assert "](figures/p1-1.png)" in text
+
+
+def test_a_document_read_here_gives_its_pictures(tmp_path: Path) -> None:
+    steps = [
+        {"open": True},
+        {"elements": parts()},
+        {"done": 1},
+        {"finish": True},
+    ]
+    content = scripted(steps, document())
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url, named=True),
+            command=(sys.executable, STANDIN_READING),
+            folder=tmp_path / "kept",
+        ) as app,
+    ):
+        id_ = taken(app, content, "certificate.pdf")
+        until(app, id_, lambda found: found["state"] == "finished")
+        found = answered(app, f"/api/documents/{id_}/downloads")
+        made = _zip(download(app, id_, "pictures"))
+        one = _picture(app, "p1-5", id_)
+
+    assert found["pictures"] == 3
+    assert sorted(made) == ["figures.json", *_NAMES]
+    assert one.body == made["p1-5.png"]
+    assert _close(_colour(one.body), EMBLEM)
+
+
+def test_of_a_sample_the_screen_says_why_there_are_no_pictures_to_take() -> None:
+    with running() as app:
+        found = answered(app, "/api/documents/statement/downloads")
+        one = _picture(app, "p1-1", "statement")
+        made = download(app, "statement", "pictures")
+
+    assert found["no_pictures"] == "A sample holds only pictures of its pages."
+    assert found["pictures"] == 0
+    assert one.status == 404
+    assert made.status == 404
+
+
+def test_a_document_without_pictures_is_offered_none(tmp_path: Path) -> None:
+    written = files(tmp_path, pdf(["/MediaBox [0 0 100 100]\n%%\n"]), [element(1)])
+
+    with _opened(written) as app:
+        found = answered(app, "/api/documents/opened/downloads")
+
+    assert found["pictures"] == 0
+    assert "no_pictures" not in found
+
+
+def test_a_file_that_has_changed_since_it_was_read_gives_no_picture(
+    tmp_path: Path,
+) -> None:
+    document, result = certificate(tmp_path)
+
+    with _opened((document, result)) as app:
+        assert _picture(app, "p1-1").status == 200
+        document.write_bytes(document.read_bytes() + b"\n% more")
+        made = [_picture(app, "p1-1"), download(app, "opened", "pictures")]
+
+    assert all(one.status >= 400 for one in made)
+
+
+def test_a_picture_is_given_to_no_one_without_the_key(tmp_path: Path) -> None:
+    path = "/api/documents/opened/pictures/p1-1"
+    with _opened(certificate(tmp_path)) as app:
+        statuses = [
+            app.call(path, token=None).status,
+            app.call(path, headers=[("Origin", "http://evil.example")]).status,
+            app.call(path, host="evil.example").status,
+        ]
+
+    assert statuses == [401, 403, 421]
+
+
+def test_a_picture_that_is_the_whole_page_is_taken_whole(tmp_path: Path) -> None:
+    page = "/MediaBox [0 0 100 100]\n%%\n1 0 0 rg 0 0 100 100 re f"
+    whole = element(
+        1, type="figure", layout_label="image", bounding_box=[0, 0, 1, 1], text=""
+    )
+    with _opened(files(tmp_path, pdf([page]), [whole])) as app:
+        made = _picture(app, "p1-1")
+
+    assert made.status == 200
+    image = Image.open(io.BytesIO(made.body))
+    assert image.width == image.height > 200
+    assert len(BOXES) == 3

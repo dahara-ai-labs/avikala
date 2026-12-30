@@ -52,9 +52,14 @@ def parts(page: int = 1) -> list[dict[str, Any]]:
     ]
 
 
+def document(pages: int = 1) -> bytes:
+    """The certificate as a PDF of ``pages`` pages."""
+    return pdf([_page()] * pages)
+
+
 def certificate(
     folder: Path, pages: int = 1, name: str = "certificate.pdf"
 ) -> tuple[Path, Path]:
     """The document and its result, written in ``folder``."""
     found = [one for page in range(1, pages + 1) for one in parts(page)]
-    return files(folder, pdf([_page()] * pages), found, name)
+    return files(folder, document(pages), found, name)
