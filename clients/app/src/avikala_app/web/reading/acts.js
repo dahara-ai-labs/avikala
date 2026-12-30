@@ -21,6 +21,8 @@ export function whyNot(found) {
       return undefined;
     case "elsewhere":
       return "Another copy of the app on this computer is reading it.";
+    case "stale":
+      return "It was read anew meanwhile: what stands now is shown.";
     case "no_key":
       return "The app was started again, and this page's key is from before.";
     case "failed":
@@ -74,6 +76,10 @@ export async function askAgain(key, send, id, held, unsaved) {
 const REPLACES = "The new reading takes this one’s place.";
 const PART_WAY = "If it stops part way, only what it had read by then is there.";
 
+// After a whole reading the same result has its kept changes again, and no other.
+const NOT_BACK =
+  "what is not saved is not put back even where it reads the same, and is listed only until this page is closed or loaded again.";
+
 /**
  * What is asked before a document is read again; `undefined` where there is
  * nothing to ask about. A whole reading is not given up without a question.
@@ -111,7 +117,7 @@ function startsWithout({ changes, left, unsaved, unknown }, finished) {
     finished
       ? `Unless it reads exactly as this one does, it starts without ${what}, which ${all === 1 ? "is" : "are"} then listed for you beside it.`
       : `A new reading starts without ${what}. ${all === 1 ? "It is" : "They are"} listed for you afterwards.`,
-    unsaved ? `Not all of this is saved: ${UNTIL}` : "",
+    unsaved ? `Not all of this is saved: ${finished ? NOT_BACK : UNTIL}` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -139,7 +145,9 @@ export const confirmDeleteAll = () =>
  * @param {() => void} options.draw Draws what is said here again.
  * @param {() => Promise<Changes>} options.settled Keeps what was typed, and says
  *   what a new reading would start without.
- * @param {() => void} options.anew It is to be read again.
+ * @param {() => void} options.anew It is to be read again, or was by another
+ *   window: what is at hand of the reading shown is let go of.
+ * @param {() => string | undefined} options.reading The name of the reading shown.
  * @param {() => void} options.forget It was deleted.
  */
 export function documentActs(options) {
@@ -161,6 +169,8 @@ export function documentActs(options) {
 
   /** @param {DocumentShape} [finished] Where its reading came to its end. */
   async function readAgain(finished) {
+    // The one that the person sees and asks from.
+    const seen = options.reading();
     // What was changed stays with the reading that goes: it is asked about.
     const found = await options.settled();
     // A whole result that a later reading left in place counts as whole.
@@ -168,10 +178,12 @@ export function documentActs(options) {
       finished?.findings.failed && !finished.kept_whole ? "in_part" : "whole";
     const asked = beforeReading(found, finished && ended);
     if (asked && !(await confirmReadAgain(asked))) return;
-    const answer = await act(key, send, "POST", `${documentPath(id)}/read`);
+    const from = seen ? `?reading=${encodeURIComponent(seen)}` : "";
+    const answer = await act(key, send, "POST", `${documentPath(id)}/read${from}`);
     said.notice = whyNot(answer);
     draw();
-    if (answer.kind !== "ok") return;
+    // Where another reading stands by now, the page shows that one.
+    if (answer.kind !== "ok" && answer.kind !== "stale") return;
     options.anew();
     changed();
   }

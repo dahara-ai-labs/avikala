@@ -44,7 +44,8 @@ import {
  * @property {boolean} checked Whether its cells and rows were checked again.
  *
  * @typedef {import("../corrections/editor.js").Editing & { cell?: Spot,
- *   caption?: boolean, row?: { before: number, missing: boolean } }} TableEditing
+ *   caption?: boolean, row?: { before: number, missing: boolean, ahead?: string,
+ *   behind?: string } }} TableEditing
  *
  * @typedef {object} Choosing What one table of a part needs to be chosen in.
  * @property {Spot | null} cell The chosen place of this table, if any.
@@ -449,29 +450,33 @@ export function tableView(table, choosing, budget) {
     )}</tr>`;
   };
 
-  /** A row with those added before it. @param {Row} row */
-  const lines = (row) => {
-    if (!befores.length) return line(row);
+  /** The rows added before `number`, with the one that is being typed where it
+   * will stand: beside the added row it was asked for next to, else last.
+   * @param {number} number */
+  const addedAt = (number) => {
     const added = (changes?.rows ?? []).filter(
-      (entry) => entry.row_added.before === row.number,
+      (entry) => entry.row_added.before === number,
     );
-    return [
-      added.map(addedLine),
-      editing?.row?.before === row.number ? newLine() : nothing,
-      line(row),
-    ];
+    const lines = /** @type {unknown[]} */ (added.map(addedLine));
+    const typed = editing?.row;
+    if (typed?.before !== number) return lines;
+    const beside = added.findIndex(
+      (entry) => entry.row_added.id === (typed.ahead ?? typed.behind),
+    );
+    const at = beside < 0 ? lines.length : beside + (typed.behind ? 1 : 0);
+    lines.splice(at, 0, newLine());
+    return lines;
   };
+
+  /** A row with those added before it. @param {Row} row */
+  const lines = (row) =>
+    befores.length ? [...addedAt(row.number), line(row)] : line(row);
 
   /** Those added after the last row. */
   const after = () => {
     const last = table.rows + 1;
     if (!befores.includes(last) || rows.at(-1)?.number !== table.rows) return nothing;
-    return [
-      (changes?.rows ?? [])
-        .filter((entry) => entry.row_added.before === last)
-        .map(addedLine),
-      editing?.row?.before === last ? newLine() : nothing,
-    ];
+    return addedAt(last);
   };
 
   /** The rows added that are drawn, in order, with the columns of their cells. */

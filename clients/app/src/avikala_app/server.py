@@ -52,7 +52,9 @@ _TYPES = {
 _LICENCE = "LICENSE"
 
 
-def page_files(web: Path) -> dict[str, tuple[bytes, str]]:
+def page_files(
+    web: Path, *, opened: bool = False, forget: bool = False
+) -> dict[str, tuple[bytes, str]]:
     """The page's files by the path each is served at, read once, so that no path
     of a request is ever looked up on the disk."""
     files: dict[str, tuple[bytes, str]] = {}
@@ -61,10 +63,15 @@ def page_files(web: Path) -> dict[str, tuple[bytes, str]]:
         if kind is None or not path.is_file():
             continue
         files[f"/{path.relative_to(web).as_posix()}"] = (path.read_bytes(), kind)
-    # The page says how the app is started again, also once it no longer answers.
+    # The page says how the app is started again, also once it no longer answers,
+    # with the document that it was given, and whether it kept anything.
     page, kind = files["/index.html"]
-    started = as_run("avikala app").encode()
-    page = page.replace(b'content="avikala app"', b'content="%s"' % started)
+    started = as_run("avikala app")
+    if opened:
+        started += " DOCUMENT --result RESULT.json"
+    page = page.replace(b'content="avikala app"', b'content="%s"' % started.encode())
+    if forget:
+        page = page.replace(b'content="until_deleted"', b'content="until_stopped"')
     files["/index.html"] = files["/"] = (page, kind)
     return files
 
@@ -132,7 +139,7 @@ def create_app(
     ``say`` is told why a document was not opened, and why a check did not run.
     Once ``stopping`` answers true, pictures still waiting to be drawn are not.
     ``checks`` are the app's own unless given."""
-    page_of_app = page_files(web)
+    page_of_app = page_files(web, opened=opened is not None, forget=forget)
     settings = settings or engines.read_settings(engine, {}, {})
     config = settings.config
     max_bytes = config.documents.max_document_bytes

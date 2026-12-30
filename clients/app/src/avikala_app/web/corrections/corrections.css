@@ -217,6 +217,14 @@ span.since {
   padding-top: 12px;
 }
 
+/* On the start page it stands above the list from the start, as high as its words:
+   coming after the list, or taking the room the list is to have, it would move as
+   the list comes, and its link with it. */
+.home > .unsaved {
+  order: 0;
+  flex: none;
+}
+
 /* On the list of documents, a save that is on its way. */
 .home > .saving {
   margin: 0;

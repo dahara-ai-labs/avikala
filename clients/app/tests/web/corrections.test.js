@@ -328,3 +328,31 @@ test("undo after putting two windows together takes back only what was done here
   assert.deepEqual(texts(), ["4"]);
   assert.equal(done.canUndo, false);
 });
+
+test("a row is added next to an added one, on the side that is asked for", () => {
+  const place = { ...TABLE, before: 4 };
+  const names = (entries) => entries.map((entry) => entry.now?.[0]);
+  const one = addRow([], place, ["b"], AT);
+  const two = addRow(one.entries, place, ["d"], AT);
+
+  const ahead = addRow(two.entries, place, ["a"], AT, { ahead: one.id });
+  const between = addRow(ahead.entries, place, ["c"], AT, { behind: one.id });
+
+  assert.deepEqual(names(between.entries), ["a", "b", "c", "d"]);
+  assert.equal(between.entries[2].row_added.ahead, undefined);
+  assert.equal(between.entries[2].row_added.behind, undefined);
+});
+
+test("a row added here keeps its side where another window saved meanwhile", () => {
+  const place = { ...TABLE, before: 4 };
+  const base = addRow([], place, ["b"], AT);
+  const mine = addRow(base.entries, place, ["a"], AT, { ahead: base.id }).entries;
+  const theirs = addRow(base.entries, place, ["c"], AT).entries;
+
+  const { entries } = merge(base.entries, mine, theirs);
+
+  assert.deepEqual(
+    entries.map((entry) => entry.now[0]),
+    ["a", "b", "c"],
+  );
+});

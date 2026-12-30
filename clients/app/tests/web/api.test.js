@@ -223,6 +223,7 @@ test("a change is asked for with the key, and says how it went", async () => {
     [204, "ok"],
     [200, "ok"],
     [409, "elsewhere"],
+    [412, "stale"],
     [404, "missing"],
     [401, "no_key"],
     [507, "failed"],

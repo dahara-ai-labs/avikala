@@ -47,10 +47,12 @@
  * @typedef {object} Correcting
  * @property {import("../corrections/offers.js").Offers} offers
  * @property {boolean} editing Whether something is being typed.
+ * @property {boolean} lines Whether that is in a field of several lines.
  * @property {false | keyof typeof import("../corrections/actions.js").DONE} done
  *   After a change, while the person is at its place: how far it has got.
  * @property {() => void} change
  * @property {() => void} addRow
+ * @property {() => void} addBelow
  * @property {() => void} right Right as read.
  * @property {() => void} undo
  * @property {() => void} redo

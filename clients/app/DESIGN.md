@@ -60,7 +60,7 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 2. **A box is drawn only where the place is known.** A table's place is known as a whole, and not that of its rows, so the ribbon starts at the whole table. The enlarged picture is only scrolled near the row.
 3. **A change is saved with Enter, and the app then waits**, saying that it is kept only once it is, and then what the check of its table says of your figures, or that it was not checked. One more Enter goes to the next mark.
 4. **What was read stays in sight:** struck through beside the new figure.
-5. **A row that was lost can be added**, above the row where the sums show that it is missing. An added row is reached and changed as any other row is.
+5. **A row that was lost can be added**: above the row where the sums show that it is missing, above any other row below the headings, below the last row of a table, and above or below a row that was added. It is typed where it will stand. An added row is reached and changed as any other row is.
 6. **"Right as read" is as good an answer as a change.** The button for a change says "Change it", and not "Correct", which could be read as a claim.
 7. **Where a check could not run, or ran on only part of the document, that is said first**, in both views, and never "No problem found" or "Every mark is dealt with". A part that was left unread, or a sum that was kept as read, still says so when it is chosen. After a change, each check is listed as not run on what it has not looked at since.
 8. **Sums run over the whole document.** While a page is not read, none are shown, and the app says which page is missing.

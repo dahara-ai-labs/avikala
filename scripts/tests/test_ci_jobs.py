@@ -1388,9 +1388,16 @@ def _shards() -> dict[str, list[str]]:
     return {row["shard"]: row["select"].split() for row in rows}
 
 
-def _tests(*arguments: str) -> set[str]:
-    """The tests that pytest would run with ``arguments``."""
-    environment = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+def _tests(*arguments: str, half: str = "") -> set[str]:
+    """The tests that pytest would run with ``arguments``, of the app's the half
+    that ``half`` names."""
+    environment = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTEST_ADDOPTS", "AVIKALA_APP_HALF")
+    }
+    if half:
+        environment["AVIKALA_APP_HALF"] = half
     listing = subprocess.run(  # noqa: S603 - this interpreter, on this repository
         [
             sys.executable,
@@ -1418,11 +1425,19 @@ def test_every_test_of_the_python_job_runs_in_exactly_one_shard() -> None:
     """A selection that misses a test leaves it never run, and two that share one
     run it twice. pytest itself reads each shard's arguments."""
     shards = _shards()
-    assert sorted(shards) == ["app", "benchmarks", "core", "rest"]
+    assert sorted(shards) == ["app-1", "app-2", "benchmarks", "core", "rest"]
+    halves = {
+        row["shard"]: row.get("half", "")
+        for row in _jobs()["python"]["strategy"]["matrix"]["include"]
+    }
     whole = [f"--deselect={path}" for path in _OTHER_JOBS_TESTS]
     # Side by side: each takes some seconds, and they share nothing.
     with ThreadPoolExecutor() as pool:
-        asked = [pool.submit(_tests, *a) for a in (whole, *shards.values())]
+        asked = [pool.submit(_tests, *whole)]
+        asked += [
+            pool.submit(_tests, *arguments, half=halves[shard])
+            for shard, arguments in shards.items()
+        ]
     every, *selected = [done.result() for done in asked]
     runs = Counter(test for tests in selected for test in tests)
     assert {test: runs[test] for test in every | set(runs) if runs[test] != 1} == {}
@@ -1447,6 +1462,7 @@ def test_each_shard_runs_the_tests_as_the_job_did() -> None:
     tests = steps["just test-python"]
     assert "if" not in tests
     assert tests["env"]["PYTEST_ADDOPTS"] == "--verbose ${{ matrix.select }}"
+    assert tests["env"]["AVIKALA_APP_HALF"] == "${{ matrix.half }}"
     for required in ("SIMULATOR", "VALKEY", "LAYOUT_MODEL", "KUBECTL"):
         assert tests["env"][f"AVIKALA_REQUIRE_{required}"] == "1"
 

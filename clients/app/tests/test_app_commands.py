@@ -11,6 +11,7 @@ from avikala.local.engine import Local
 from avikala.pipeline import cli as pipeline_cli
 from avikala_app import cli as app_cli
 from avikala_app.commands import as_run
+from opened_support import element, files, plain_pages
 from webapp_support import running
 
 _PACKAGE = "avikala_app/commands.py"
@@ -84,3 +85,26 @@ def test_a_documented_command_line_is_one_its_command_takes(line: str) -> None:
         app_cli._parser().parse_args(words[1:])  # pyright: ignore[reportPrivateUsage]
     else:
         pipeline_cli._parser(Local()).parse_args(words)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_page_says_the_command_with_the_document_that_was_given(
+    tmp_path: Path,
+) -> None:
+    opened = files(tmp_path, plain_pages(1), [element(1)])
+    with running(opened=opened, folder=tmp_path / "kept") as app:
+        served = app.call("/", token=None).body
+
+    command = b"uv run avikala app DOCUMENT --result RESULT.json"
+    assert b'<meta name="avikala-app-command" content="%s">' % command in served
+
+
+@pytest.mark.parametrize(
+    ("forget", "keeps"), [(False, b"until_deleted"), (True, b"until_stopped")]
+)
+def test_the_page_says_how_long_what_it_takes_in_is_kept(
+    tmp_path: Path, forget: bool, keeps: bytes
+) -> None:
+    with running(folder=tmp_path / "kept", forget=forget) as app:
+        served = app.call("/", token=None).body
+
+    assert b'<meta name="avikala-app-keeps" content="%s">' % keeps in served

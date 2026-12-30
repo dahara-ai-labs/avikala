@@ -553,6 +553,11 @@ def test_a_document_read_again_is_said_and_nothing_is_saved_over_it(
         page.get_by_role("button", name="Load again").click()
         expect(page.locator(".part")).to_contain_text("Rent for April")
         assert _kept(app, "opened") == []
+        # What was typed is not lost with the loading: it is listed, to be copied.
+        note = page.locator(".unsaved").filter(has_text="was read again")
+        expect(note).to_contain_text("yours was Rent for March")
+        expect(note.get_by_role("button", name="Copy")).to_be_visible()
+        expect(page.get_by_role("button", name="Load again")).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [1440, 1024, 390])

@@ -90,6 +90,10 @@ async def _nothing_changed(document: "Kept") -> bool:
 
 _RESULT = "result.json"
 _REPORT = "report.json"
+# Who read a result and where its pictures went, kept beside it once a new
+# reading is begun, as ``about.json`` then tells of that one.
+_TOLD_BY = "by.json"
+_MAX_TOLD_BY = 64 * 1024
 # What the checks said of a result, kept beside it.
 _MARKS = "marks.json"
 _MAX_MARKS = 64 * 1024**2
@@ -138,6 +142,19 @@ class RefusedError(Exception):
 
 class ElsewhereError(Exception):
     """A document that another app on this computer is reading."""
+
+
+class StaleError(Exception):
+    """A call from a reading of a document that does not stand any more."""
+
+
+class _ToldBy(BaseModel):
+    """``by.json``."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    read_by: ReadBy | None = None
+    sent_to: str | None = None
 
 
 class _About(BaseModel):
@@ -251,6 +268,8 @@ class Kept:
         """Which writing of ``about.json`` the app last saw."""
         self.before: _Before | None = None
         """What is still shown until a new reading has laid out a page."""
+        self.given_again = False
+        """Whether the file was given again and this reading of it was opened."""
         self.seen = -1
         """Of one that another app is reading: how much of its journal was read."""
         self.why_stopped: StoppedBy = "app"
@@ -320,6 +339,27 @@ class Kept:
             and self.account is None
             and self.about.result is not None
         )
+
+    def shown_reading(self) -> str:
+        """The name of the reading shown: of its journal, or of its result."""
+        return self.about.journal or self.about.result or "none"
+
+    def told_by(self) -> tuple[ReadBy | None, str | None]:
+        """What read what is shown, and where its pictures went."""
+        if not self.kept_whole():
+            return self.about.read_by, self.about.sent_to
+        assert self.about.result is not None  # noqa: S101 - of a whole result
+        try:
+            data = self._library.keep.read(
+                self.key, self.about.result, _TOLD_BY, _MAX_TOLD_BY
+            )
+            if data is not None:
+                by = _ToldBy.model_validate_json(data)
+                return by.read_by, by.sent_to
+        except (NotKeptError, ValueError):
+            pass
+        # Not noted: what read it is not said to be what failed to read it again.
+        return None, self.about.sent_to
 
     def nothing_read(self) -> bool:
         """Whether what is shown is a reading that ended with no part read, so
@@ -444,7 +484,7 @@ class Kept:
             state=self.state,
             error=self.about.error,
             stopped_by=self.about.stopped_by,
-            read_by=self.about.read_by,
+            read_by=self.told_by()[0],
             pages=len(self.about.pages),
             pages_read=pages_read,
             pages_in_part=len(ended.pages_in_part)
@@ -459,6 +499,7 @@ class Kept:
         # The first to ask once a reading has ended waits for its checks, so
         # that its end and its marks arrive together.
         marks = await self._library.marks(self)
+        read_by, sent_to = self.told_by()
         return Document(
             id=self.id,
             name=self.about.name,
@@ -466,7 +507,7 @@ class Kept:
             state=self.state,
             error=self.about.error,
             stopped_by=self.about.stopped_by,
-            sent_to=self.about.sent_to,
+            sent_to=sent_to,
             engine_starting=True if self.engine_starting else None,
             revision=self.revision,
             changed=[
@@ -474,7 +515,7 @@ class Kept:
                 for number, changed in sorted(self.page_revisions.items())
                 if changed > since
             ],
-            read_by=self.about.read_by,
+            read_by=read_by,
             parts_not_read=(ended.parts_not_read or None)
             if (ended := self._ended())
             else None,
@@ -482,6 +523,8 @@ class Kept:
             findings=self._counts(marks),
             checks=self._checks(marks),
             kept_whole=True if self.kept_whole() else None,
+            reading=self.shown_reading(),
+            given_again=True if self.given_again else None,
         )
 
     async def _page_with_marks(self, number: int) -> tuple[_Marks | None, Page | None]:
@@ -1205,6 +1248,9 @@ class Library:
                 short = document.state != "finished" and not document.kept_whole()
                 if short and not waits and document.claim is None:
                     self._enqueue(document)
+                elif document.state == "finished" or document.kept_whole():
+                    document.given_again = True
+                    document.revision = self.revised()
             return id_
         claim = self.keep.claim(key)
         if claim is None:
@@ -1263,6 +1309,8 @@ class Library:
         before = None
         if about.journal is not None or about.result is not None:
             before = _Before(None if about.journal is None else document.account)
+        if about.state == "finished" and about.result is not None:
+            self._note_told_by(document.key, about.result, about)
         try:
             self._update(
                 document,
@@ -1277,21 +1325,37 @@ class Library:
         document.claim = claim
         document.elsewhere = False
         document.ending = False
+        document.given_again = False
         document.settled.clear()
         document.show(document.blank_account())
         document.before = before
         self._queue.append(document)
         self._queued.set()
 
+    def _note_told_by(self, key: str, result: str, about: _About) -> None:
+        """Note beside a result what read it, as far as that can be written:
+        reading again does not wait for it."""
+        by = _ToldBy(read_by=about.read_by, sent_to=about.sent_to)
+        data = by.model_dump_json(exclude_none=True).encode()
+        try:
+            if unflushed := self.keep.write(key, result, _TOLD_BY, data):
+                self.say(f"avikala app: {unflushed}")
+        except NotKeptError as error:
+            self.say(f"avikala app: what read a result is not noted: {error}")
+
     def _sent_to(self) -> str | None:
         return None if self._engine.on_this_computer else self._engine.host
 
-    async def read_again(self, document: Kept) -> None:
-        """Read it from the start; ``ElsewhereError``, ``NotKeptError``."""
+    async def read_again(self, document: Kept, meant: str | None = None) -> None:
+        """Read it from the start; ``ElsewhereError``, ``NotKeptError``, or
+        ``StaleError`` where ``meant``, the name of the reading that it was asked
+        from, is not the one that stands."""
         async with self._changing:
             if not self._ours_to_change(document):
                 raise ElsewhereError
             await self._settled(document)
+            if meant is not None and meant != document.shown_reading():
+                raise StaleError
             if document.claim is None:
                 self._enqueue(document)
 

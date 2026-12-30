@@ -500,9 +500,7 @@ def _left_whole(app: Running, gate: Path, content: bytes) -> str:
     return id_
 
 
-def _stopped_in_part(app: Running, content: bytes) -> str:
-    """A document whose reading was stopped with one of its two parts read."""
-    id_ = taken(app, content)
+def _part_of_page_1_is_read(app: Running, id_: str) -> None:
     until(
         app,
         id_,
@@ -510,6 +508,12 @@ def _stopped_in_part(app: Running, content: bytes) -> str:
             one["status"] == "succeeded" for one in page(app, id_, 1)["elements"]
         ),
     )
+
+
+def _stopped_in_part(app: Running, content: bytes) -> str:
+    """A document whose reading was stopped with one of its two parts read."""
+    id_ = taken(app, content)
+    _part_of_page_1_is_read(app, id_)
     assert post(app, f"/api/documents/{id_}/stop").status == 200
     assert "kept_whole" not in read(app, id_)
     return id_
@@ -634,3 +638,166 @@ def test_a_whole_result_that_a_new_reading_left_is_not_read_by_giving_it_again(
             assert found["name"] == "named.pdf"
             assert (found["state"], found["kept_whole"]) == ("stopped", True)
             assert _kept_of(app, id_)[1]["corrections"] == sent["corrections"]
+
+
+def test_a_document_is_read_again_only_from_the_reading_that_stands(
+    tmp_path: Path,
+) -> None:
+    """A window that missed the news asks from the reading it still shows."""
+    gate = tmp_path / "go"
+    content = _stops_after_a_part(gate)
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=tmp_path / "kept",
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        gate.touch()
+        id_ = taken(app, content)
+        seen = read(app, id_)["reading"]
+        gate.unlink()
+        again = f"/api/documents/{id_}/read"
+        assert post(app, f"{again}?reading={seen}").status == 202
+        # The new reading has taken the place of the first one.
+        until(
+            app,
+            id_,
+            lambda _: (
+                [one["status"] for one in page(app, id_, 1)["elements"]]
+                == ["succeeded", "waiting"]
+            ),
+        )
+        assert post(app, f"/api/documents/{id_}/stop").status == 200
+        stands = read(app, id_)["reading"]
+        assert stands != seen
+
+        refused = post(app, f"{again}?reading={seen}")
+
+        assert (refused.status, json.loads(refused.body)) == (
+            412,
+            {"error": "it was read anew since"},
+        )
+        assert document(app, id_)["state"] == "stopped"
+        assert post(app, f"{again}?reading={stands}").status == 202
+        assert post(app, f"/api/documents/{id_}/stop").status == 200
+
+
+def test_a_reading_of_which_there_is_nothing_has_a_name_too(tmp_path: Path) -> None:
+    gate = tmp_path / "go"
+    content = scripted([{"open": True}, {"gate": str(gate)}, *_WAITS_AT_THE_GATE])
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=tmp_path / "kept",
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        id_ = taken(app, content)
+        until(app, id_, lambda one: one["state"] == "reading")
+        assert post(app, f"/api/documents/{id_}/stop").status == 200
+        seen = read(app, id_)["reading"]
+        gate.touch()
+        assert post(app, f"/api/documents/{id_}/read?reading={seen}").status == 202
+        assert read(app, id_)["reading"] != seen
+
+        # The window that saw nothing read may not give up what was read since.
+        refused = post(app, f"/api/documents/{id_}/read?reading={seen}")
+
+        assert refused.status == 412
+
+
+def test_a_whole_result_is_said_to_be_read_by_what_read_it(tmp_path: Path) -> None:
+    folder, gate = tmp_path / "kept", tmp_path / "go"
+    content = scripted([{"open": True}, {"gate": str(gate)}, *_WAITS_AT_THE_GATE])
+    command = [sys.executable, STANDIN_READING]
+    gate.touch()
+    with standin_engine() as engine:
+        here = EngineAddress(engine.url)
+        with running(here, folder=folder, command=command) as app:
+            id_ = taken(app, content)
+            first = read(app, id_)
+        # Read again by an app with another engine, and stopped before anything.
+        gate.unlink()
+        port = engine.url.rsplit(":", 1)[1]
+        elsewhere = EngineAddress(f"http://0.0.0.0:{port}", named=True)
+        with running(elsewhere, folder=folder, command=command) as app:
+            assert post(app, f"/api/documents/{id_}/read").status == 202
+            under_way = until(app, id_, lambda one: one["state"] == "reading")
+            assert post(app, f"/api/documents/{id_}/stop").status == 200
+            stopped = read(app, id_)
+            (in_list,) = listed(app)
+        # As after it is loaded from the folder.
+        with running(here, folder=folder, command=command) as app:
+            later = document(app, id_)
+
+    assert under_way["sent_to"] == f"0.0.0.0:{port}"
+    for found in (stopped, later):
+        assert found["kept_whole"] is True
+        assert found["read_by"] == first["read_by"]
+        assert "sent_to" not in found
+    assert in_list["read_by"] == first["read_by"]
+
+
+def test_a_document_given_again_says_that_its_reading_was_kept(
+    tmp_path: Path,
+) -> None:
+    folder, gate = tmp_path / "kept", tmp_path / "go"
+    content = scripted([{"open": True}, {"gate": str(gate)}, *_WAITS_AT_THE_GATE])
+    command = [sys.executable, STANDIN_READING]
+    file = tmp_path / "statement.pdf"
+    file.write_bytes(content)
+    gate.touch()
+    with standin_engine() as engine:
+        address = EngineAddress(engine.url)
+        with running(address, folder=folder, command=command) as app:
+            id_ = taken(app, content)
+            assert "given_again" not in read(app, id_)
+            assert take(app, content).status == 201
+            assert document(app, id_)["given_again"] is True
+            # It is told once: whoever opens it next is not told.
+            assert "given_again" not in document(app, id_)
+            assert take(app, content).status == 201
+            # Read anew, it is not the kept one any more.
+            gate.unlink()
+            assert post(app, f"/api/documents/{id_}/read").status == 202
+            assert "given_again" not in document(app, id_)
+            assert post(app, f"/api/documents/{id_}/stop").status == 200
+            read(app, id_)
+            # A whole result that the stopped reading left is a kept one too.
+            assert take(app, content).status == 201
+            assert document(app, id_)["given_again"] is True
+        with running(address, folder=folder, command=command, given=file) as app:
+            found = until(app, id_, lambda one: one["state"] != "opening")
+            assert found["given_again"] is True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a folder's mode does not bind")
+def test_it_is_read_again_where_what_read_it_cannot_be_noted(tmp_path: Path) -> None:
+    folder, gate = tmp_path / "kept", tmp_path / "go"
+    content = scripted([{"open": True}, {"gate": str(gate)}, *_WAITS_AT_THE_GATE])
+    gate.touch()
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=folder,
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        id_ = taken(app, content)
+        read(app, id_)
+        gate.unlink()
+        results = [one for one in (folder / id_).iterdir() if one.is_dir()]
+        for one in results:
+            one.chmod(0o500)
+        try:
+            assert post(app, f"/api/documents/{id_}/read").status == 202
+            assert post(app, f"/api/documents/{id_}/stop").status == 200
+            # What read the result that is kept whole is not guessed at.
+            assert "read_by" not in read(app, id_)
+        finally:
+            for one in results:
+                one.chmod(0o700)

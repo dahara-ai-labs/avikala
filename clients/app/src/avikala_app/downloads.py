@@ -13,7 +13,7 @@ import re
 import tempfile
 import unicodedata
 import urllib.parse
-from collections.abc import AsyncGenerator, Callable, Generator, Mapping
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from avikala_app import files
+from avikala_app.corrected import Entry
 from avikala_app.corrections import Corrections, RefusedError
 from avikala_app.processes import Answer, DocumentProcess, DocumentProcessError
 from avikala_app.shapes import (
@@ -436,7 +437,27 @@ class Downloads:
                 await asyncio.to_thread(
                     self._corrections.place, wanted.read, new, stood
                 )
+        if gone := _gone(wanted.read, values, found):
+            found = found.model_copy(update={"gone": sorted(gone)})
+        self._corrections.note_gone(wanted.read, found.revision, gone)
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
+
+
+def _gone(read: AsRead, entries: Sequence[Entry], found: Checked) -> frozenset[str]:
+    """The answered marks that are no more: neither one of what was read that
+    still stands, nor one that the check gives now."""
+    answered = {one.finding for one in entries if isinstance(one, LookedAt)}
+    if not answered:
+        return frozenset()
+    replaced = {one.replaces for one in found.findings}
+    stand = {
+        mark.id
+        for page in read.pages
+        for mark in page.findings
+        if mark.id not in replaced
+    }
+    stand |= {one.finding.id for one in found.findings if one.finding is not None}
+    return frozenset(answered - stand)
 
 
 def _hash(content: bytes) -> str:

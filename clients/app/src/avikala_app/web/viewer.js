@@ -4,7 +4,16 @@
 // (C321). Choosing on either side shows the other at once, and never opens anything.
 // The view keeps what is chosen and which mark is at hand, for both views.
 
-import { appCommand, ask, documentPath, fetchPicture, sameAgain } from "./api.js";
+import {
+  appCommand,
+  ask,
+  documentPath,
+  fetchPicture,
+  forgets,
+  forgotten,
+  NOT_TO_BE_SAVED,
+  sameAgain,
+} from "./api.js";
 import "./corrections/actions.js";
 import { correcting } from "./corrections/controller.js";
 import { elementChecked } from "./corrections/dealt.js";
@@ -40,6 +49,7 @@ import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
+import { afterPress } from "./press.js";
 import { documentActs } from "./reading/acts.js";
 import { announce as say } from "./reading/announce.js";
 import { follow as followReading } from "./reading/follow.js";
@@ -141,9 +151,10 @@ const counted = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
  * @param {typeof fetch} options.send
  * @param {() => void} options.noKey The key is refused.
  * @param {Asked} options.asked
+ * @param {() => void} options.reopen Open the document anew, the page staying.
  * @returns {{ leave: () => void, show: (asked: Asked) => void }}
  */
-export function openViewer({ container, id, key, send, noKey, asked }) {
+export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   const leaving = new AbortController();
   const listen = { signal: leaving.signal };
   /** @type {DocumentShape | undefined} */
@@ -270,7 +281,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         told = "";
         step(by);
       },
-      redraw: () => redrawAll(),
+      // An answer that arrives under a press waits for its end.
+      redraw: afterPress(() => redrawAll(), leaving.signal),
       say: (words) => {
         const said = container.querySelector(".announcer");
         if (said) said.textContent = words;
@@ -292,10 +304,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         return undefined;
       },
       lost: () => trouble(),
+      ended: () => lost !== null && forgets(),
       stay: () => {
         turn += 1;
       },
       going: () => going,
+      reopen,
     },
   });
 
@@ -351,8 +365,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     // A row that was chosen may have been taken back.
     setChosen(chosen);
     const held = current;
-    if (held)
-      current = findingsOf(held.page)?.find((found) => found.id === held.id) ?? current;
+    if (held) {
+      const found = findingsOf(held.page)?.find((one) => one.id === held.id);
+      // A mark of what was read that the check of a change took away is let go:
+      // nothing is left to say of it.
+      const taken =
+        !found && data.get(held.page)?.findings.some((one) => one.id === held.id);
+      current = taken ? null : (found ?? held);
+    }
     refresh();
     for (const frame of frames) {
       if (data.has(frame.number)) label(frame);
@@ -460,11 +480,18 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       location.hash = "";
     },
     draw: () => {
+      // The line on a kept reading says it too, where no panel does.
+      if (shown?.given_again) draw();
       drawDock();
       drawOne();
     },
     settled: () => fixes.settled(),
-    anew: () => fixes.reset(),
+    anew: () => {
+      keptOf = undefined;
+      fixes.reset();
+      letGo();
+    },
+    reading: () => shown?.reading,
     forget: () => fixes.forget(),
   });
 
@@ -478,6 +505,16 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     shown?.pages[number - 1]?.state === "waiting" &&
     !data.get(number)?.elements.length;
 
+  /** Hold on to the word that the file was given again.
+   * @param {DocumentShape} next */
+  function noteKept(next) {
+    // What is read anew is not what was kept, though it may read to the letter.
+    if (live(next.state)) keptOf = undefined;
+    if (!next.given_again) return;
+    keptOf = next.reading;
+    againClosed = false;
+  }
+
   /** The document as the app has it now. @param {DocumentShape} next */
   function followed(next) {
     const before = shown;
@@ -487,6 +524,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     // is let go: nothing more of it is saved.
     if (live(next.state) && !live(before.state)) fixes.reset();
     shown = next;
+    noteKept(next);
     const said = readingAnnouncement(before, next);
     if (said) say(said);
     if (next.state === "waiting") own.whoIsRead();
@@ -645,6 +683,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       );
       return (judged ?? marks[0])?.finding ?? null;
     }
+    const whole = marks.find(
+      ({ target }) =>
+        target.level === "part" ||
+        (target.level === "block" && target.block === cell.block),
+    );
+    // A row that a person added has the number of the row it is before, and none
+    // of that row's marks.
+    if (cell.added !== undefined) return whole?.finding ?? null;
     // The cell that is chosen may cover rows and columns, and the arrows stand
     // in one of them.
     const spans =
@@ -669,11 +715,6 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       ({ finding, target }) =>
         target.level === "cell" &&
         finding.columns?.some((column) => within(column, columns)),
-    );
-    const whole = marks.find(
-      ({ target }) =>
-        target.level === "part" ||
-        (target.level === "block" && target.block === cell.block),
     );
     return (onCell ?? inRow[0] ?? whole)?.finding ?? null;
   }
@@ -758,11 +799,21 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     };
   }
 
+  // The screen is on its way, so that a second press opens no other.
+  let taking = false;
+
   /** Open the files of the document. What is typed or on its way is saved first;
    * what still is not is said there. */
   async function download() {
-    if (document.querySelector("dialog.take")) return;
-    await fixes.settled();
+    if (taking || document.querySelector("dialog.take")) return;
+    // A field that a key still waits for would open behind the screen.
+    fixes.unwish();
+    taking = true;
+    try {
+      await fixes.settled();
+    } finally {
+      taking = false;
+    }
     if (leaving.signal.aborted || !shown) return;
     openDownloads({
       key,
@@ -832,6 +883,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     );
     if (leaving.signal.aborted) return;
     if (found.kind === "no_key") return noKey();
+    // At once, as the app says it once and more may be asked for below.
+    if (found.kind === "ok") noteKept(found.value);
     // It may only have been slow to answer.
     if (found.kind === "gone") again = setTimeout(load, LOOK_AGAIN);
     if (found.kind !== "ok") {
@@ -841,11 +894,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
               <p class="lead">The app holds no such document. It may have been started again with another.</p>`
           : html`<h1>Stopped.</h1>
               <p class="lead">The app does not answer. ${
-                notSaved().length
-                  ? html`What you changed is not saved yet, and is only in this tab.
+                notSaved().length && forgets()
+                  ? NOT_TO_BE_SAVED
+                  : notSaved().length
+                    ? html`What you changed is not saved yet, and is only in this tab.
                       Start the app again with <code>${sameAgain()}</code> and paste
                       the address it prints into this tab.`
-                  : html`Run ${appCommand()} again, and open the address it prints.`
+                    : html`Run ${appCommand()} again, and open the address it prints.`
               }</p>`,
       );
       return;
@@ -935,6 +990,26 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     keepAddress();
   }
 
+  // The app says once that the file was given again: this view holds on to it, of
+  // the reading that it was said of, until it is closed.
+  let againClosed = false;
+  /** @type {string | undefined} */
+  let keptOf;
+
+  /** That the file was given again and this is the reading kept of it.
+   * @param {DocumentShape} opened */
+  const keptLine = (opened) => html`<div class="again" role="status">
+    <p>This file was read before: this is the reading that was kept.</p>
+    <button class="button" type="button" @click=${() => own.acts.read(opened)}>
+      Read it again</button>
+    <button class="button plain icon" type="button" aria-label="Close"
+      @click=${() => {
+        againClosed = true;
+        draw();
+      }}>${icon("close")}</button>
+    ${own.said.notice ? html`<p role="alert">${own.said.notice}</p>` : nothing}
+  </div>`;
+
   /** Everything that says something of the marks, drawn anew. */
   function refresh() {
     draw();
@@ -976,7 +1051,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         </div>
         <div class="place" data-place="remote">${place("remote", { document: opened, engine }, given)}</div>
         <div class="place" data-place="views">${place("views", opened, given)}</div>
-        ${lost ? html`<p class="lost" role="alert">${saidLost(opened)}</p>` : nothing}
+        ${lost ? html`<p class="lost" role="alert">${saidLost()}</p>` : nothing}
+        ${keptOf === opened.reading && keptOf && !againClosed ? keptLine(opened) : nothing}
         ${fixes.trouble()}
         <div class="rest">
           ${fixes.saving()}
@@ -1187,19 +1263,17 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** What is said of an app that no longer answers. A start of the app has a
    * key of its own, so this page does not go on by itself; what is not saved is
-   * only in this tab, and is saved once the new address is opened in it.
-   * @param {DocumentShape} opened */
-  function saidLost(opened) {
+   * only in this tab, and is saved once the new address is opened in it. */
+  function saidLost() {
     const unsaved = fixes.unsaved();
+    if (forgets()) return forgotten(lost === "no_key", unsaved);
     if (lost === "no_key") {
       return unsaved
         ? "The app was started again, and this page's key is from before. What you changed is not saved yet, and is only in this tab: paste the address that the app printed into this tab."
         : "The app was started again, and this page's key is from before. Open the address it printed; what you see here is all this page can show.";
     }
-    const command =
-      opened.source === "opened"
-        ? `${appCommand()} DOCUMENT --result RESULT.json`
-        : appCommand();
+    // The server wrote a document that it was given into the command.
+    const command = appCommand();
     return unsaved
       ? html`The app has stopped. What you changed is not saved yet, and is only in this
           tab. To save it, start the app again in a terminal with
@@ -2378,8 +2452,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     // How far the frame is to move: above nothing, further to the right.
     let by = 0;
+    // The end of what was put, by the way its own text runs: a number ends at the
+    // right also in a table that runs from right to left.
     if (put && found.width > right - left)
-      by = rtl ? found.left - left : found.right - right;
+      by =
+        getComputedStyle(cell).direction === "rtl"
+          ? found.left - left
+          : found.right - right;
     else if (found.left < left) by = found.left - left;
     else if (found.right > right) by = found.right - right;
     if (put && put.width <= right - left) {
@@ -2686,6 +2765,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
             larger: zoom > 1,
             touched: element ? touched(element) : false,
             pictured: chosen ? !unpictured(frames[chosen.page - 1]) : !problem,
+            addedLast: element ? fixes.addedAfterLast(element, chosen?.cell) : [],
             showLarger: larger,
             start,
             reading: readingNow(),

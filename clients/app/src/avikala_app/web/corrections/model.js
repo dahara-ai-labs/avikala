@@ -70,12 +70,57 @@ const newRowId = () =>
     byte.toString(16).padStart(2, "0"),
   ).join("")}`;
 
-/** @param {Entry[]} entries @param {{ element: string, block: number, before: number }} place
- * @param {string[]} now A text for each column of the table. @param {string} at */
-export function addRow(entries, place, now, at) {
+/** @param {Entry[]} list @param {string | undefined} id */
+const rowIndex = (list, id) =>
+  list.findIndex((entry) => "row_added" in entry && entry.row_added.id === id);
+
+/**
+ * Rows before the same one stand in the order of the file, so a new one is put
+ * last, or next to the added row that it is to stand beside.
+ *
+ * @param {Entry[]} entries @param {{ element: string, block: number, before: number }} place
+ * @param {string[]} now A text for each column of the table. @param {string} at
+ * @param {{ ahead?: string, behind?: string }} [beside] The added row that it
+ *   stands above, or below.
+ */
+export function addRow(entries, place, now, at, beside = {}) {
   const id = newRowId();
   const made = { row_added: { id, ...place }, now, at };
-  return { entries: /** @type {Entry[]} */ ([...entries, made]), id };
+  const [ahead, behind] = [beside.ahead, beside.behind].map((one) =>
+    rowIndex(entries, one),
+  );
+  const next = [.../** @type {Entry[]} */ (entries)];
+  next.splice(ahead >= 0 ? ahead : behind >= 0 ? behind + 1 : next.length, 0, made);
+  return { entries: next, id };
+}
+
+/**
+ * `list` with each row that only `mine` adds ahead of the row that follows it
+ * there, where the two stand before the same one.
+ *
+ * @param {Entry[]} list @param {Entry[]} mine @param {Set<string>} new_
+ */
+function beside(list, mine, new_) {
+  const slot = (/** @type {RowAdded} */ { row_added: { element, block, before } }) =>
+    JSON.stringify([element, block, before]);
+  const next = [...list];
+  // From the last, so that a row is placed before those that follow it.
+  for (let number = mine.length - 1; number >= 0; number -= 1) {
+    const row = mine[number];
+    if (!("row_added" in row) || !new_.has(row.row_added.id)) continue;
+    const after = mine
+      .slice(number + 1)
+      .find(
+        (one) =>
+          "row_added" in one &&
+          slot(one) === slot(row) &&
+          rowIndex(next, one.row_added.id) >= 0,
+      );
+    if (!after || !("row_added" in after)) continue;
+    next.splice(rowIndex(next, row.row_added.id), 1);
+    next.splice(rowIndex(next, after.row_added.id), 0, row);
+  }
+  return next;
 }
 
 /** @param {Entry[]} entries @param {string} id @param {string[]} now @param {string} at */
@@ -371,5 +416,12 @@ export function merge(base, mine, theirs) {
     else if (my) entries.set(what, my);
     else entries.delete(what);
   }
-  return { entries: [...entries.values()], clashes };
+  const added = new Set(
+    mine.flatMap((entry) =>
+      "row_added" in entry && !kept.has(about(entry)) && entries.has(about(entry))
+        ? [entry.row_added.id]
+        : [],
+    ),
+  );
+  return { entries: beside([...entries.values()], mine, added), clashes };
 }

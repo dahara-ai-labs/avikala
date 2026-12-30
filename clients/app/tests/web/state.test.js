@@ -806,3 +806,39 @@ test("after a change the counts of the totals that were read are not said", () =
     "The check of tables’ shape did not run again on what you changed.",
   );
 });
+
+const SOME_UNSUMMED = {
+  ...SUMS,
+  state: "incomplete",
+  why: "In 1 of its tables with figures no stated total was recognised, so its sums were not checked.",
+};
+
+test("a table left unsummed is said once, and not as of every table", () => {
+  const said = verdict(read({}, [READ, SHAPE, SOME_UNSUMMED]));
+
+  assert.equal(said.head, "Not everything was checked");
+  assert.equal(said.text.split(SOME_UNSUMMED.why).length, 2);
+  for (const again of [true, false]) {
+    const [, , totals] = sinceChanged([READ, SHAPE, SOME_UNSUMMED], again);
+    assert.equal(
+      totals.why,
+      "In some of its tables no stated total was recognised as they were read.",
+    );
+  }
+});
+
+test("the sums of stated totals are never a check that did not run again", () => {
+  const counted = {
+    ...SHAPE,
+    name: "Shape of tables and their stated totals (1 is marked)",
+  };
+  for (const [again, partly] of [
+    [true, false],
+    [false, true],
+    [false, false],
+  ]) {
+    const said = sinceChanged([READ, counted, SOME_UNSUMMED], again, partly);
+    const changed = said.find((check) => check.id === "changed")?.why ?? "";
+    assert.doesNotMatch(changed, /Sums of stated totals/);
+  }
+});

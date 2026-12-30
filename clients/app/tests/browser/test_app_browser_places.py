@@ -11,10 +11,16 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from playwright.sync_api import Locator, Page, Response, expect
+from playwright.sync_api import Locator, Page, Response, Route, expect
 
 from browser.conftest import Open, Tab
-from browser.viewer_support import open_unsaved, to_next_mark, typefaces_in
+from browser.viewer_support import (
+    open_unsaved,
+    screenshots,
+    shoot,
+    to_next_mark,
+    typefaces_in,
+)
 from marks_support import finding, paragraph, recording
 from opened_support import element, plain_pages, result_of
 from webapp_support import TOKEN, Running, running
@@ -1166,3 +1172,50 @@ def test_after_a_change_what_did_not_run_again_is_named(
         expect(page.locator("body")).not_to_contain_text("checked: what you changed")
     assert tab.errors == []
     assert tab.violations() == []
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_note_on_what_is_not_saved_has_its_place_from_the_start(
+    open_tab: Open, browser_name: str, tmp_path: Path, width: int
+) -> None:
+    folder = tmp_path / "kept"
+    folder.mkdir()
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    page = tab.page
+    held: list[Route] = []
+    with running(folder=folder) as app:
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        page.get_by_role("link", name=re.compile("statement", re.I)).click()
+        expect(page.locator(".part").first).to_be_attached()
+        to_next_mark(page)
+        page.keyboard.press("e")
+        _field(page).fill("118.60")
+        _refuse(folder)
+        try:
+            page.keyboard.press("Enter")
+            expect(page.locator(".unsaved")).to_contain_text("not saved")
+            # The list and the engine's state are long in coming.
+            late = re.compile(r".*/api/(documents|state)$")
+            waiting = [True]
+            page.route(
+                late,
+                lambda route: held.append(route) if waiting[0] else route.continue_(),
+            )
+            page.go_back()
+            note = page.locator(".home > .unsaved")
+            expect(note).to_contain_text("are not saved yet")
+            link = note.get_by_role("link", name="Open it")
+            typefaces_in(page)
+            early = link.bounding_box()
+            expect(page.locator(".issues")).to_have_count(0)
+            waiting[0] = False
+            for route in held:
+                route.continue_()
+            expect(page.locator(".issues").first).to_be_visible()
+            expect(page.locator(".masthead .engine")).not_to_be_empty()
+            typefaces_in(page)
+            assert link.bounding_box() == early
+            shoot(tab, screenshots(browser_name, f"note-{width}"))
+        finally:
+            _allow(folder)
+    _only_refused(tab)
