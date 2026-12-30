@@ -293,3 +293,35 @@ def test_an_answer_to_a_mark_of_what_was_read_that_now_holds_is_not_counted(
         said = [line["text"] for line in offer["changed"]]
         assert "1 sum that now adds up with your change, on page 1." in said
         assert not any("no longer found" in one for one in said)
+
+
+_CUT = (
+    "<table><thead><tr><th>Item</th><th>Amount</th></tr></thead>"
+    "<tr><td>Pens</td><td>10.00</td></tr><tr><td>Ink</td><td>5.00</td></tr>"
+    "<tr><td>Total</td></tr></table>"
+)
+
+
+@pytest.mark.parametrize(
+    ("typed", "outcome"),
+    [("15.00", "gone"), ("see over", "kept"), ("", "found")],
+    ids=["the total", "words", "nothing"],
+)
+def test_the_total_that_was_missing_is_typed_and_its_mark_goes(
+    tmp_path: Path, typed: str, outcome: str
+) -> None:
+    elements = [element(1, type="table", id="t1", text=_CUT, text_format="html")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        [mark] = answered(app, "/api/documents/opened/pages/1")["findings"]
+        assert "a total with no value" in mark["reason"]
+        entries = [change("t1", "", typed, row=4, column=2)] if typed else []
+        entries.append(change("t1", "Ink", "Inks", row=3, column=1))
+        _saved(app, *entries)
+
+        found = answered(app, "/api/documents/opened/corrections/checked")
+
+        [again] = [
+            one for one in found["findings"] if one.get("replaces") == mark["id"]
+        ]
+        assert again["outcome"] == outcome
