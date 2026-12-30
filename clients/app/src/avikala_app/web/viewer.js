@@ -963,9 +963,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       html`<button type="button" aria-pressed=${String(view === "side" && side === name)}
         @click=${() => setSide(name)}>${words}</button>`;
     // A picture is cut from the document's own file, of which a sample has none.
-    const takes = opened.source !== "recording" && offerable(opened);
+    // Where there is one, the buttons at a picture have their room from the
+    // start, so that nothing moves as the reading ends and they can be pressed.
+    const room = opened.source !== "recording";
     return html`<div class="app" data-view=${side} data-mode=${view}
-      ?data-takes=${takes}>
+      ?data-room=${room} ?data-takes=${room && offerable(opened)}>
       <header class="masthead">
         <a class="button plain icon" href="#" aria-label="Documents" title="Documents">${icon("back")}</a>
         <div class="name">

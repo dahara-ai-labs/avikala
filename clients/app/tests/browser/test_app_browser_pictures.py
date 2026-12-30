@@ -366,3 +366,43 @@ def test_a_person_is_told_when_a_page_takes_too_long_to_draw(
         )
         expect(second).not_to_have_attribute("aria-disabled", "true")
         assert len(downloads_made) == 1
+
+
+def test_the_buttons_at_a_picture_move_nothing_when_the_reading_ends(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    pytest.importorskip("termios", reason="documents are read in POSIX processes")
+    gate = tmp_path / "go"
+    steps = [
+        {"open": True},
+        {"elements": parts()},
+        {"done": 1},
+        {"gate": str(gate)},
+        {"finish": True},
+    ]
+    tab = open_tab()
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=tmp_path / "kept",
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        drop(page, ("certificate.pdf", scripted(steps, document())))
+        sentence = page.locator('.texts .part[data-page="1"]').nth(3)
+        expect(sentence).to_contain_text("Awarded to nobody at all.")
+        expect(page.locator(".texts .picture img").nth(1)).to_be_visible()
+        save = page.get_by_role("button", name="Save as PNG (picture 2 of page 1)")
+        expect(save).to_have_count(0)
+        before = sentence.bounding_box()
+
+        gate.touch()
+        expect(save).to_be_visible()
+        after = sentence.bounding_box()
+
+        assert before
+        assert after
+        assert after["y"] == before["y"]
