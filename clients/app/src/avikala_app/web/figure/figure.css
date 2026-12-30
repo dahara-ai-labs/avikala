@@ -1,3 +1,5 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is of another view. */
+
 /* The picture of a figure in the text, as the page has it in either theme. */
 
 .read .picture {
@@ -44,4 +46,28 @@
 
 .app[data-takes] .read .picture .ways {
   visibility: visible;
+}
+
+/* In "One at a time" they stand in the line above the page's picture. */
+.stage .label .ways {
+  display: none;
+}
+
+.stage .label .taking {
+  margin-left: auto;
+}
+
+.app[data-takes] .stage .label .ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+
+  .said.trouble {
+    order: 1;
+    flex-basis: 100%;
+    text-align: end;
+    color: var(--ink-2);
+    font-size: var(--text-s);
+  }
 }

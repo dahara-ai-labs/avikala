@@ -1,6 +1,7 @@
 """The pictures of a document (#372): those of a header or footer shown as those
 of the body are, one saved or copied by itself, and all of them taken away."""
 
+import re
 import sys
 import zipfile
 from io import BytesIO
@@ -16,10 +17,11 @@ from avikala_app import downloads
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.test_app_browser_reading import drop
-from browser.viewer_support import typefaces_in
+from browser.viewer_support import assert_no_finding_of_axe, typefaces_in
 from certificate import EMBLEM, LOGO, PHOTO, certificate, document, parts
 from document_support import STANDIN_READING, scripted
 from engine_support import standin_engine
+from opened_support import files
 from test_app_taken_pictures import STANDIN_FILES
 from webapp_support import TOKEN, Running, running
 
@@ -143,6 +145,47 @@ def test_one_picture_is_saved_and_copied_by_mouse_and_by_keyboard(
         assert Path(taken.value.path()).read_bytes() == expected["p1-5.png"]
         assert tab.errors == []
         assert tab.violations() == []
+
+
+@pytest.mark.parametrize("width", [1440, 390], ids=["wide", "phone"])
+def test_a_picture_with_a_mark_is_taken_one_at_a_time(
+    open_tab: Open, tmp_path: Path, width: int
+) -> None:
+    """The photograph and the emblem could not be read: each has the ways above it."""
+    tab = open_tab(width=width, height=900 if width == 1440 else 844)
+    found = parts()
+    error = {"message": "the engine did not answer in time"}
+    for at in (2, 4):
+        found[at].pop("text")
+        found[at].update(status="failed", error=error)
+    with running(opened=files(tmp_path, document(), found, "certificate.pdf")) as app:
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        _open(tab, app, "&view=one")
+        expect(page.locator(".stage h2")).to_have_text("Not read")
+        line = page.locator(".stage .label").first
+        copy = line.get_by_role("button", name="Copy (picture 2 of page 1)")
+        copy.click()
+        expect(line.get_by_role("button", name=re.compile("^Copied"))).to_be_visible()
+
+        page.keyboard.press("j")
+        save = line.get_by_role("button", name="Save as PNG (picture 3 of page 1)")
+        # What was said of the one before is not said of this one.
+        expect(line.get_by_role("button", name=re.compile("^Copied"))).to_have_count(0)
+        with page.expect_download() as taken:
+            save.click()
+        assert taken.value.suggested_filename == "certificate (page 1, picture 3).png"
+        box = line.bounding_box()
+        assert box
+        for button in line.get_by_role("button").all():
+            at = button.bounding_box()
+            assert at
+            assert at["x"] >= box["x"] - 1
+            assert at["x"] + at["width"] <= box["x"] + box["width"] + 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert_no_finding_of_axe(tab)
+    assert tab.errors == []
+    assert tab.violations() == []
 
 
 def test_a_sample_offers_no_picture_to_take(open_tab: Open) -> None:

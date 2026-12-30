@@ -30,7 +30,7 @@ function asked(event, how, element) {
  * @param {{ picture: number, reached: boolean }} place Which of its page's
  *   pictures it is, and whether Tab reaches its part.
  */
-function ways(element, page, { picture, reached }) {
+export function ways(element, page, { picture, reached }) {
   /** @param {"save" | "copy"} how @param {string} word */
   const way = (how, word) =>
     html`<button type="button" class="button plain" tabindex=${reached ? "0" : "-1"}

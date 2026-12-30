@@ -15,7 +15,7 @@ from io import BytesIO
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(APP / "tests"))
+sys.path[:0] = [str(APP / "tests"), str(APP.parents[1] / "core/tests")]
 
 from PIL import Image  # noqa: E402
 from playwright.sync_api import Browser, Page, expect, sync_playwright  # noqa: E402
@@ -56,6 +56,17 @@ def corrected(*first: str) -> Do:
         page.wait_for_timeout(600)
 
     return do
+
+
+def row_added(page: Page) -> None:
+    """The row that was not read, typed from the page's picture."""
+    keys("j", "j", "e")(page)
+    row = {"Date": "17 Mar", "Details": "Paper bags, Wick Packaging"}
+    for name, words in {**row, "Paid out": "96.35", "Balance": "5,528.88"}.items():
+        page.get_by_role("textbox", name=f"Missing row, {name}").fill(words)
+    page.keyboard.press("Enter")
+    expect(page.locator(".done")).to_contain_text("The change is kept")
+    page.wait_for_timeout(600)
 
 
 def downloads(page: Page) -> None:
@@ -101,7 +112,7 @@ SCREENS: dict[str, tuple[str, Do]] = {
     "unjudged-1440-light": ("statement", unjudged),
     "corrected-1440-light": ("statement", corrected("j")),
     "corrected-390-light": ("statement", corrected("j")),
-    "row-added-1440-light": ("statement", corrected("j", "j")),
+    "row-added-1440-light": ("statement", row_added),
     "one-mark-1440-light": ("statement&view=one", keys("j")),
     "one-mark-1440-dark": ("statement&view=one", keys("j")),
     "one-mark-390-light": ("statement&view=one", keys("j")),

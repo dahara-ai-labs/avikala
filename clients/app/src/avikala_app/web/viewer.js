@@ -24,7 +24,7 @@ import { openDownloads } from "./downloads/downloads.js";
 import { offerable } from "./downloads/model.js";
 import { figures } from "./figure/figure.js";
 import { takePicture } from "./figure/take.js";
-import { pictureWidth, shownWidth } from "./figure/words.js";
+import { isPicture, pictureWidth, shownWidth } from "./figure/words.js";
 import { drawFormulas } from "./formula/formula.js";
 import { keepLetters, keyList, lettersOn } from "./marks/keys.js";
 import {
@@ -1130,6 +1130,13 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
 
   // --- One at a time ---
 
+  /** Which of its page's pictures a part is, from 1.
+   * @param {import("./types.js").Element} element */
+  function pictureNumber(element) {
+    const all = data.get(current?.page ?? 0)?.elements.filter(isPicture) ?? [];
+    return all.indexOf(element) + 1;
+  }
+
   /** What "One at a time" is drawn from. */
   function oneTold() {
     const target = currentTarget();
@@ -1150,6 +1157,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       total: total(),
       target,
       element,
+      picture: element && isPicture(element) ? pictureNumber(element) : undefined,
       marks:
         current && target?.at !== undefined
           ? (marksOn(current.page)?.parts.get(target.at) ?? [])

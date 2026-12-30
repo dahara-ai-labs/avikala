@@ -3,6 +3,7 @@
 // what was read right below it.
 
 import { hint, others, padded, placeCrop, unjudgedToo, walk } from "../dock.js";
+import { ways } from "../figure/figure.js";
 import { place } from "../places.js";
 import { icon, sign } from "../signs.js";
 import { verdict } from "../state.js";
@@ -10,7 +11,7 @@ import { tableView } from "../table/table.js";
 import { budget, cutText, told as number } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { content, tableMarks } from "../text/text.js";
-import { html, nothing } from "../vendor/lit-html/lit-html.js";
+import { html, nothing, render } from "../vendor/lit-html/lit-html.js";
 import {
   expectation,
   FROM_BEFORE,
@@ -47,6 +48,7 @@ const AROUND = 3;
  * @property {number} total How many are stepped through.
  * @property {Target | null} target Where the mark at hand stands.
  * @property {Element | null} element The part it stands on.
+ * @property {number} [picture] Which of its page's pictures that part is, from 1.
  * @property {Mark[]} marks Those of that part.
  * @property {boolean} whole Whether the whole page is shown.
  * @property {() => void} toggleWhole
@@ -283,15 +285,36 @@ function evidence(told) {
     ${crop("half left", "This part of the page")} ${broad ? crop("half right", "") : nothing}`;
 }
 
+/** @type {WeakMap<Element, HTMLElement>} */
+const taking = new WeakMap();
+
+/** The ways a picture is taken by itself, each picture's its own: what is said there,
+ * as that it was copied, is of that one alone.
+ * @param {Element} element @param {number} page @param {number} picture */
+function waysOf(element, page, picture) {
+  const held = taking.get(element) ?? document.createElement("div");
+  if (!taking.has(element)) {
+    taking.set(element, held);
+    held.className = "taking";
+    render(ways(element, page, { picture, reached: true }), held);
+  }
+  return held;
+}
+
 /** The page above what was read, with what turns it to the whole page. One about
  * the whole document has no page to show.
  * @param {Told & { desk: Desk & { current: Finding } }} told */
 function pageHalf(told) {
-  const { desk, element, whole, toggleWhole } = told;
+  const { desk, element, picture, pictured, whole, toggleWhole } = told;
   const table = markedTable(told);
   return html`<section class="half-page">
       <div class="label">
         <h3>On the page</h3>
+        ${
+          element && picture && pictured
+            ? waysOf(element, desk.current.page, picture)
+            : nothing
+        }
         ${
           element && !fillsPage(element)
             ? html`<button class="button plain" type="button" @click=${toggleWhole}>
