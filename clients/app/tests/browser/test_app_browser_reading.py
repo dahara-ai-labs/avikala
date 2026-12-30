@@ -344,7 +344,11 @@ def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
         else:
             page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{where}")
             name = "Delete"
-        page.get_by_role("button", name=name, exact=True).first.click()
+        if where == "&view=one":
+            # It opens at the mark, where Delete is behind the dots.
+            in_menu(page, name).click()
+        else:
+            page.get_by_role("button", name=name, exact=True).first.click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("button", name=re.compile("^Delete")).click()
         said = page.get_by_role("status").filter(has_text="Deleting…")
@@ -1415,7 +1419,8 @@ def test_a_reading_that_ends_in_one_at_a_time_offers_its_marks(
         expect(page.locator(".announcer")).to_have_text("")
         page.keyboard.press("j")
         expect(one.locator(".why")).to_contain_text("could not be read")
-        expect(one.get_by_role("button", name="Read it again")).to_be_visible()
+        # At a mark they are behind the dots above.
+        expect(in_menu(page, "Read it again")).to_be_visible()
     assert tab.errors == []
 
 
@@ -1481,7 +1486,7 @@ def test_a_mark_of_the_old_reading_is_let_go_when_it_is_read_again(
         one = page.locator(".one-view")
         expect(one.locator(".why")).to_contain_text("could not be read")
 
-        one.get_by_role("button", name="Read it again").click()
+        in_menu(page, "Read it again").click()
 
         # The header loses what was not read only as the second reading ends. What
         # it then says of the sums, as the stand-in's table states no total, stood
