@@ -41,7 +41,7 @@ function server() {
     instead: null,
     puts: 0,
   };
-  made.send = async (url, init) => {
+  made.send = async (_url, init) => {
     const answer = (status, body) => ({ status, json: async () => body });
     if (!init.body) return answer(200, structuredClone(made.file));
     made.puts += 1;
@@ -53,8 +53,7 @@ function server() {
     const refused = sent.corrections.flatMap((entry, at) =>
       made.unfit(entry) ? [{ at, why: "It is not right." }] : [],
     );
-    if (refused.length)
-      return answer(422, { error: "Some of it is unfit.", refused });
+    if (refused.length) return answer(422, { error: "Some of it is unfit.", refused });
     made.file = { ...sent, revision: made.file.revision + 1 };
     return answer(200, { revision: made.file.revision });
   };

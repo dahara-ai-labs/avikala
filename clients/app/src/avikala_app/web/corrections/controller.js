@@ -28,6 +28,7 @@ import {
   noteOf,
   notSaved,
   onlyThere,
+  refuse,
   setNote,
   take,
 } from "./held.js";
@@ -326,8 +327,10 @@ export function correcting({ send, key, id, host }) {
     const closed = loading && takeOver();
     // A change that was not kept is not said to be.
     const refused = noteOf(id)?.refused.length ?? 0;
-    if (refused > refusals) done = false;
+    const more = refused > refusals;
     refusals = refused;
+    if (more) done = false;
+    const rowless = more && leaveRow();
     // Where the app did not answer, it is looked for, and what failed tried again.
     if (kept?.state.silent) host.lost();
     // Of what is saved, the tables that were changed are checked again.
@@ -339,7 +342,28 @@ export function correcting({ send, key, id, host }) {
       host.say(DONE[outcome()]);
     }
     host.redraw();
-    if (closed) host.focus("place");
+    if (closed || rowless) host.focus("place");
+  }
+
+  /** Close the field where the added row that it is in was not kept, and note
+   * what was typed in it, which has nowhere to go. Whether there was one. */
+  function leaveRow() {
+    const added = editing?.cell?.added;
+    const here = (/** @type {Entry} */ one) =>
+      "row_added" in one && one.row_added.id === added;
+    if (!editing || added === undefined || entries().some(here)) return false;
+    const { values, was, cell } = editing;
+    const row = noteOf(id)?.refused.findLast(({ entry }) => here(entry))?.entry;
+    editing = null;
+    if (row && "row_added" in row && values.join("\n") !== was) {
+      const texts = row.now.map((text, at) =>
+        at === (cell?.column ?? 0) - 1 ? values[0].trim() : text,
+      );
+      const why = "You were typing in it when the row was not kept.";
+      refuse(id, [{ entry: { ...row, now: texts }, why }]);
+      refusals += 1;
+    }
+    return true;
   }
 
   /** @param {Entry[]} next @param {{ where: string, answer?: string }} [at] Said
