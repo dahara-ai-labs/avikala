@@ -19,6 +19,11 @@ export const checkable = (entries) =>
 /** @param {Stamp} stamp */
 const name = ({ result, revision }) => `${result} ${revision}`;
 
+/** What was changed of what was read: the entries without what was answered.
+ * @param {Entry[]} entries */
+const figures = (entries) =>
+  JSON.stringify(entries.filter((entry) => !("finding" in entry)));
+
 /**
  * @param {object} options
  * @param {typeof fetch} options.send
@@ -29,7 +34,7 @@ const name = ({ result, revision }) => `${result} ${revision}`;
  */
 export function rechecks({ send, key, id, changed }) {
   const path = `${documentPath(id)}/corrections/checked`;
-  /** @type {{ of: string, value: Checked } | undefined} */
+  /** @type {{ of: string, made: string, value: Checked } | undefined} */
   let answered;
   /** @type {Set<string>} */
   const asking = new Set();
@@ -38,8 +43,8 @@ export function rechecks({ send, key, id, changed }) {
   /** @type {Checked} */
   const nothing = { revision: 0, tables: [], findings: [] };
 
-  /** @param {Stamp} stamp */
-  async function ask(stamp) {
+  /** @param {Stamp} stamp @param {string} made The figures it is of. */
+  async function ask(stamp, made) {
     const of = name(stamp);
     asking.add(of);
     try {
@@ -52,7 +57,7 @@ export function rechecks({ send, key, id, changed }) {
       const body = Array.isArray(said?.tables) ? said : undefined;
       // Of another revision, another save has been made meanwhile: not asked
       // again until this window knows of it, or it would be asked without end.
-      if (body?.revision === stamp.revision) answered = { of, value: body };
+      if (body?.revision === stamp.revision) answered = { of, made, value: body };
       else failed = of;
     } catch {
       failed = of;
@@ -82,13 +87,18 @@ export function rechecks({ send, key, id, changed }) {
     follow(stamp, entries) {
       const of = name(stamp);
       if (!checkable(entries) || answered?.of === of || failed === of) return;
-      if (!asking.has(of)) void ask(stamp);
+      if (!asking.has(of)) void ask(stamp, figures(entries));
     },
     /** What was found of the file `stamp`, once it is here.
      * @param {Stamp} stamp @param {Entry[]} entries @returns {Checked | undefined} */
     of(stamp, entries) {
       if (!checkable(entries)) return nothing;
       return answered?.of === name(stamp) ? answered.value : undefined;
+    },
+    /** What was found last, if no figure has been changed since: it stands while
+     * what was answered is on its way. @param {Entry[]} entries */
+    still(entries) {
+      return answered?.made === figures(entries) ? answered.value : undefined;
     },
     /** Whether it is on its way. @param {Stamp} stamp */
     awaited: (stamp) => asking.has(name(stamp)),

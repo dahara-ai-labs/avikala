@@ -297,7 +297,7 @@ export function correcting({ send, key, id, host }) {
     // Asked for each part that is drawn: of a document with no change, no work.
     if (!entries().length) return undefined;
     const stamp = saved() ? kept?.stamp() : undefined;
-    return stamp ? again.of(stamp, entries()) : undefined;
+    return (stamp && again.of(stamp, entries())) ?? again.still(entries());
   };
 
   /** What became of the change just made, once it is kept.

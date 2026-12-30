@@ -5,7 +5,7 @@ import io
 import zipfile
 from pathlib import Path
 
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from browser.conftest import Open, Tab
 from browser.viewer_support import open_unsaved, typefaces_in
@@ -202,3 +202,41 @@ def test_the_numbers_agree_as_a_change_gives_a_mark_and_marks_are_settled(
         page.keyboard.press("j")
         expect(walk).to_have_text("1 of 1")
         assert tab.errors == []
+
+
+def test_a_mark_of_a_change_is_counted_while_an_answer_is_saved(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    elements = [
+        element(1, status="failed"),
+        element(2, type="table", id="t1", text=_TABLE, text_format="html"),
+    ]
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "PUT":
+            held.append(route)
+        else:
+            route.continue_()
+
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        page = _open(open_tab(), app)
+        heading = page.locator(".texts .folio")
+        walk = page.locator(".dock .walk .at")
+        _put(page, _cell(page, 3, 2), "12.00")
+        expect(heading).to_contain_text("2 to look at")
+        page.keyboard.press("Escape")
+        page.keyboard.press("j")
+        page.keyboard.press("j")
+        expect(walk).to_have_text("2 of 2")
+
+        page.route("**/corrections", hold)
+        page.keyboard.press("a")
+        # The answer is on its way, and the mark that the change brought up
+        # stands as it did: an answer changes no figure.
+        expect(page.locator(".saving")).to_contain_text("Saving")
+        expect(walk).to_have_text("1 of 2")
+        expect(heading).to_contain_text("1 to look at")
+        held[0].continue_()
+        expect(page.locator(".saving")).to_have_text("Saved")
+        expect(walk).to_have_text("1 of 2")
