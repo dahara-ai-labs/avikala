@@ -2,13 +2,16 @@
 zip, and the Markdown beside them that links them, cut, named and listed as
 ``avikala parse --figures`` does it."""
 
+import contextlib
 import io
 import json
+import shutil
 import sys
 import tempfile
+import time
 import zipfile
 from collections.abc import Generator
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -31,7 +34,17 @@ _NAMES = ["p1-1.png", "p1-3.png", "p1-5.png"]
 STANDIN_FILES = str(Path(__file__).with_name("standin_files.py"))
 
 
-@contextmanager
+@pytest.fixture
+def temporary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temporary folder of the test's own, for the app and its processes."""
+    folder = tmp_path / "temporary"
+    folder.mkdir()
+    monkeypatch.setenv("TMPDIR", str(folder))
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
+
+
+@contextlib.contextmanager
 def _opened(written: tuple[Path, Path]) -> Generator[Running]:
     """The app with this document and result, once it has opened them."""
     with running(opened=written) as app:
@@ -270,14 +283,16 @@ def test_a_document_without_pictures_is_offered_none(tmp_path: Path) -> None:
 
 
 def test_a_file_that_has_changed_since_it_was_read_gives_no_picture(
-    tmp_path: Path,
+    tmp_path: Path, temporary: Path
 ) -> None:
     document, result = certificate(tmp_path)
 
-    with _opened((document, result)) as app:
+    with running(opened=(document, result), folder=tmp_path / "kept") as app:
+        opened_document(app)
         assert _picture(app, "p1-1").status == 200
         document.write_bytes(document.read_bytes() + b"\n% more")
         made = [_picture(app, "p1-1"), download(app, "opened", "pictures")]
+        assert list(temporary.iterdir()) == []
 
     assert all(one.status >= 400 for one in made)
 
@@ -368,13 +383,9 @@ def test_a_picture_is_cut_from_the_page_as_it_is_shown(
 
 
 def test_a_page_that_takes_too_long_to_draw_ends_the_process_and_leaves_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, temporary: Path
 ) -> None:
     # The first page's pictures are cut and written before the second is drawn.
-    temporary = tmp_path / "temporary"
-    temporary.mkdir()
-    monkeypatch.setenv("TMPDIR", str(temporary))
-    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
     said: list[str] = []
 
     with running(
@@ -393,7 +404,7 @@ def test_a_page_that_takes_too_long_to_draw_ends_the_process_and_leaves_nothing(
         plain = download(app, "opened", "markdown")
         one = _picture(app, "p1-1")
         # Nothing of the document is left on the disk, while the app runs.
-        assert [found for found in temporary.rglob("*") if found.is_file()] == []
+        assert list(temporary.iterdir()) == []
 
     for answer in made:
         assert answer.status == 503
@@ -406,3 +417,114 @@ def test_a_page_that_takes_too_long_to_draw_ends_the_process_and_leaves_nothing(
     assert one.status == 200
     assert list(temporary.iterdir()) == []
     assert any("the files were not made" in line for line in said)
+
+
+_KINDS = (
+    "markdown",
+    "xlsx",
+    "csv",
+    "json",
+    "corrections",
+    "pictures",
+    "markdown_pictures",
+)
+_TABLE = (
+    "<table><tr><th>Item</th><th>Amount</th></tr>"
+    "<tr><td>Tea</td><td>2</td></tr></table>"
+)
+
+
+def _with_a_table(folder: Path) -> tuple[Path, Path]:
+    """The certificate with a table, of which a cell can be changed."""
+    table = element(
+        6,
+        type="table",
+        layout_label="table",
+        bounding_box=[0.1, 0.6, 0.9, 0.8],
+        text=_TABLE,
+        text_format="html",
+    )
+    return files(folder, document(), [*parts(), table], "certificate.pdf")
+
+
+def _clear(folder: Path) -> None:
+    """What a system does that clears old temporary files."""
+    for one in folder.iterdir():
+        if one.is_dir():
+            shutil.rmtree(one)
+        else:
+            one.unlink()
+
+
+def _all_of(app: Running) -> dict[str, int]:
+    """The status of everything that the files process is asked for."""
+    asked = {kind: download(app, "opened", kind).status for kind in _KINDS}
+    asked["offer"] = app.call("/api/documents/opened/downloads").status
+    asked["check"] = app.call("/api/documents/opened/corrections/checked").status
+    asked["picture"] = _picture(app, "p1-1").status
+    return asked
+
+
+def test_clearing_the_temporary_files_while_the_app_runs_stops_nothing(
+    tmp_path: Path, temporary: Path
+) -> None:
+    with running(opened=_with_a_table(tmp_path), folder=tmp_path / "kept") as app:
+        opened_document(app)
+        status, _ = put(app, corrected(app, change("p1-6", "2", "3", row=2, column=2)))
+        assert status == 200
+        before = _all_of(app)
+        _clear(temporary)
+        after = _all_of(app)
+        assert list(temporary.iterdir()) == []
+
+    assert before == after == dict.fromkeys(before, 200)
+
+
+def test_where_no_temporary_folder_can_be_made_only_the_pictures_say_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running(opened=_with_a_table(tmp_path), folder=tmp_path / "kept") as app:
+        opened_document(app)
+        status, _ = put(app, corrected(app, change("p1-6", "2", "3", row=2, column=2)))
+        assert status == 200
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "not there"))
+        made = _all_of(app)
+        said = [
+            download(app, "opened", "pictures"),
+            download(app, "opened", "markdown_pictures"),
+            _picture(app, "p1-1"),
+        ]
+
+    refused = {"pictures", "markdown_pictures", "picture"}
+    assert made == {kind: 503 if kind in refused else 200 for kind in made}
+    for answer in said:
+        assert json.loads(answer.body) == {
+            "error": "It could not be made: there is no temporary folder to cut "
+            "the pictures in."
+        }
+
+
+def test_an_app_stopped_while_pictures_are_cut_leaves_none_of_them(
+    tmp_path: Path, temporary: Path
+) -> None:
+    def cut() -> list[Path]:
+        return list(temporary.rglob("*.png"))
+
+    with ThreadPoolExecutor(1) as other:
+        with running(
+            opened=certificate(tmp_path, pages=2),
+            folder=tmp_path / "kept",
+            files_command=(sys.executable, "-P", STANDIN_FILES),
+        ) as app:
+            opened_document(app)
+            asked = other.submit(download, app, "opened", "pictures")
+            until = time.monotonic() + 60
+            while not cut():
+                assert time.monotonic() < until, "no picture was cut"
+                time.sleep(0.05)
+        # The app is gone; what was asked of it ends one way or another.
+        with contextlib.suppress(Exception):
+            asked.result(timeout=30)
+
+    assert cut() == []
+    assert list(temporary.iterdir()) == []

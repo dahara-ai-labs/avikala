@@ -49,10 +49,15 @@ class Source:
     """The most that the pictures take together."""
     max_seconds: float
     """The most that cutting them takes."""
-    folder: str
-    """An empty folder of this request's, in which they are cut. The server makes
-    it and removes it, so that nothing of a document is left on the disk where
-    this process is ended before its end."""
+    folder: str | None = None
+    """An empty folder of this request's, in which they are cut; ``None`` where
+    none is cut. The server makes it and removes it, so that nothing of a
+    document is left on the disk where this process is ended before its end."""
+
+    @property
+    def cut_into(self) -> Path:
+        assert self.folder is not None  # noqa: S101 - the server's
+        return Path(self.folder)
 
     def read(self) -> bytes:
         try:
@@ -116,7 +121,7 @@ def one_picture(source: Source, result: Result, identifier: str) -> bytes | str:
     """The PNG of one picture, or why it cannot be had."""
     wanted = [one for one in pictured(result) if one.id == identifier]
     alone = result.model_copy(update={"elements": tuple(wanted)})
-    folder = Path(source.folder)
+    folder = source.cut_into
     saved = save_figures(
         source.read(),
         alone,
@@ -162,7 +167,7 @@ def zipped(
     ``markdown`` is given the links by element ID, and what is to be said of the
     pictures that are not there."""
     of = len(pictured(result))
-    root = Path(source.folder)
+    root = source.cut_into
     folder = root / FOLDER if markdown else root
     saved = save_figures(
         source.read(),

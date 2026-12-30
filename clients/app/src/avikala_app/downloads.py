@@ -180,30 +180,38 @@ class Downloads:
             command, time_limit=time_limit, max_answer=MAX_FILE
         )
         self._checks = DocumentProcess(command, time_limit=check_time_limit)
-        self._cut: tempfile.TemporaryDirectory[str] | None = None
 
     async def close(self) -> None:
         await self._files.close()
         await self._checks.close()
-        if self._cut is not None:
-            self._cut.cleanup()
 
     @contextlib.contextmanager
-    def _cutting(self, wanted: _Wanted) -> Generator[dict[str, Any]]:
-        """What the process is told of the pictures for one request: with a
-        folder of its own to cut them into, which is removed however the process
-        ends, as what it holds is the person's."""
+    def _cutting(
+        self, wanted: _Wanted, asked: Mapping[str, object]
+    ) -> Generator[dict[str, Any]]:
+        """For a request that cuts pictures, a folder of its own to cut them
+        into. It is made now, as a system may clear old temporary files while the
+        app runs, and removed however the process ends, as what it holds is the
+        person's."""
         pictures = wanted.asked.get("pictures")
-        if pictures is None:
+        cuts = asked.get("do") == "picture" or asked.get("kind") in (
+            "pictures",
+            "markdown_pictures",
+        )
+        if pictures is None or not cuts:
             yield {}
             return
-        if self._cut is None:
-            self._cut = tempfile.TemporaryDirectory(
+        try:
+            made = tempfile.TemporaryDirectory(
                 prefix="avikala-pictures-", ignore_cleanup_errors=True
             )
-        with tempfile.TemporaryDirectory(
-            dir=self._cut.name, ignore_cleanup_errors=True
-        ) as folder:
+        except OSError:
+            raise _RefusedError(
+                503,
+                "It could not be made: there is no temporary folder to cut the "
+                "pictures in.",
+            ) from None
+        with made as folder:
             yield {"pictures": {**pictures, "folder": folder}}
 
     async def _wanted(self, request: Request) -> _Wanted:
@@ -280,7 +288,7 @@ class Downloads:
     ) -> Answer:
         try:
             async with self._result(wanted.held) as (path, size):
-                with self._cutting(wanted) as pictures:
+                with self._cutting(wanted, more) as pictures:
                     answer = await process.ask(
                         {
                             **wanted.asked,
