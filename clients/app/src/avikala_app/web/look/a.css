@@ -2,11 +2,13 @@
 
 /* A, "Gallery": a bright room. Walls of one pale grey, the page lit on them, a quiet
    sans, and one blue for all that is pressed. As that blue is taken, what a person
-   changed is written in violet, the colour of the indelible pencil: a change is kept
-   beside what was read and never rubbed out. */
+   changed is written in the purple of an indelible pencil: a change is kept beside what
+   was read, and never rubbed out. It is dark and leans to red, so that it is told from
+   the blue also by who sees red or green less. */
 
 :root[data-look="a"] {
   --room: light-dark(#f5f5f7, #000000);
+  --room-at-mark: light-dark(#e9e9ed, #000000);
   --ground: var(--room);
   --panel: light-dark(#ffffff, #1d1d1f);
   --raised: light-dark(#ffffff, #2a2a2c);
@@ -14,7 +16,7 @@
   --line: light-dark(#e4e4e8, #3a3a3d);
   --line-strong: light-dark(#86868b, #8e8e93);
   --ink: light-dark(#1d1d1f, #f5f5f7);
-  --ink-2: light-dark(#626267, #a6a6ab);
+  --ink-2: light-dark(#5c5c61, #a6a6ab);
   --ink-3: light-dark(#86868b, #7a7a80);
   --on-ink: light-dark(#ffffff, #1d1d1f);
   --glass: light-dark(rgb(245 245 247 / 0.8), rgb(22 22 23 / 0.8));
@@ -34,18 +36,16 @@
   --doubtful: light-dark(#765800, #ffd60a);
   --sums: light-dark(#c4260c, #ff7d66);
   --unjudged: light-dark(#5e5e63, #b4b4b9);
-  --corrected: light-dark(#7a2db5, #cd9bff);
-  --page-corrected: #7a2db5;
+  --corrected: light-dark(#751c7d, #f0a6f5);
+  --page-corrected: #751c7d;
   --selected: var(--here);
   --tint: calc(8% + var(--dark) * 9%);
 
-  --field-failed: light-dark(#1d1d1f, #f5f5f7);
-  --on-failed: light-dark(#ffffff, #1d1d1f);
+  --field-failed: #161617;
+  --on-failed: #f5f5f7;
+  --tape-edge: light-dark(#161617, #6e6e73);
   --field-unjudged: light-dark(#d2d2d7, #b4b4b9);
   --field-edge: var(--here);
-  /* The rest of the page fades towards its own white, and the page stays lit. */
-  --veil-of: #ffffff;
-  --veil: 0.5;
 
   --display: system-ui, -apple-system, "Segoe UI", sans-serif;
   /* What was read stays in the letters that cannot be mistaken (.read below). */
@@ -61,7 +61,7 @@
   }
 
   [data-kind="corrected"] {
-    --field: #7a2db5;
+    --field: #751c7d;
   }
 
   /* Whatever is quoted from the document is in the letters of what was read. */
@@ -73,6 +73,19 @@
   .found-item .why {
     --sans: var(--reading);
     font-family: var(--reading);
+  }
+
+  /* The key of a button, for who looks for it. */
+  .button kbd {
+    min-width: 0;
+    padding: 0;
+    background: none;
+    color: var(--ink-2);
+    font-weight: 400;
+  }
+
+  .button.main kbd {
+    color: rgb(255 255 255 / 0.9);
   }
 
   /* --- The bar above --- */
@@ -134,8 +147,8 @@
       background: var(--panel-button-over);
     }
 
-    --panel-button: light-dark(#ffffff, rgb(255 255 255 / 0.14));
-    --panel-button-over: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.2));
+    --panel-button: light-dark(#ffffff, rgb(0 0 0 / 0.34));
+    --panel-button-over: light-dark(rgb(255 255 255 / 0.6), rgb(0 0 0 / 0.5));
   }
 
   :is(.dock, .stage > header, .contents ol button).field[data-kind] {
@@ -155,9 +168,19 @@
       --wash: calc(18% - var(--dark) * 4%);
     }
 
-    &[data-kind="does_not_add_up"],
-    &[data-kind="corrected"] {
+    &[data-kind="does_not_add_up"] {
       --wash: calc(9% + var(--dark) * 8%);
+    }
+
+    &[data-kind="corrected"] {
+      --wash: calc(13% + var(--dark) * 17%);
+    }
+
+    /* What was blacked out: the one dark card, in either theme. */
+    &[data-kind="failed"] {
+      --g-ground: #161617;
+      --failed: #f5f5f7;
+      color-scheme: dark;
     }
 
     &[data-kind="could_not_be_judged"] {
@@ -169,7 +192,18 @@
     }
   }
 
+  /* On the dark side a black card needs an edge. */
+  .dock.field[data-kind="failed"] {
+    box-shadow: 0 0 0 1px var(--tape-edge);
+  }
+
   .bands {
+    .now[data-kind="failed"] .body {
+      fill-opacity: 1;
+      fill: #161617;
+      stroke: var(--tape-edge);
+    }
+
     .now .body {
       fill-opacity: calc(0.2 + var(--dark) * 0.22);
     }

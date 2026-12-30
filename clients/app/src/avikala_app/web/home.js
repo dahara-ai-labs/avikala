@@ -39,6 +39,25 @@ const TAKEN = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
 // set in cuts of the face that break up less and less, the last one whole.
 const CUTS = ["cut-70", "cut-50", "cut-35", "cut-0"];
 
+// In the gallery that is a motion, once as the app opens, that ends in clean letters.
+let focused = false;
+
+/** Have the headline come into focus, once its cuts are there to be shown. */
+async function focusOnce() {
+  if (focused || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  focused = true;
+  const root = document.documentElement;
+  const cuts = ["70", "50", "35"].map((cut) =>
+    document.fonts.load(`1em "Redaction ${cut}"`),
+  );
+  await Promise.race([
+    Promise.all(cuts),
+    new Promise((resolve) => setTimeout(resolve, 400)),
+  ]);
+  root.dataset.focusing = "";
+  setTimeout(() => delete root.dataset.focusing, 1500);
+}
+
 /** @param {string[][]} title */
 function heading(title) {
   let left = title.flat().filter((part) => part !== BREAK).length;
@@ -113,14 +132,14 @@ export function openHome({ container, key, send, give, given }) {
   const chooseButton = (words) =>
     html`<button class="button main" type="button" @click=${choose}>${words}</button>`;
 
-  /** The first sample, large, in the light: what a document looks like here. Its
-   * entry on the shelf is the way to it for the keyboard and a screen reader. */
+  /** The first sample, large, in the light, and the way into it. */
   function lit() {
     const first = documents.find((one) => one.source === "recording");
     if (look() !== "b" || !first) return nothing;
-    return html`<a class="lit" href=${`#doc=${encodeURIComponent(first.id)}`}
-      tabindex="-1" aria-hidden="true"><span class="front"><img alt=""
-        data-document=${first.id} data-wide="1100" hidden /></span></a>`;
+    return html`<a class="lit" href=${`#doc=${encodeURIComponent(first.id)}`}>
+      <span class="button">Open this sample</span>
+      <span class="front"><img alt="" data-document=${first.id} data-wide="1100"
+        hidden /></span></a>`;
   }
 
   /** @param {Cover} cover */
@@ -439,6 +458,7 @@ export function openHome({ container, key, send, give, given }) {
     list();
   });
   list();
+  if (look() === "b") focusOnce();
 
   return {
     /** @param {Screen} next */

@@ -33,11 +33,11 @@ import { arrangeOne, oneView } from "./marks/one.js";
 import "./marks/masthead.js";
 import { nearList } from "./marks/near.js";
 import "./marks/overview.js";
+import { gallery } from "./look/look.js";
 import { where } from "./marks/where.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
-import { gallery } from "./look/look.js";
 import { place } from "./places.js";
 import { documentActs } from "./reading/acts.js";
 import { announce as say } from "./reading/announce.js";
@@ -140,7 +140,7 @@ const counted = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
  * @param {typeof fetch} options.send
  * @param {() => void} options.noKey The key is refused.
  * @param {Asked} options.asked
- * @returns {{ leave: () => void, show: (asked: Asked) => void }}
+ * @returns {{ leave: () => void, show: (asked: Asked) => void, redraw: () => void }}
  */
 export function openViewer({ container, id, key, send, noKey, asked }) {
   const leaving = new AbortController();
