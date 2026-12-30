@@ -1295,7 +1295,7 @@ def test_the_enlarged_picture_shows_the_part_and_a_little_around_it(
         # From a table's mark, whose picture is cut to whole rows.
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("1 of 2")
-        expect(page.locator(".dock .half.left img")).to_be_visible()
+        expect(page.locator(".dock .half img:visible")).to_have_count(1)
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("2 of 2")
         _assert_little_around(page, ".dock .half.left", part["box"])
@@ -1474,7 +1474,7 @@ _LATE_PICTURES = """(() => {
 # Where the panel is cut short by what stays at its foot, and where it ends.
 _PANEL_ENDS = """() => {
   const panel = document.querySelector(".dock").getBoundingClientRect();
-  const foot = document.querySelector(".dock .way")?.getBoundingClientRect();
+  const foot = document.querySelector(".dock .foot")?.getBoundingClientRect();
   return Math.min(panel.bottom, foot?.top ?? panel.bottom);
 }"""
 

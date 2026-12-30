@@ -109,7 +109,7 @@ _STATES = {
 }
 _SIZES = {1440: 900, 1024: 768, 390: 844}
 # tokens.css's --panel, the page's ground.
-_PANEL = {"light": "rgb(255, 255, 255)", "dark": "rgb(27, 27, 27)"}
+_PANEL = {"light": "rgb(225, 228, 231)", "dark": "rgb(22, 22, 23)"}
 
 
 @pytest.mark.parametrize("state", _STATES)
@@ -265,7 +265,7 @@ def test_the_theme_follows_the_system_until_it_is_switched(
         page = tab.page
         expect(page.get_by_role("status")).to_have_text(HERE)
         ground = "getComputedStyle(document.body).backgroundColor"
-        assert page.evaluate(ground) == "rgb(27, 27, 27)"
+        assert page.evaluate(ground) == "rgb(22, 22, 23)"
 
         # By keyboard: the switch is the first thing to reach, and shows it. Safari
         # reaches a button with Option and Tab unless set otherwise.
@@ -275,11 +275,11 @@ def test_the_theme_follows_the_system_until_it_is_switched(
         assert light.evaluate("node => getComputedStyle(node).outlineStyle") == "solid"
         page.keyboard.press("Enter")
 
-        assert page.evaluate(ground) == "rgb(255, 255, 255)"
+        assert page.evaluate(ground) == "rgb(225, 228, 231)"
         expect(page.get_by_role("button", name="Dark")).to_be_focused()
         page.reload()
         expect(page.get_by_role("button", name="Dark")).to_be_visible()
-        assert page.evaluate(ground) == "rgb(255, 255, 255)"
+        assert page.evaluate(ground) == "rgb(225, 228, 231)"
 
 
 def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:

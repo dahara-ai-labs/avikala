@@ -106,6 +106,7 @@ dialog.take {
 
     /* Why this file could not be had, under its button. */
     .trouble {
+      scroll-margin: var(--s2);
       flex-basis: 100%;
       max-width: none;
       margin-top: 0;

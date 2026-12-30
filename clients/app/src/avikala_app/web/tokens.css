@@ -295,6 +295,10 @@
   --main-over: color-mix(in srgb, var(--on-field) 88%, var(--field));
   --kind: var(--on-field);
 }
+.field[data-kind]:not(.dock, header) a {
+  color: inherit;
+}
+
 .field[data-kind]:not(.dock, header) .sign {
   --kind: var(--on-field);
   --knock: var(--field);

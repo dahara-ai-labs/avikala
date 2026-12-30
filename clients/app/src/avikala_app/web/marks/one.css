@@ -389,11 +389,11 @@
   }
 
   .contents[data-digits="3"] {
-    --folio: 4.4rem;
+    --folio: 4.9rem;
   }
 
   .contents[data-digits="4"] {
-    --folio: 5.8rem;
+    --folio: 6.4rem;
   }
 
   .contents ol button {
