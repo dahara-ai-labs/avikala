@@ -2,6 +2,7 @@
 in-memory implementation of the contract and the MCP tool's stand-in for a
 target's perimeter."""
 
+import _thread
 import asyncio
 import contextlib
 import logging
@@ -792,10 +793,12 @@ def test_a_cancelled_load_stops_asking(document: str, sent: Sent) -> None:
     assert sent.open == 0
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="no signal to a thread")
 def test_ctrl_c_ends_a_load_and_its_thread(document: str, sent: Sent) -> None:
     def interrupt(stand_in: Perimeter) -> None:
         eventually(lambda: bool(stand_in.made("GET")))
+        if sys.platform == "win32":  # As Ctrl-C does: it ends no wait by itself.
+            _thread.interrupt_main()
+            return
         main = threading.main_thread().ident
         assert main is not None
         signal.pthread_kill(main, signal.SIGINT)
