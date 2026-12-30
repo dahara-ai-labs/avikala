@@ -141,6 +141,8 @@ function runs(block, spent) {
  * @property {Element} element
  * @property {number} [picture] Which of its page's pictures it is, from 1.
  * @property {boolean} [reached] Whether Tab reaches its part.
+ * @property {import("../figure/take.js").Told} [told] What is being made of its
+ *   picture, and said.
  * @property {Budget} spent
  * @property {Mark[]} marks Those of the element.
  * @property {(finding: Finding) => void} open A mark's name is pressed.
@@ -364,10 +366,9 @@ function held(drawing, page, pictured, only, live) {
       : html`<p class="ended">${icon("minus")} Not read: the reading ended before
           this part.</p>`;
   }
-  const { picture, reached = false } = drawing;
-  const figure = isPicture(element)
-    ? figureView(element, page, pictured, picture ? { picture, reached } : undefined)
-    : null;
+  const { picture, reached = false, told } = drawing;
+  const place = picture ? { picture, reached, told } : undefined;
+  const figure = isPicture(element) ? figureView(element, page, pictured, place) : null;
   /** @param {unknown} said */
   const withPicture = (said) => (figure ? [said, figure] : said);
   if (element.status === "failed") {
@@ -429,6 +430,8 @@ function bulleted(element) {
  * @property {(at: number) => number | undefined} block The chosen block of a part.
  * @property {(at: number) => number | undefined} captioned The block whose caption
  *   is chosen.
+ * @property {(element: string) => import("../figure/take.js").Told} [taking] What
+ *   is being made of a picture, and said.
  * @property {(at: number, block: number, from: "click" | "key") => void} chooseCaption
  * @property {"waiting" | "reading" | "done" | "failed"} [state] The page's.
  * @property {boolean} [live] Whether the document is still being read.
@@ -491,6 +494,7 @@ function part(page, at, element, choosing, spent, picture) {
     element,
     picture,
     reached: choosing.stop === at,
+    told: choosing.taking?.(element.id),
     spent,
     marks,
     current: choosing.current,

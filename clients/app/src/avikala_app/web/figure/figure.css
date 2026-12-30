@@ -53,15 +53,12 @@
   display: none;
 }
 
-.stage .label .taking {
-  margin-left: auto;
-}
-
 .app[data-takes] .stage .label .ways {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
+  margin-left: auto;
 
   .said.trouble {
     order: 1;

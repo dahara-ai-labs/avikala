@@ -5,7 +5,10 @@ zip, and the Markdown beside them that links them, cut, named and listed as
 import contextlib
 import io
 import json
+import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -614,3 +617,70 @@ def test_of_a_stopped_reading_only_the_pictures_that_the_text_shows_are_taken(
     assert "A part of page 1 was not read." in text
     assert "figures/p1-5.png" not in text
     assert "figures/p1-1.png" in text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="not swept on Windows")
+def test_a_start_removes_what_an_app_killed_while_it_cut_left_behind(
+    tmp_path: Path, temporary: Path
+) -> None:
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    alive = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "kept.txt").write_text("kept")
+    left = temporary / f"avikala-pictures-{gone.pid}-a1b2c3d4"
+    (left / "figures").mkdir(parents=True)
+    (left / "figures" / "p1-1.png").write_bytes(b"a picture")
+    (left / "link").symlink_to(elsewhere)
+    kept = [
+        temporary / f"avikala-pictures-{alive.pid}-a1b2c3d4",
+        temporary / "avikala-pictures-notes",
+        temporary / f"avikala-pictures-{gone.pid}-a1b2c3d4 copy",
+        temporary / f"my-avikala-pictures-{gone.pid}-a1b2c3d4",
+        temporary / "avikala-app-a1b2c3d4",
+    ]
+    for folder in kept:
+        folder.mkdir()
+        (folder / "p1-1.png").write_bytes(b"a picture")
+    link = temporary / f"avikala-pictures-{gone.pid}-linked00"
+    link.symlink_to(elsewhere)
+    file = temporary / f"avikala-pictures-{gone.pid}-afile000"
+    file.write_text("a file")
+
+    try:
+        with running(folder=tmp_path / "kept"):
+            pass
+    finally:
+        alive.kill()
+        alive.wait()
+
+    assert not left.exists()
+    assert all((folder / "p1-1.png").read_bytes() == b"a picture" for folder in kept)
+    assert link.is_symlink()
+    assert file.read_text() == "a file"
+    assert (elsewhere / "kept.txt").read_text() == "kept"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="not swept on Windows")
+def test_the_folder_that_pictures_are_cut_into_says_which_app_made_it(
+    tmp_path: Path, temporary: Path
+) -> None:
+    with running(
+        opened=certificate(tmp_path, pages=2),
+        folder=tmp_path / "kept",
+        files_command=(sys.executable, "-P", STANDIN_FILES),
+        files_time_limit=8.0,
+    ) as app:
+        opened_document(app)
+        with ThreadPoolExecutor(1) as other:
+            asked = other.submit(download, app, "opened", "pictures")
+            until = time.monotonic() + 60
+            while not (found := list(temporary.iterdir())):
+                assert time.monotonic() < until, "no folder was made"
+                time.sleep(0.02)
+            [folder] = found
+            assert re.fullmatch(
+                rf"avikala-pictures-{os.getpid()}-[a-z0-9_]{{8}}", folder.name
+            )
+            assert asked.result().status == 503
