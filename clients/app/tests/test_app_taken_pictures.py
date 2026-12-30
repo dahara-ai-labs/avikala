@@ -304,3 +304,62 @@ def test_a_picture_that_is_the_whole_page_is_taken_whole(tmp_path: Path) -> None
     image = Image.open(io.BytesIO(made.body))
     assert image.width == image.height > 200
     assert len(BOXES) == 3
+
+
+def _photograph() -> bytes:
+    """A photographed page, drawn: grey paper with a red block near its top
+    right."""
+    image = Image.new("RGB", (400, 600), (200, 200, 195))
+    image.paste((204, 34, 34), (280, 30, 360, 90))
+    written = io.BytesIO()
+    image.save(written, format="JPEG", quality=95)
+    return written.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("content", "name", "box", "size"),
+    [
+        (_photograph(), "photo.jpg", [0.7, 0.05, 0.9, 0.15], (80, 60)),
+        # Turned a quarter: the block at the top left of the sheet is at the top
+        # right of the page as it is shown.
+        (
+            pdf(
+                [
+                    "/MediaBox [0 0 600 400] /Rotate 90\n%%\n"
+                    "0.8 0.133 0.133 rg 30 280 60 80 re f"
+                ]
+            ),
+            "turned.pdf",
+            [0.7, 0.05, 0.9, 0.15],
+            None,
+        ),
+    ],
+    ids=["photographed", "turned"],
+)
+def test_a_picture_is_cut_from_the_page_as_it_is_shown(
+    tmp_path: Path,
+    content: bytes,
+    name: str,
+    box: list[float],
+    size: tuple[int, int] | None,
+) -> None:
+    logo = element(
+        1,
+        type="page_header",
+        layout_label="header_image",
+        bounding_box=box,
+        text="",
+    )
+    with _opened(files(tmp_path, content, [logo], name)) as app:
+        made = _picture(app, "p1-1")
+
+    assert made.status == 200
+    assert _close(_colour(made.body), (204, 34, 34))
+    cut = Image.open(io.BytesIO(made.body)).convert("RGB")
+    # The block fills what is cut.
+    edge = cut.getpixel((2, cut.height // 2))
+    assert isinstance(edge, tuple)
+    assert edge[0] > 170
+    assert edge[1] < 80
+    if size:
+        assert cut.size == size
