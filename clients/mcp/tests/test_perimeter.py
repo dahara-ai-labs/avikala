@@ -3,10 +3,8 @@ what is not, and that no credential comes back (C141, C143), against a stand-in
 for each target's perimeter."""
 
 import datetime
-import ipaddress
 import logging
 import socket
-import ssl
 from collections.abc import Iterator, Mapping
 from email.utils import format_datetime
 from pathlib import Path
@@ -15,10 +13,6 @@ from typing import Any
 import anyio
 import httpx
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from mcp import Client
 from mcp_types import CallToolResult
 
@@ -27,7 +21,7 @@ from avikala_mcp.server import build_server
 from avikala_mcp.settings import load_settings
 from avikala_mcp.target import Limits, Pacing
 from mcp_calls import DOCUMENTS, FAST, Called, call, texts
-from mcp_perimeter import Perimeter, Rule, perimeter
+from mcp_perimeter import Perimeter, Rule, authority_in, perimeter
 from mcp_targets import Memory, environment, memory, serving
 
 KEY = "canary-gateway-key"
@@ -608,7 +602,7 @@ def test_nothing_for_this_machine_is_sent_to_the_environments_proxy(
     monkeypatch: pytest.MonkeyPatch,
     scheme: str,
 ) -> None:
-    authority, context = _authority(tmp_path)
+    authority, context = authority_in(tmp_path)
     tls = context if scheme == "https" else None
     changed = {"CA_FILE": str(authority)} if tls else {}
     # A proxy that only listens: a connection to it waits to be accepted.
@@ -747,78 +741,10 @@ def test_a_cancelled_call_stops_polling_and_keeps_its_job(workspace: Path) -> No
         assert target.jobs == 1
 
 
-def _authority(folder: Path) -> tuple[Path, ssl.SSLContext]:
-    """A certificate authority of the test's own, and a server's context with a
-    certificate it signed for the loopback address."""
-    now = datetime.datetime.now(datetime.UTC)
-    day = datetime.timedelta(days=1)
-    ca_key = ec.generate_private_key(ec.SECP256R1())
-    key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test authority")])
-    certificates: list[x509.Certificate] = []
-    for subject, public_key, is_ca in (
-        (name, ca_key.public_key(), True),
-        (x509.Name([]), key.public_key(), False),
-    ):
-        builder = (
-            x509.CertificateBuilder()
-            .subject_name(subject)
-            .issuer_name(name)
-            .public_key(public_key)
-            .serial_number(x509.random_serial_number())
-            .not_valid_before(now - day)
-            .not_valid_after(now + day)
-            .add_extension(x509.BasicConstraints(is_ca, None), critical=True)
-            .add_extension(
-                x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False
-            )
-            .add_extension(
-                x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
-                critical=False,
-            )
-            .add_extension(
-                x509.KeyUsage(
-                    digital_signature=True,
-                    content_commitment=False,
-                    key_encipherment=False,
-                    data_encipherment=False,
-                    key_agreement=False,
-                    key_cert_sign=is_ca,
-                    crl_sign=is_ca,
-                    encipher_only=False,
-                    decipher_only=False,
-                ),
-                critical=True,
-            )
-        )
-        if not is_ca:
-            address = x509.IPAddress(ipaddress.ip_address("127.0.0.1"))
-            builder = builder.add_extension(
-                x509.SubjectAlternativeName([address]), critical=True
-            ).add_extension(
-                x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False
-            )
-        certificates.append(builder.sign(ca_key, hashes.SHA256()))
-    authority, certificate = certificates
-    pem = serialization.Encoding.PEM
-    (folder / "ca.pem").write_bytes(authority.public_bytes(pem))
-    (folder / "server.pem").write_bytes(
-        certificate.public_bytes(pem)
-        + key.private_bytes(
-            pem,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(folder / "server.pem")
-    return folder / "ca.pem", context
-
-
 def test_a_private_certificate_authority_is_trusted_only_when_named(
     workspace: Path, target: Memory, tmp_path: Path
 ) -> None:
-    authority, context = _authority(tmp_path)
+    authority, context = authority_in(tmp_path)
     sent = MODES["gateway"][1]
     with perimeter(target.url, sent, tls=context) as stand_in:
         untrusted = settings(workspace, stand_in.url)
@@ -913,3 +839,41 @@ def test_a_credential_in_a_path_is_not_returned_when_the_path_is_shown_escaped(
     # Windows says why it takes no file by such a name; POSIX, that none is there.
     assert error(result).startswith(r"'[redacted]\n.pdf'")
     assert "canary" not in error(result)
+
+
+class _RefusingProxy(httpx.AsyncHTTPTransport):
+    """Fails each request of ``method`` as a proxy that refuses the credentials
+    does, before anything is sent."""
+
+    def __init__(self, method: str) -> None:
+        super().__init__(trust_env=False)
+        self.method = method
+        self.refused = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.method == self.method:
+            self.refused += 1
+            raise httpx.ProxyError("407 Proxy Authentication Required")
+        return await super().handle_async_request(request)
+
+
+@pytest.mark.parametrize(
+    ("method", "says"),
+    [("POST", "No job was made."), ("GET", "was made.")],
+    ids=["a submission", "a read"],
+)
+def test_a_proxy_that_refuses_the_credentials_ends_the_call(
+    workspace: Path, gateway: Perimeter, method: str, says: str
+) -> None:
+    transport = _RefusingProxy(method)
+    # A short deadline: a refusal that were repeated would else be repeated for
+    # a quarter of an hour.
+    env = settings(workspace, gateway.url, TIMEOUT="10")
+
+    [result] = parse(workspace, gateway, env=env, transport=transport).results
+
+    assert result.is_error
+    [said] = texts(result)
+    assert "refused the credentials (407)" in said
+    assert said.endswith(says)
+    assert transport.refused == 1

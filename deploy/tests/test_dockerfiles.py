@@ -86,3 +86,35 @@ def test_notice_names_the_buildkit_that_ci_builds_with() -> None:
         assert pinned, f"ci.yml: {image} is not pinned by digest beside its tag"
         assert f"{pinned['image']}:{pinned['tag']}" in notice
         assert f"sha256:{pinned['digest']}" in notice
+
+
+def _member_manifests() -> set[str]:
+    """The manifest of every member of the uv workspace, which `uv sync --locked`
+    reads, whichever package it installs."""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    members: list[str] = tomllib.loads(text)["tool"]["uv"]["workspace"]["members"]
+    return {f"{member}/pyproject.toml" for member in members}
+
+
+def test_every_dockerfile_is_one_of_those_checked_here() -> None:
+    found = {
+        path.relative_to(ROOT).as_posix() for path in ROOT.glob("services/*/Dockerfile")
+    }
+    assert found == set(DOCKERFILES)
+
+
+@pytest.mark.parametrize("dockerfile", DOCKERFILES)
+def test_each_workspace_member_s_manifest_is_copied_in(dockerfile: str) -> None:
+    text = (ROOT / dockerfile).read_text(encoding="utf-8")
+    copied = re.findall(r"^COPY (\S+)/pyproject\.toml \1/$", text, re.MULTILINE)
+    assert {f"{member}/pyproject.toml" for member in copied} == _member_manifests()
+
+
+def test_the_build_context_lets_in_every_workspace_member_s_manifest() -> None:
+    lines = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    let_in = {
+        line.removeprefix("!")
+        for line in lines
+        if line.startswith("!") and line.endswith("/pyproject.toml")
+    }
+    assert let_in == _member_manifests()

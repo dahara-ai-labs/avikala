@@ -5,6 +5,7 @@
 members = [
   "benchmarks",
   "clients/app",
+  "clients/langchain",
   "clients/mcp",
   "core",
   "contract-suite",
@@ -60,6 +61,8 @@ src = [
   "clients/app/scripts",
   "clients/app/src",
   "clients/app/tests",
+  "clients/langchain/src",
+  "clients/langchain/tests",
   "clients/mcp/src",
   "clients/mcp/tests",
   "core/src",
@@ -119,6 +122,7 @@ include = [
   "benchmarks/src",
   "benchmarks/tests",
   "clients/app",
+  "clients/langchain",
   "clients/mcp",
   "core",
   "contract-suite",
@@ -139,6 +143,7 @@ extraPaths = [
   "benchmarks/tests",
   "clients/app/scripts",
   "clients/app/tests",
+  "clients/langchain/tests",
   "clients/mcp/tests",
   "core/scripts",
   "core/tests",
@@ -158,6 +163,7 @@ minversion = "9.2"
 testpaths = [
   "benchmarks/tests",
   "clients/app/tests",
+  "clients/langchain/tests",
   "clients/mcp/tests",
   "core/tests",
   "contract-suite/tests",
@@ -174,6 +180,7 @@ pythonpath = [
   "benchmarks/tests",
   "clients/app/scripts",
   "clients/app/tests",
+  "clients/langchain/tests",
   "clients/mcp/tests",
   "core/scripts",
   "core/tests",
@@ -216,6 +223,7 @@ source = [
   "avikala_mcp",
   "avikala_modal",
   "avikala_worker",
+  "langchain_avikala",
 ]
 # The contract suite runs only against a target, under `just contract`.
 omit = [

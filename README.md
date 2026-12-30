@@ -101,6 +101,7 @@ It cannot notice everything. A word read wrongly looks like a word read rightly,
 | Turn files into Markdown, JSON, Excel | [**(b)** the command](#b--the-command) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
 | Let an AI assistant read your files | [**(c)** the MCP tool](#c--an-ai-assistant-by-mcp) | The same, and a client that speaks MCP | the same files |
 | Read documents from your own code | [**(d)** Python](#d--python) | Python 3.12 | the same files |
+| Use your documents in a LangChain application | [the LangChain loader](docs/langchain.md), `langchain-avikala` | Python 3.12, and an Apple-silicon Mac or your own server | the same files on a Mac; none with a server |
 | Run it for a team | [**(e)** your own server](#e--your-own-server) | Docker; for real reading, a GPU | see there |
 
 ### First, once: install and set up
@@ -383,11 +384,11 @@ Three models have a profile: PaddleOCR-VL-1.8, the default, GLM-OCR and Qwen 3.5
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/numbers-dark.svg">
-  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 39 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
+  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 40 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
 </picture>
 
 <!-- gen:sources -->
-<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 39 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
+<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 40 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
 <!-- /gen:sources -->
 
 ---
@@ -546,6 +547,7 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 | Use the command, its options and exit codes | [The pipeline](docs/pipeline.md) |
 | Take tables to Excel or CSV, and check their sums | [Tables to Excel and CSV](docs/export.md), [checking tables](docs/table-check.md) |
 | Connect an assistant | [The MCP tool](docs/mcp.md) |
+| Use it from LangChain | [The LangChain loader](docs/langchain.md) |
 | Run the service | [Kubernetes](docs/kubernetes.md), [API](docs/api.md), [worker](docs/worker.md), [job store](docs/job-store.md), [Modal](docs/modal.md) |
 | Build against the interface | [Contracts](contracts/), [contract suite](docs/contract.md) |
 

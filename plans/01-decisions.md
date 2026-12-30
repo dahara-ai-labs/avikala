@@ -62,6 +62,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 | D23 | Agent access: one local (stdio) MCP tool, `parse_document`, confined to a workspace folder and able to point at either **target**. |
 | D24 | Observability in the first version: Prometheus metrics per pipeline stage, Grafana dashboards kept in the repository, structured logs carrying the job ID. Fixes A1. |
 | D35 | People's access: a web app, first on one's own computer over the library, then a public demo of documents read beforehand. It has a local server and an interface of its own; the contract does not change for it. |
+| D36 | Access from LangChain: a document loader in a package of its own, `langchain-avikala`, on `langchain-core` alone. |
 
 ## Process
 

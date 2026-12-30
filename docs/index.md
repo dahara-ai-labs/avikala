@@ -13,6 +13,7 @@ The [repository](https://github.com/daharalabs/avikala) holds the code, the [sta
 | Follow the Kubernetes target | [The Kubernetes target](kubernetes.md), [the API](api.md), [the worker](worker.md) and [the job store](job-store.md) |
 | Run engines on Modal | [Running on Modal](modal.md) |
 | Let an agent parse a local file | [The MCP tool](mcp.md) |
+| Use your documents in a LangChain application | [The LangChain loader](langchain.md) |
 | Develop without a GPU | [The engine simulator](simulator.md) and [the contract suite](contract.md) |
 | Read the benchmarks | [Benchmarks](benchmarks.md) |
 | See what a reader gets wrong without saying so | [The failure set](failure-set.md) |
