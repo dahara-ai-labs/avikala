@@ -10,9 +10,14 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from browser.conftest import Open
-from browser.viewer_support import open_document
+from browser.viewer_support import (
+    open_document,
+    screenshots,
+    shoot,
+    typefaces_in,
+)
 from opened_support import element, files, plain_pages
-from webapp_support import running
+from webapp_support import TOKEN, running
 
 _NAMES = [
     "Particulars", "Opening", "Additions", "Disposals", "Transfers", "Revaluation",
@@ -232,3 +237,105 @@ def test_hidden_words_in_a_far_column_widen_nothing_around_the_table(
         expect(page.locator(".stage")).to_be_visible()
         assert page.evaluate(_SIDEWAYS) == []
     assert tab.errors == []
+
+
+# How far what is put in the far cell, or else what is read there, is within what
+# the frame shows clearly: past the column that stays, and short of the fade of a
+# side that has more. Below nothing, it is cut or faded.
+_CLEAR = """([pane, column]) => {
+  const frame = document.querySelector(`${pane} .frame`);
+  const cell = frame.querySelector(`tbody tr:last-child [data-column="${column}"]`);
+  const found = (cell.querySelector('.now') ?? cell).getBoundingClientRect();
+  const view = frame.getBoundingClientRect();
+  const more = frame.dataset.more ?? '';
+  const stays = frame.classList.contains('pinned')
+    ? frame.querySelector('.first').getBoundingClientRect().width : 0;
+  const fade = parseFloat(getComputedStyle(frame).getPropertyValue('--fade'));
+  const left = view.left + stays + (more.includes('start') ? fade : 0);
+  const right = view.right - (more.includes('end') ? fade : 0);
+  const free = view.width - stays - 2 * fade;
+  return { left: found.left - left, right: right - found.right,
+    fits: found.width <= free };
+}"""
+
+
+def _in_sight(page: Page, pane: str, column: int) -> None:
+    """The far cell's new value is in sight, or its end where it is too long."""
+
+    def clear() -> bool:
+        seen = page.evaluate(_CLEAR, [pane, column])
+        return seen["right"] >= -1 and (not seen["fits"] or seen["left"] >= -1)
+
+    for _ in range(100):
+        if clear():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(page.evaluate(_CLEAR, [pane, column]))
+
+
+def _away(page: Page, pane: str) -> None:
+    page.locator(f"{pane} .frame").evaluate("frame => { frame.scrollLeft = 0; }")
+
+
+@pytest.mark.parametrize("view", ["", "&view=one"], ids=["side", "one"])
+@pytest.mark.parametrize("width", [1440, 800, 390])
+@pytest.mark.parametrize(
+    "put", ["9.99", "123,456,789,012,345,678,901,234.00"], ids=["short", "long"]
+)
+def test_what_was_put_in_a_far_column_is_brought_into_sight(
+    open_tab: Open,
+    browser_name: str,
+    tmp_path: Path,
+    width: int,
+    view: str,
+    put: str,
+) -> None:
+    columns = 10
+    table = element(
+        1, type="table", id="t1", text=wide_table(columns), text_format="html"
+    )
+    tab = open_tab(width=width, height=900)
+    opened = files(tmp_path, plain_pages(1), [table])
+    with running(opened=opened, folder=tmp_path / "kept") as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=opened{view}")
+        expect(page.locator(".stage" if view else ".texts")).to_be_visible()
+        typefaces_in(page)
+        pane = ".stage" if view else ".texts"
+        # To the one mark, on the total of the last column.
+        page.keyboard.press("j")
+        expect(page.locator(f"{pane} .frame")).to_be_visible()
+        _in_sight(page, pane, columns)
+        _away(page, pane)
+
+        page.keyboard.press("e")
+        field = page.locator(".edit:visible")
+        expect(field).to_be_focused()
+        field.fill(put)
+        held = page.locator(pane).evaluate("node => node.scrollTop")
+        page.keyboard.press("Enter")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        _in_sight(page, pane, columns)
+        if not view:
+            now = page.locator(pane).evaluate("node => node.scrollTop")
+            assert abs(now - held) <= 2
+        kind = "one" if view else "side"
+        shoot(tab, screenshots(browser_name, f"far-{width}-{kind}-{len(put)}"))
+
+        for key in ("u", "Shift+U"):
+            _away(page, pane)
+            page.keyboard.press(key)
+            expect(page.locator(".saving")).to_have_text("Saved")
+            _in_sight(page, pane, columns)
+
+        # Gone from, and come back to by the list of what was found.
+        _away(page, pane)
+        page.locator(".masthead .status").click()
+        page.locator(".found-panel .found-item").first.click()
+        _in_sight(page, pane, columns)
+        _away(page, pane)
+        page.keyboard.press("Escape")
+        page.keyboard.press("j")
+        _in_sight(page, pane, columns)
+    assert tab.errors == []
+    assert tab.violations() == []
