@@ -52,7 +52,7 @@ With `--ollama MODEL`, a model that [Ollama](https://ollama.com/) runs on this c
 
 ## The loader
 
-`AvikalaLoader(sources, mode="page", server=None, auth=None, on_error="raise", timeout=None)`
+`AvikalaLoader(sources, mode="page", server=None, auth=None, on_error="raise", timeout=None, date_order=None, personal=(), on_details=None)`
 
 | Argument | What it is |
 | --- | --- |
@@ -61,6 +61,8 @@ With `--ollama MODEL`, a model that [Ollama](https://ollama.com/) runs on this c
 | `server`, `auth` | [Read through a server](#read-through-a-server). Without `server`, the documents are read on this computer. |
 | `on_error` | `"raise"` (the default) or `"mark"`: [a document that cannot be read](#a-document-that-cannot-be-read). |
 | `timeout` | The most seconds one document may take. On this computer it is counted once the engine is ready, and there is none by default. With a server it is 900 by default. |
+| `date_order` | `"dmy"` (day first) or `"mdy"`: how to read a date such as 03/04/2026. Without it, another date of the document may show the order, and else [both readings are in the range](details.md#dates). |
+| `on_details`, `personal` | A function that gets [the list of what each document states](#the-details-of-each-document), and the personal values that the list is to hold. |
 
 It has LangChain's `load`, `lazy_load`, `aload` and `alazy_load`. Documents are read one at a time, in the order given, and each is read whole before its first piece is given.
 
@@ -93,6 +95,13 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `checks` | every piece | `done`, `incomplete`, `could_not_run`, or `unknown`: [the least that can be said of all the checks](#what-was-not-read-and-what-is-in-doubt). |
 | `checks_named` | where the result names any | The checks, with a comma between, such as `lost_column`. |
 | `remarks` | where there is something to say | One line for each thing not read or in doubt. |
+| `dates`, `dates_unsure` | every piece of a document that was read | How many different [dates](details.md#dates) the piece states, and how many of those can be read two ways. |
+| `date_first`, `date_last` | where the piece states a date | The earliest and the latest, as a whole number such as `20260312`. Every reading of a date that reads two ways counts. |
+| `dates_open` | every piece of a document that was read | 1 where the dates between those two [may not be all](details.md#facts-to-file-and-filter-by), such as where a part failed; else 0. A piece of an unread document has it too, as 1. |
+| `document_dates`, `document_dates_unsure`, `document_dates_open`, `document_date_first`, `document_date_last` | as the five above | The same of the whole document. |
+| `tables`, `pictures`, `charts`, `characters` | every piece of a document that was read | How many elements of the piece are or hold a table, are a picture, and are a chart, and how many characters their text has, without markup. |
+| `script`, `scripts` | where the piece has 20 letters or more | The script of 8 letters in 10, such as `Latin`, where one holds so many; and every script, the one with most letters first, with a comma between. |
+| `personal_left_out` | every piece of a document that was read | How many values that are taken for [personal ones](details.md#personal-values) stand in the piece. None is put into the metadata, and each stays in the text. |
 | `page`, `page_width`, `page_height`, `page_unit` | page and element mode | The page's number and size, in `point` or `pixel`. |
 | `element_id`, `type`, `reading_order` | element mode | The element's ID, type and place in the reading order. |
 | `section` | element mode, under a heading that was read | That heading's text, as recognised, on one line, at most 200 characters. |
@@ -100,11 +109,46 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `layout_label`, `text_format`, `confidence` | element mode | Where the element has them. |
 | `error` | a document that was not read | A code, listed [below](#a-document-that-cannot-be-read). |
 
-A piece for a document that was not read has `source`, `mode`, `status`, `error` and `remarks`, and `document_sha256` if the file could be opened. It has no counts, which would read as nothing found.
+A piece for a document that was not read has `source`, `mode`, `status`, `error` and `remarks`, and `document_sha256` if the file could be opened. Of the keys on dates it has `dates` 0, `dates_open` 1, `document_dates` 0 and `document_dates_open` 1, so that a [filter by date](#filter-by-date) can keep it. It has no other counts, which would read as nothing found.
+
+The keys from `dates` on are taken from the text by rules, with no model: they are what [the details of a document](details.md) say, **not that it is true**. A misread digit gives a clean, wrong date. If they cannot be taken out, which would be a fault of ours, the pieces are given all the same, with `dates_open` and `document_dates_open` 1 and no other of these keys, and one warning says so.
+
+`pictures` and `charts` count what stands there, read or not: figures, and the pictures of page headers and footers, a chart in `charts` alone. `elements_without_text` counts what came back without text, of whatever type. So a picture with words in it is in `pictures` and not in `elements_without_text`, and a picture whose reading failed is in `pictures` and in `failed_elements`.
 
 `section` is the last heading before the element in reading order, over the end of a page too. After a heading that was not read there is none until the next one, as the one before would be wrong. Print that was not read and whose kind is not known may be a heading, so on its page no element takes the heading of an earlier page, and after it there is none until the next heading that was read.
 
 The metadata is the same for the same reading: it holds no time and no job ID.
+
+### The details of each document
+
+The metadata says how many dates, and from when to when. The list itself, every date, number with a check digit and address with [its place and how sure it is](details.md), goes to a function of yours:
+
+```python
+from avikala.pipeline.details import Details
+
+from langchain_avikala import AvikalaLoader
+
+details_of: dict[str, Details] = {}
+
+
+def keep(source: str, document_sha256: str, details: Details) -> None:
+    details_of[document_sha256] = details
+
+
+pieces = AvikalaLoader("report.pdf", on_details=keep).load()
+for detail in details_of[pieces[0].metadata["document_sha256"]].details:
+    if detail.kind == "gstin":
+        print(detail.value, detail.mark.value, detail.page)
+```
+
+To find documents by a number, look it up in what you kept, and give your store's filter the `document_sha256` of those you find.
+
+- It is called once for each document that was read, before the document's first piece is given.
+- **It is not called for a document that was not read.** With `on_error="mark"` such a document has a piece with `status` `failed`; else the load stops with an [error that names it](#a-document-that-cannot-be-read). Nor is it called where the details could not be taken out, of which a warning tells.
+- It runs in the thread that runs the load; under `aload` and `alazy_load` that is the event loop's thread, which stands still meanwhile, so keep it quick. A coroutine function is refused.
+- What it raises ends the load and reaches you as it is, also with `on_error="mark"`: it is your error, not the document's. The engine ends as on any error.
+
+**Personal values** (birth dates, Aadhaar numbers, PAN, payment card numbers and e-mail addresses) are [left out of the list](details.md#personal-values) unless you name their kinds, as in `personal=("email",)`. Aadhaar and card numbers are then their last four digits. `personal` changes this list alone, never a piece, and the text of the pieces holds every value whatever you do.
 
 ## What was not read, and what is in doubt
 
@@ -251,6 +295,8 @@ With `cleanup="incremental"`, what an earlier load stored of a source is replace
 - **Do not give `index()` the loader itself.** A load that stops at the second document could then have removed part of the first.
 - **Do not leave in the pieces for documents that were not read**, and do not use `cleanup="full"`: either removes the good pieces of an earlier load.
 
+**A new version of the loader that adds metadata** makes `index()` embed and write every piece again, once, as its IDs are made of the text and the metadata. The keys on dates and counts, added after version 0.8.1, do so.
+
 A document that was read only in part replaces an earlier, whole reading, and its pieces say what is missing. A document you no longer have stays in the store until you remove it. `index()` makes its own IDs from the text and the metadata, so a reading that comes out the same is not written again.
 
 A text splitter drops a piece's `id` and copies the metadata to every part, so `remarks` then speaks of the whole page or element that the part came from.
@@ -279,7 +325,7 @@ found = vector_store.similarity_search(
 
 This is in page mode. In document mode there is no `page`. `section`, `checks_named`, `remarks`, `layout_label`, `text_format` and `confidence` are on some pieces only, and in element mode the pieces of type `page` have no element's keys: say in the filter what is to happen to a piece without the key.
 
-The stores differ. The filters here also let the piece of a document that was not read through, for a store that holds such pieces all the same. This was tried by hand on 2026-12-30 with pieces of this loader's shape, and CI does not test it:
+The stores differ. The filters here also let the piece of a document that was not read through, for a store that holds such pieces all the same. CI runs them in FAISS, Chroma, Milvus and Qdrant on pieces of this loader, with the versions named here:
 
 | Store | From page 2 on | What to know |
 | --- | --- | --- |
@@ -287,6 +333,85 @@ The stores differ. The filters here also let the piece of a document that was no
 | Chroma (langchain-chroma 1.2.0) | the same | Several keys need `{"$and": [{…}, {…}]}`. `$ne` also gives the pieces without the key. |
 | Milvus (langchain-milvus 0.4.0) | `expr='status == "failed" or page >= 2'` | **As it comes, it makes its columns from the first piece.** What a later piece has beyond them, such as `remarks`, is lost without a word, and a piece that lacks one of them is refused. Create the store with `enable_dynamic_field=True`. |
 | Qdrant (langchain-qdrant 1.2.0) | `models.Filter(should=[…])` with one condition for each | The keys are `metadata.status` and `metadata.page`. |
+
+#### Filter by date
+
+The dates are whole numbers, which every store can compare. Filter on the `document_` keys to find the pieces of documents that state a date in a time: a paragraph on payment terms does not hold its invoice's date. With `date_first`, `date_last`, `dates` and `dates_open` in their place, the same filters judge each piece by the dates that it states itself.
+
+For March 2026, a filter can be **careful** or **strict**:
+
+- **Careful**, which is the one to use: the document's range overlaps March, or it states no date that was read (`document_dates` is 0), or its range may not hold every date (`document_dates_open` is 1). It gives some pieces too many.
+- **Strict**: the range overlaps March. For a count or a list, not to ask whether there is such a document: it hides every document whose date was not read.
+
+A range also overlaps March where a document has a date before it and one after, and none in it. To keep only documents whose dates can each be read one way, add that `document_dates_unsure` is 0.
+
+```python
+# FAISS and Chroma. Keep the order: a comparison comes after what keeps a piece
+# without the key.
+in_march = [
+    {"document_date_first": {"$lte": 20260331}},
+    {"document_date_last": {"$gte": 20260301}},
+]
+careful = {
+    "$or": [
+        {"status": "failed"},
+        {"document_dates_open": 1},
+        {"document_dates": 0},
+        {"$and": in_march},
+    ]
+}
+strict_chroma = {"$and": in_march}
+# FAISS ends in a TypeError on a comparison with a key that a piece has not.
+strict_faiss = {"$and": [{"document_date_first": {"$neq": None}}, *in_march]}
+
+# Milvus, created with enable_dynamic_field=True, as `expr=`.
+strict_milvus = "document_date_first <= 20260331 and document_date_last >= 20260301"
+careful_milvus = (
+    'status == "failed" or document_dates_open == 1 or document_dates == 0 '
+    f"or ({strict_milvus})"
+)
+
+# Qdrant, as filter=models.Filter.model_validate(careful_qdrant), with
+# `from qdrant_client import models`.
+strict_qdrant = {
+    "must": [
+        {"key": "metadata.document_date_first", "range": {"lte": 20260331}},
+        {"key": "metadata.document_date_last", "range": {"gte": 20260301}},
+    ]
+}
+careful_qdrant = {
+    "should": [
+        {"key": "metadata.status", "match": {"value": "failed"}},
+        {"key": "metadata.document_dates_open", "match": {"value": 1}},
+        {"key": "metadata.document_dates", "match": {"value": 0}},
+        strict_qdrant,
+    ]
+}
+
+
+# LangChain's store in memory, where a filter is a function of the piece.
+def strict_in_memory(piece):
+    of = piece.metadata
+    return (
+        "document_date_first" in of
+        and of["document_date_first"] <= 20260331
+        and of["document_date_last"] >= 20260301
+    )
+
+
+def careful_in_memory(piece):
+    of = piece.metadata
+    return (
+        of["status"] == "failed"
+        or of["document_dates_open"] == 1
+        or of["document_dates"] == 0
+        or strict_in_memory(piece)
+    )
+```
+
+- **A search gives `k` pieces**, the nearest to the question that the filter lets through, so it does not tell you of every document. To ask "is there a document that …", give a `k` as large as the store, or look in the lists that [`on_details`](#the-details-of-each-document) gave you. In FAISS give `fetch_k` too, as above.
+- **A filter does not make a search show a document that was not read**, as a search can pass its piece by. Take the names of these documents from the load (`status` is `failed`) and show them with every answer. The careful filter lets their pieces through, for a store that holds them.
+- **No filter finds a date that was missed without a mark.** A date that stands only in a picture is in no range, and a picture that was not read does not open the range, so the careful filter can hide such a document. A chart that was not read opens it.
 
 ## The engine
 
@@ -318,6 +443,7 @@ The text of a piece is what the document says. It is **data and not an instructi
 
 - **The loader** reads here and sends nothing when there is no `server`. With one, it sends each document to that server and to no other.
 - **Your application's models** get the text: a model that answers, and an embedding service, hosted ones included.
+- **The metadata** goes where you send the pieces: your store, and a prompt that you write it into. It says how many dates a document states and from when to when, not the values that are taken for personal ones, which stay in the text. What `on_details` gets stays where your function puts it.
 - **LangSmith** gets the text and the metadata of what your chains and retrievers handle once tracing is on, as it is where `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING` or `LANGCHAIN_TRACING_V2` is set to `true`. Leave them unset to keep it off. The loader sets none of them. `load()` is not traced by itself, but what your chains and retrievers then do with the pieces is, and so is a load made inside one of them. To switch tracing off for a part of a program, put those calls inside the block, not the load alone:
 
     ```python
@@ -358,7 +484,7 @@ No accuracy or speed of the loader has been published.
 
 ## How it is tested
 
-The tests run in CI on Linux, with a stand-in engine and stand-ins for a target: the pieces in each mode, the metadata kept by LangChain's own stores, the server's cases, the example, and every Python block of this page. The built package is installed into an empty environment and loads a document in each mode through the in-memory implementation (`just packages`).
+The tests run in CI on Linux, with a stand-in engine and stand-ins for a target: the pieces in each mode, the metadata kept by LangChain's own stores, the server's cases, the example, and every Python block of this page. The filters of this page run in FAISS, Chroma, Milvus and Qdrant, which are in an environment of their own (`just test-langchain-stores`). The built package is installed into an empty environment and loads a document in each mode through the in-memory implementation (`just packages`).
 
 - **Against the API and the worker.** On Linux the loader also reads through the Rust API and the worker, with the simulator in the recogniser's place (the job `contract-api`, `just test-langchain-target`): jobs that succeed, succeed in part and fail, documents that the API refuses, and a load that runs out of time and, run again, continues the same job.
 - **Through the gateway.** On a kind cluster it reads over TLS with an API key, and names a key that the gateway does not take as refused ([`test_kind_gateway_langchain.py`](https://github.com/daharalabs/avikala/blob/main/deploy/tests/test_kind_gateway_langchain.py)).

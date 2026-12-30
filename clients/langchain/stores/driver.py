@@ -1,24 +1,26 @@
-"""Put pieces into a vector store and give the IDs of those that a filter finds.
+"""Put pieces into a vector store and give the IDs of those that each filter finds.
 
 It runs only inside this environment. It imports nothing of the repository, and
 the repository imports nothing of the stores.
 
     driver.py STORE < REQUEST > ANSWER
 
-The request is ``{"pieces": [{"id", "text", "metadata"}], "filter": FILTER}``,
-with the filter as the store's own page of the documentation writes it: JSON for
+The request is ``{"pieces": [{"id", "text", "metadata"}], "filters": [FILTER]}``,
+with each filter as the store's own page of the documentation writes it: JSON for
 FAISS and Chroma, an expression for Milvus, and the fields of a
-``models.Filter`` for Qdrant. The answer is the list of the IDs found. The
-vectors are stand-ins, as many pieces are asked for as there are, and no two may
-have the same text, by which they are told apart.
+``models.Filter`` for Qdrant. The answer is a list of the IDs found for each, in
+the order of the filters. The vectors are stand-ins, as many pieces are asked
+for as there are, and no two may have the same text, by which they are told
+apart.
 """
 
+import contextlib
 import importlib
 import json
 import os
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +29,8 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
 os.environ["DO_NOT_TRACK"] = "1"
 
-type Found = list[Any]
+# What gives the pieces that one filter finds.
+type Search = Callable[[Any], list[Any]]
 
 
 def _imported(module: str, name: str) -> Any:
@@ -36,21 +39,26 @@ def _imported(module: str, name: str) -> Any:
     return getattr(importlib.import_module(module), name)
 
 
-def faiss(pieces: list[Any], vectors: Any, wanted: Any) -> Found:
+@contextlib.contextmanager
+def faiss(pieces: list[Any], vectors: Any) -> Generator[Search]:
     store = _imported("langchain_community.vectorstores", "FAISS").from_documents(
         pieces, vectors
     )
-    return store.similarity_search(
+    yield lambda wanted: store.similarity_search(
         "question", k=len(pieces), filter=wanted, fetch_k=store.index.ntotal
     )
 
 
-def chroma(pieces: list[Any], vectors: Any, wanted: Any) -> Found:
+@contextlib.contextmanager
+def chroma(pieces: list[Any], vectors: Any) -> Generator[Search]:
     store = _imported("langchain_chroma", "Chroma").from_documents(pieces, vectors)
-    return store.similarity_search("question", k=len(pieces), filter=wanted)
+    yield lambda wanted: store.similarity_search(
+        "question", k=len(pieces), filter=wanted
+    )
 
 
-def milvus(pieces: list[Any], vectors: Any, wanted: Any) -> Found:
+@contextlib.contextmanager
+def milvus(pieces: list[Any], vectors: Any) -> Generator[Search]:
     with tempfile.TemporaryDirectory() as folder:
         store = _imported("langchain_milvus", "Milvus").from_documents(
             pieces,
@@ -59,18 +67,26 @@ def milvus(pieces: list[Any], vectors: Any, wanted: Any) -> Found:
             index_params={"index_type": "FLAT", "metric_type": "L2"},
             enable_dynamic_field=True,
         )
-        return store.similarity_search("question", k=len(pieces), expr=wanted)
+        yield lambda wanted: store.similarity_search(
+            "question", k=len(pieces), expr=wanted
+        )
 
 
-def qdrant(pieces: list[Any], vectors: Any, wanted: Any) -> Found:
+@contextlib.contextmanager
+def qdrant(pieces: list[Any], vectors: Any) -> Generator[Search]:
     store = _imported("langchain_qdrant", "QdrantVectorStore").from_documents(
         pieces, vectors, location=":memory:", collection_name="pieces"
     )
-    conditions = _imported("qdrant_client.models", "Filter").model_validate(wanted)
-    return store.similarity_search("question", k=len(pieces), filter=conditions)
+    filter_of = _imported("qdrant_client.models", "Filter").model_validate
+    yield lambda wanted: store.similarity_search(
+        "question", k=len(pieces), filter=filter_of(wanted)
+    )
 
 
-STORES: dict[str, Callable[[list[Any], Any, Any], Found]] = {
+# A store with the pieces in it, for as long as the block lasts.
+type Holding = contextlib.AbstractContextManager[Search]
+
+STORES: dict[str, Callable[[list[Any], Any], Holding]] = {
     "faiss": faiss,
     "chroma": chroma,
     "milvus": milvus,
@@ -91,8 +107,12 @@ def main() -> None:
         sys.exit("two pieces have the same text")
     # A store may write to the standard output, which is the answer's alone.
     answer, sys.stdout = sys.stdout, sys.stderr
-    found = STORES[sys.argv[1]](pieces, vectors(size=64), request["filter"])
-    json.dump(sorted(text_of[piece.page_content] for piece in found), answer)
+    with STORES[sys.argv[1]](pieces, vectors(size=64)) as search:
+        found = [
+            sorted(text_of[piece.page_content] for piece in search(wanted))
+            for wanted in request["filters"]
+        ]
+    json.dump(found, answer)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,7 @@ from avikala.result import (
     Page,
     Result,
 )
+from langchain_avikala._details import NOT_READ, Stated
 
 Mode = Literal["document", "page", "element"]
 
@@ -104,10 +105,14 @@ def _checks(checks: Sequence[Check]) -> str:
     return "unknown"
 
 
-def pieces(result: Result, *, source: str, sha: str, mode: Mode) -> list[Document]:
+def pieces(
+    result: Result, *, source: str, sha: str, mode: Mode, stated: Stated | None = None
+) -> list[Document]:
     """The pieces of ``result``, the result of the document ``source`` whose
-    bytes have the SHA-256 ``sha``, in the given mode."""
-    reading = _Reading(result, source=source, sha=sha, mode=mode)
+    bytes have the SHA-256 ``sha``, in the given mode. ``stated`` is what its
+    details say, taken out here if it is not given."""
+    stated = stated or Stated(result, source=source)
+    reading = _Reading(result, source=source, sha=sha, mode=mode, stated=stated)
     if mode == "document":
         return [reading.whole()]
     found: list[Document] = []
@@ -132,7 +137,8 @@ def not_read(
     *, source: str, sha: str | None, mode: Mode, code: str, reason: str
 ) -> Document:
     """The piece that stands for a document that was not read. It has no counts,
-    which would read as nothing found."""
+    which would read as nothing found, but that no date was read and that its
+    range of dates is open, so that a filter by date can keep it in sight."""
     metadata: Metadata = {"source": source}
     if sha is not None:
         metadata["document_sha256"] = sha
@@ -142,6 +148,7 @@ def not_read(
         "error": code,
         "remarks": _one_line(reason),
     }
+    metadata |= NOT_READ
     return Document(
         page_content=f"[This document was not read: {code}]",
         metadata=metadata,
@@ -168,6 +175,7 @@ class _Reading:
     source: str
     sha: str
     mode: Mode
+    stated: Stated
 
     def whole(self) -> Document:
         text = self.result.markdown
@@ -325,6 +333,8 @@ class _Reading:
             of_the_document, note, lines, by_element=self.mode == "element"
         ):
             metadata["remarks"] = remarks
+        # After the released keys, whose order stays as it was.
+        metadata |= self.stated.metadata(elements)
         return Document(
             page_content=text,
             metadata=metadata,
