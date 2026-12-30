@@ -1,0 +1,26 @@
+# The environment in which the filters of docs/langchain.md are run in the vector
+# stores that need no server: a uv project of its own, not a member of the
+# workspace, so that neither what the project ships nor its other tests can
+# import a store. It has nothing of the project in it: the pieces come as JSON.
+
+[project]
+name = "avikala-env-langchain-stores"
+version = "0.0.0"
+description = "Vector stores for LangChain, isolated, for the loader's filters."
+requires-python = "==3.12.*"
+dependencies = [
+    "faiss-cpu==1.16.1",
+    "langchain-chroma==1.2.0",
+    "langchain-community==0.4.2",
+    "langchain-core==1.9.8",
+    "langchain-milvus==0.4.0",
+    "langchain-qdrant==1.2.0",
+    "milvus-lite==3.2.2",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "2026-12-30T00:00:00Z"
+
+# A root of its own, though it lies inside the repository's workspace.
+[tool.uv.workspace]

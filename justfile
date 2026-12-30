@@ -66,6 +66,12 @@ test-mcp $AVIKALA_MCP_OTHER_SYSTEM=(if os_family() == "windows" { "posix" } else
 test-langchain:
     uv run --locked pytest clients/langchain/tests --no-cov
 
+# Install the vector stores that need no server in an environment of their own,
+# and run the filters of docs/langchain.md in them
+test-langchain-stores $AVIKALA_REQUIRE_STORES="1":
+    uv sync --project clients/langchain/stores --locked
+    uv run --locked pytest clients/langchain/tests/test_langchain_stores.py --no-cov
+
 # Run the tests of how the LangChain loader's local engine ends, which CI's mcp
 # job runs on macOS too, where alone the local engine runs
 test-langchain-engine:
