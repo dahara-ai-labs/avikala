@@ -444,6 +444,16 @@ def test_exit_codes_are_read_from_a_sentence() -> None:
 # Python and the MCP client's entry
 
 
+@pytest.fixture(scope="module", autouse=True)
+def no_loader_thread_is_left() -> Generator[None]:
+    """End the thread that the LangChain loader keeps between loads: with
+    coverage it slows every later test, as its own tests' conftest.py says."""
+    from langchain_support import end_the_kept_thread
+
+    yield
+    end_the_kept_thread()
+
+
 def stand_in_loader(monkeypatch: pytest.MonkeyPatch) -> None:
     """The LangChain loader reads the contract's example, whatever it is given:
     it has tests of its own with a stand-in engine."""
