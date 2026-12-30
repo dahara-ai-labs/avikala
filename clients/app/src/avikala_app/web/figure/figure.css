@@ -21,7 +21,8 @@
   display: none;
 }
 
-.app[data-takes] .read .picture .ways {
+.app[data-room] .read .picture .ways {
+  visibility: hidden;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -39,4 +40,8 @@
     padding-left: 10px;
     color: var(--ink-2);
   }
+}
+
+.app[data-takes] .read .picture .ways {
+  visibility: visible;
 }
