@@ -128,6 +128,7 @@ const PROBLEMS = {
 };
 
 const PHONE = matchMedia("(max-width: 899px)");
+const LOW = matchMedia("(max-height: 699px)");
 // The cell of what was read that a mark of "One at a time" is on.
 const MARKED_CELL = ".reading :is(td, th):is([data-kind], [data-gap])";
 
@@ -2888,7 +2889,12 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         crop.style.removeProperty("margin-inline");
         placeCrop(image, box, frame);
         want(image, chosen.page, width(frame.paper));
-        if (line) nearRow(image, line.row, line.rows);
+        if (!line) continue;
+        if (LOW.matches && holder.closest(".peek.both")) {
+          // The row that is missing with the one below it, or a row with the one above.
+          const lost = current?.missing_above && chosen.cell?.added !== undefined;
+          twoLines(image, line.row, line.rows, lost ? line.row : line.row - 1);
+        } else nearRow(image, line.row, line.rows);
       }
       fitPeek(node);
       node.scrollTop = at;
@@ -3029,6 +3035,22 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       }
     }
     note.hidden = !holder.clientHeight || crop.offsetHeight <= holder.clientHeight + 1;
+  }
+
+  /** Show two whole lines of an enlarged picture of a table, where there is no room
+   * for more. @param {HTMLImageElement} image @param {number} row @param {number} rows
+   * @param {number} first The upper one of them. */
+  function twoLines(image, row, rows, first) {
+    const crop = /** @type {HTMLElement} */ (image.parentElement);
+    const holder = /** @type {HTMLElement} */ (crop.parentElement);
+    const line = crop.offsetHeight / rows;
+    if (!line || !holder.clientHeight) return;
+    const top = Math.max(0, Math.min(rows - 2, first - 1)) * line;
+    const height = Math.ceil(2 * line);
+    holder.style.setProperty("max-height", `${height}px`);
+    holder.style.setProperty("height", `${height}px`);
+    holder.scrollTop = top;
+    pictureLines.set(holder, { top: (row - 1) * line, height: line });
   }
 
   /**
