@@ -101,6 +101,10 @@ FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 _HEADINGS = frozenset({ElementType.TITLE, ElementType.SECTION_HEADING})
 
+# What a header or footer can stand between although a sentence may run over the
+# page there: nothing of it is directly beside them.
+_FLOATS = frozenset({ElementType.TABLE, ElementType.FIGURE, ElementType.CAPTION})
+
 # The furniture whose words the Markdown writes, once.
 _RUNNING = frozenset({ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER})
 
@@ -356,22 +360,39 @@ def _between_sentences(shown: list[Element]) -> list[Element]:
 
     A header or footer stands where no paragraph is before it, or no text after
     it, or where the paragraph before it has ended and the text after it is on
-    the same page. It never stands between the text of two pages: a reader can
-    write a full stop that the page does not have, so no sign is trusted there.
-    Else it waits, and those after it wait with it.
+    the same page. It stands too where a table, a figure or a caption is
+    directly before it, and one of these or a heading directly after it, or
+    nothing: no sentence is on either side there. It never stands between the
+    paragraphs of two pages: a reader can write a full stop that the page does
+    not have, so no sign is trusted there. Else it waits, and those after it
+    wait with it.
     """
-    following: list[int | None] = []  # The page of the next text from each place.
-    page = None
+    # The page of the next text, and the next block, from each place on.
+    following: list[tuple[int | None, Element | None]] = []
+    page = block = None
     for element in reversed(shown):
         if _is_text(element):
             page = element.page
-        following.append(page)
+        if _is_block_of_body(element):
+            block = element
+        following.append((page, block))
+    following.reverse()
 
     placed: list[Element] = []
     waiting: list[Element] = []
     last: Element | None = None  # The last paragraph, or other text no heading.
-    for element, page in zip(shown, reversed(following), strict=True):
-        free = last is None or page is None or (page == last.page and _has_ended(last))
+    before: Element | None = None  # The last block, lines of furniture aside.
+    for element, (page, after) in zip(shown, following, strict=True):
+        free = (
+            last is None
+            or page is None
+            or (page == last.page and _has_ended(last))
+            or (
+                before is not None
+                and before.type in _FLOATS
+                and (after is None or after.type in _FLOATS | _HEADINGS)
+            )
+        )
         # A page's notes stay above what waited.
         if free and not _is_note(element):
             placed += waiting
@@ -380,6 +401,8 @@ def _between_sentences(shown: list[Element]) -> list[Element]:
             waiting.append(element)
             continue
         placed.append(element)
+        if _is_block_of_body(element):
+            before = element
         if _is_text(element) and element.type not in _HEADINGS:
             last = element
     return placed + waiting
@@ -393,6 +416,19 @@ def _is_text(element: Element) -> bool:
         and not _is_note(element)
         and (
             element.status is ElementStatus.FAILED or bool((element.text or "").strip())
+        )
+    )
+
+
+def _is_block_of_body(element: Element) -> bool:
+    """Whether ``element`` is written, and is no header's or footer's."""
+    return (
+        not _is_running(element)
+        and not _is_furniture_picture(element)
+        and (
+            element.type is ElementType.FIGURE
+            or element.status is ElementStatus.FAILED
+            or bool((element.text or "").strip())
         )
     )
 

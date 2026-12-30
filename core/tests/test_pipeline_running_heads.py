@@ -9,7 +9,13 @@ import time
 import pytest
 
 from avikala.pipeline.markdown import page_markdown, shown_elements, to_markdown
-from avikala.result import Element, ElementError, ElementStatus, ElementType
+from avikala.result import (
+    Element,
+    ElementError,
+    ElementStatus,
+    ElementType,
+    TextFormat,
+)
 from markdown_support import check_safe
 
 # Where a header and a footer stand, as fractions of the page's height.
@@ -24,8 +30,10 @@ def element(
     page: int = 1,
     position: int = 1,
     y: float = 0.5,
+    text_format: TextFormat | None = None,
 ) -> Element:
     return Element(
+        text_format=text_format,
         id=f"p{page}-{position}",
         type=element_type,
         layout_label=label,
@@ -503,6 +511,69 @@ def test_lines_keep_their_places_among_headings_and_figures_alone() -> None:
     ]
 
 
+def table(text: str, *, page: int = 1, position: int = 4) -> Element:
+    return element(
+        ElementType.TABLE,
+        text,
+        label="table",
+        page=page,
+        position=position,
+        text_format=TextFormat.MARKDOWN,
+    )
+
+
+def test_a_statements_lines_stand_between_its_tables() -> None:
+    elements = [
+        header("Northfield Bank"),
+        heading("Account statement"),
+        paragraph("Account 00417752,"),
+        table("| March |"),
+        footer("Page 1 of 3", position=8),
+        header("Northfield Bank. Account 00417752", page=2),
+        table("| April |", page=2),
+        footer("Page 2 of 3", page=2),
+        header("Northfield Bank. Account 00417752", page=3),
+        table("| May |", page=3),
+        heading("Summary", page=3, position=5),
+        footer("Page 3 of 3", page=3),
+    ]
+
+    assert blocks(elements) == [
+        "Northfield Bank",
+        "## Account statement",
+        "Account 00417752,",
+        "| March |",
+        "Page 1 of 3",
+        "Northfield Bank. Account 00417752",
+        "| April |",
+        "| May |",
+        "## Summary",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tables", "expected"),
+    [
+        ([1], ["| 1 |", "reserve stands.", "Mill Lane", "Annex"]),
+        ([2], ["| 2 |", "reserve stands.", "Mill Lane", "Annex"]),
+        ([1, 2], ["| 1 |", "Mill Lane", "Annex", "| 2 |", "reserve stands."]),
+    ],
+    ids=["a table before the break", "a table after it", "a table on each side"],
+)
+def test_no_line_stands_beside_the_halves_of_a_sentence_around_a_table(
+    tables: list[int], expected: list[str]
+) -> None:
+    elements = [
+        paragraph("The committee agreed that the"),
+        *(table(f"| {page} |", page=page) for page in tables),
+        footer("Mill Lane"),
+        header("Annex", page=2),
+        paragraph("reserve stands.", page=2, position=5),
+    ]
+
+    assert blocks(elements) == ["The committee agreed that the", *expected]
+
+
 # Words and ends of sentences in three scripts, and ends that are none.
 _SCRIPTS = {
     "latin": ("Northfield", "Body", (".", "?", " and the", ";", ",", "")),
@@ -526,6 +597,10 @@ def _made_up_document(seed: int, script: str) -> list[Element]:
             found.append(("text", f"{word} {page}.{number}{chance.choice(ends)}"))
             if chance.random() < 0.2:
                 found.append(("footer", f"{head} M{page}.{number}"))
+        for kind in ("table", "figure", "caption"):
+            if chance.random() < 0.25:
+                place = chance.randint(0, len(found))
+                found.insert(place, (kind, f"{kind} {page} |"))
         if chance.random() < 0.4:
             found.append(("footnote", f"Note {page}."))
         if chance.random() < 0.4:
@@ -533,20 +608,48 @@ def _made_up_document(seed: int, script: str) -> list[Element]:
         if chance.random() < 0.7:
             found.append(("footer", chance.choice([f"{head} F", f"{head} F{page}"])))
         for position, (label, text) in enumerate(found, start=1):
-            at = {"page": page, "position": position}
             if label == "header":
-                elements.append(header(text, **at))
+                elements.append(header(text, page=page, position=position))
             elif label == "footer":
-                elements.append(footer(text, **at))
+                elements.append(footer(text, page=page, position=position))
             elif label == "text":
-                elements.append(paragraph(text, **at))
+                elements.append(paragraph(text, page=page, position=position))
             elif label == "heading":
-                elements.append(heading(text, **at))
+                elements.append(heading(text, page=page, position=position))
             elif label == "footnote":
-                elements.append(footnote(text, **at))
+                elements.append(footnote(text, page=page, position=position))
+            elif label == "table":
+                elements.append(table(text, page=page, position=position))
+            elif label == "figure":
+                elements.append(
+                    element(
+                        ElementType.FIGURE,
+                        "",
+                        label="image",
+                        page=page,
+                        position=position,
+                    )
+                )
+            elif label == "caption":
+                elements.append(
+                    element(
+                        ElementType.CAPTION,
+                        text,
+                        label="figure_title",
+                        page=page,
+                        position=position,
+                    )
+                )
             else:
                 elements.append(
-                    element(ElementType.PAGE_FOOTER, text, label=label, y=_FOOT, **at)
+                    element(
+                        ElementType.PAGE_FOOTER,
+                        text,
+                        label=label,
+                        y=_FOOT,
+                        page=page,
+                        position=position,
+                    )
                 )
     return elements
 
@@ -575,14 +678,33 @@ def _no_line_stands_in_a_sentence(
     elements: list[Element], written: list[str], lines: set[str | None]
 ) -> None:
     """A line of a header or footer stands after a paragraph and before the next
-    paragraph or heading only on one page, and after the end of a sentence."""
+    paragraph or heading only on one page, and after the end of a sentence, or
+    where a table, figure or caption is before it and one of these, a heading or
+    nothing after it."""
     paragraphs = {e.text: e.page for e in elements if e.layout_label == "text"}
     after = dict(paragraphs)
+    headings: set[str] = set()
     for e in elements:
         if e.layout_label == "paragraph_title":
             after[f"## {e.text}"] = e.page
+            headings.add(f"## {e.text}")
+    floats = {e.text for e in elements if e.layout_label in ("table", "figure_title")}
+    floats |= {
+        f"[Figure {e.id} on page {e.page}: content not read]"
+        for e in elements
+        if e.layout_label == "image"
+    }
+
+    def is_line(block: str) -> bool:
+        return block in lines or block.endswith("in the header or footer]")
+
     for place, block in enumerate(written):
         if block not in lines:
+            continue
+        before = [one for one in written[:place] if not is_line(one)]
+        following = [one for one in written[place:] if not is_line(one)]
+        between = not following or following[0] in floats | headings
+        if before and before[-1] in floats and between:
             continue
         earlier = [one for one in written[:place] if one in paragraphs]
         later = [one for one in written[place:] if one in after]
