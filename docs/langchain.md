@@ -9,13 +9,13 @@ It is in [`clients/langchain/`](https://github.com/daharalabs/avikala/tree/main/
 It reads in one of two ways:
 
 - **On this computer** (the local mode), with the local **engine** that [`avikala setup`](pipeline.md#what-setup-fetches) installs. For a Mac with an Apple chip. The loader sends nothing.
-- **Through a server** that you run, a **target**. For Linux, and for a Mac too.
+- **Through a server** that you run, a **target**. For Linux and Windows, and for a Mac too.
 
-The package installs on a Mac with an Apple chip and macOS 14 or later, on Linux on x86_64 or arm64 with glibc 2.28 or later, and on Windows, which is not tested. **It does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine**, as [ONNX Runtime has no build for them](pipeline.md#where-it-runs), so a server does not help there.
+The package installs on a Mac with an Apple chip and macOS 14 or later, on Linux on x86_64 or arm64 with glibc 2.28 or later, and on Windows, where it reads through a server only: reading on Windows itself is not there yet. **It does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine**, as [ONNX Runtime has no build for them](pipeline.md#where-it-runs), so a server does not help there.
 
 ## Try it
 
-It needs Python 3.12 and, for this first way, a Mac with an Apple chip, macOS 14 or later and 8 GB of memory or more ([which machines](pipeline.md#where-it-runs)). On Linux, [read through a server](#read-through-a-server).
+It needs Python 3.12 and, for this first way, a Mac with an Apple chip, macOS 14 or later and 8 GB of memory or more ([which machines](pipeline.md#where-it-runs)). On Linux and Windows, [read through a server](#read-through-a-server).
 
 With [uv](https://docs.astral.sh/uv/getting-started/installation/), in a new project:
 
@@ -180,7 +180,7 @@ for piece in loader.load():
     print(piece.metadata["page"], piece.page_content)
 ```
 
-`ask_a_pdf.py` takes `--server` and `--auth` too. Linux on x86_64 is tested in CI with a stand-in server; Windows is not tested.
+`ask_a_pdf.py` takes `--server` and `--auth` too. [How it is tested](#how-it-is-tested) says against what, and on which systems, reading through a server is tested.
 
 To try your code against a server with no model, run the [in-memory implementation](contract.md) of the contract from a checkout with `just serve-memory`, and give `server="http://127.0.0.1:18010"` and `auth="none"`. Its results are the contract's examples, whatever the document holds.
 
@@ -327,4 +327,11 @@ No accuracy or speed of the loader has been published.
 
 ## How it is tested
 
-The tests run in CI on Linux, with a stand-in engine and stand-ins for a target: the pieces in each mode, the metadata kept by LangChain's own stores, the server's cases, the example, and every Python block of this page. The tests of how the engine ends also run on macOS. The built package is installed into an empty environment and loads a document in each mode through the in-memory implementation (`just packages`). No recogniser is loaded in CI, and Windows is not tested.
+The tests run in CI on Linux, with a stand-in engine and stand-ins for a target: the pieces in each mode, the metadata kept by LangChain's own stores, the server's cases, the example, and every Python block of this page. The built package is installed into an empty environment and loads a document in each mode through the in-memory implementation (`just packages`).
+
+- **Against the API and the worker.** On Linux the loader also reads through the Rust API and the worker, with the simulator in the recogniser's place (the job `contract-api`, `just test-langchain-target`): jobs that succeed, succeed in part and fail, documents that the API refuses, and a load that runs out of time and, run again, continues the same job.
+- **Through the gateway.** On a kind cluster it reads over TLS with an API key, and names a key that the gateway does not take as refused ([`test_kind_gateway_langchain.py`](https://github.com/daharalabs/avikala/blob/main/deploy/tests/test_kind_gateway_langchain.py)).
+- **On Windows** (x86_64) run the tests that need no local engine (`just test-langchain`), reading through a server among them, against stand-ins for a server. The others are skipped there.
+- **On macOS** run the tests of how the local engine ends.
+
+No recogniser is loaded in CI. The loader has not been tested against the Modal target, and reading on Windows itself is not there yet.

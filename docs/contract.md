@@ -109,7 +109,7 @@ The suite returns while the worker is still working through the jobs it submitte
 
 A [Schemathesis](#schemathesis) run submits about 85 documents, more than the 32 unfinished jobs that `just serve-api` allows, so it needs a limit above them, and a server with memory to [hold their results](job-store.md#unfinished-jobs-are-limited): start the two as `AVIKALA_VALKEY_MAXMEMORY=2gb just valkey` and `API_MAX_UNFINISHED=100 just serve-api`, or give Schemathesis `--max-examples 10`. A run passes even with no worker, so check what the worker's log says of its jobs.
 
-CI's `contract-api` job runs the suite and Schemathesis this way, with a release build of the API, and an API and a worker for each outcome, each pair on a logical database of its own, all on one simulator, whose first token it delays by 500 ms while the suite runs. After each Schemathesis run it submits `two-page-text.pdf` to the same pair, and requires that the job ends with the pair's outcome, and then that the job stream is empty and nothing is pending.
+CI's `contract-api` job runs the suite and Schemathesis this way, with a release build of the API, and an API and a worker for each outcome, each pair on a logical database of its own, all on one simulator, whose first token it delays by 500 ms while the suite runs. Between the suite and Schemathesis it reads with the [LangChain loader](langchain.md#how-it-is-tested) from the same APIs (`just test-langchain-target`). After each Schemathesis run it submits `two-page-text.pdf` to the same pair, and requires that the job ends with the pair's outcome, and then that the job stream is empty and nothing is pending.
 
 ## The API and the stand-in worker
 
