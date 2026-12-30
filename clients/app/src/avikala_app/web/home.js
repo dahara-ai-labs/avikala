@@ -40,6 +40,8 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 /** @typedef {import("./reading/intake.js").Taking} Taking */
 
 // How often the list is asked for while something on it may change.
+// The widths that the documents' pictures are asked for in: a few, as the app draws each.
+const STEP = 80;
 const AGAIN = 1000;
 // What is said of the samples.
 const OURS = "Our own documents, with what a reader might have read written by hand.";
@@ -257,8 +259,7 @@ export function openHome({ container, key, send, give, given }) {
     const sample = listed.source === "recording";
     return html`<li class=${large ? "next" : ""}>
       <a href=${`#doc=${encodeURIComponent(listed.id)}`}>
-        <span class="front"><img alt="" data-document=${listed.id}
-          data-wide=${large ? 1100 : 560} hidden /></span>
+        <span class="front"><img alt="" data-document=${listed.id} hidden /></span>
         <span class="what">
           <strong dir="auto">${marked(listed.name)}</strong>
           <span class="quiet">${about.join(", ")}</span>
@@ -427,23 +428,30 @@ export function openHome({ container, key, send, give, given }) {
       held.scrollIntoView({ block: "nearest" });
   }
 
-  /** The first page of each document that has one. */
+  /** The first page of each document that has one, as large as it is shown, once it is
+   * near the window: there may be hundreds. */
   function pictures() {
     for (const image of /** @type {NodeListOf<HTMLImageElement>} */ (
       container.querySelectorAll("img[data-document]")
     )) {
       const id = image.dataset.document ?? "";
+      const front = /** @type {HTMLElement} */ (image.parentElement);
       const listed = documents.find((one) => one.id === id);
       // An entry's place may hold another document after one is deleted.
-      const wide = image.dataset.wide ?? "200";
-      if (image.dataset.shows === id && image.dataset.shown === wide) continue;
-      if (image.dataset.shows) {
+      if (image.dataset.shows && image.dataset.shows !== id) {
         stores.get(image.dataset.shows)?.release(image);
         delete image.dataset.shows;
         image.removeAttribute("src");
         image.hidden = true;
       }
       if (!listed?.pages) continue;
+      if (!near.has(front)) {
+        // Told of it when it comes near.
+        coming.observe(front);
+        continue;
+      }
+      const wide = shownWide(image, front);
+      if (image.dataset.shows && Number(image.dataset.wide) >= wide) continue;
       let store = stores.get(id);
       if (!store) {
         store = pictureStore({
@@ -453,13 +461,37 @@ export function openHome({ container, key, send, give, given }) {
         stores.set(id, store);
       }
       image.dataset.shows = id;
-      image.dataset.shown = wide;
-      store.show(image, { page: 1, width: Number(wide), thumb: true }, (url) => {
+      image.dataset.wide = String(wide);
+      store.show(image, { page: 1, width: wide, thumb: true }, (url) => {
         if (!url || image.dataset.shows !== id) return;
         image.src = url;
         image.hidden = false;
       });
     }
+  }
+
+  /** The entries' pictures that have been near the window. @type {WeakSet<Element>} */
+  const near = new WeakSet();
+  const coming = new IntersectionObserver(
+    (entries) => {
+      const come = entries.filter((one) => one.isIntersecting);
+      for (const { target } of come) {
+        near.add(target);
+        coming.unobserve(target);
+      }
+      if (come.length) pictures();
+    },
+    { rootMargin: "50% 0px" },
+  );
+
+  /** How many pixels wide the picture of a page is to be, in steps: it fills its place
+   * from the top, so that one that lies on its side is wider than that.
+   * @param {HTMLImageElement} image @param {HTMLElement} front */
+  function shownWide(image, front) {
+    const { clientWidth, clientHeight } = front;
+    const across = image.naturalWidth / image.naturalHeight || 0;
+    const wide = Math.max(clientWidth, clientHeight * across) * devicePixelRatio;
+    return Math.max(STEP, Math.ceil(wide / STEP) * STEP);
   }
 
   async function list() {
@@ -514,6 +546,9 @@ export function openHome({ container, key, send, give, given }) {
   draw();
   over.observe(/** @type {Element} */ (container.querySelector(".masthead")));
   container.addEventListener("focusin", whole);
+  // Loaded, a picture may show that its page lies on its side.
+  container.addEventListener("load", pictures, true);
+  addEventListener("resize", pictures);
   list();
   focusOnce();
 
@@ -541,7 +576,10 @@ export function openHome({ container, key, send, give, given }) {
       clearTimeout(again);
       for (const store of stores.values()) store.close();
       over.disconnect();
+      coming.disconnect();
       container.removeEventListener("focusin", whole);
+      container.removeEventListener("load", pictures, true);
+      removeEventListener("resize", pictures);
       root.style.removeProperty("scroll-padding-top");
       render(nothing, container);
     },

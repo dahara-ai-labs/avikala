@@ -1933,3 +1933,40 @@ def test_delete_is_always_to_be_seen_at_each_document(
         expect(shelf.get_by_role("link")).to_have_count(2)
         expect(shelf.get_by_role("link", name="own-1.pdf")).to_have_count(0)
     assert tab.errors == []
+
+
+def test_the_documents_pictures_are_as_large_as_shown_and_come_as_they_are_near(
+    open_tab: Open,
+) -> None:
+    tab = open_tab(width=1100, height=700)
+    asked: list[tuple[str, int]] = []
+
+    def note(url: str) -> None:
+        at = urlsplit(url)
+        if at.path.endswith("/image"):
+            asked.append((at.path.split("/")[3], int(at.query.split("width=")[1])))
+
+    with app_with() as app:
+        own = _own(app, 14)
+        page = tab.page
+        page.on("request", lambda one: note(one.url))
+        home(tab, app)
+        shelf = page.get_by_role("region", name="Your documents")
+        expect(shelf.get_by_role("link")).to_have_count(14)
+        expect(shelf.locator("img").first).to_be_visible(timeout=_DRAWN)
+        page.wait_for_load_state("networkidle")
+        # The oldest is some windows below.
+        assert own[0] not in {id_ for id_, _ in asked}
+        shelf.get_by_role("link", name="own-0.pdf").scroll_into_view_if_needed()
+        last = shelf.locator("li").filter(has_text="own-0.pdf").locator("img")
+        expect(last).to_be_visible(timeout=_DRAWN)
+        assert own[0] in {id_ for id_, _ in asked}
+
+        for image in shelf.locator("img:visible").all():
+            shown, drawn = image.evaluate(
+                "(one) => [one.clientWidth * devicePixelRatio, one.naturalWidth]"
+            )
+            assert shown <= drawn <= shown + 80, "not the size that is shown"
+        # Each is asked for once.
+        assert len(asked) == len(set(asked)) == len({id_ for id_, _ in asked})
+    assert tab.errors == []
