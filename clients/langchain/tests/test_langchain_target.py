@@ -49,7 +49,6 @@ pytestmark = pytest.mark.skipif(
 
 DOCUMENTS = Path(__file__).resolve().parents[3] / "contracts" / "examples" / "documents"
 TWO_PAGES = str(DOCUMENTS / "two-page-text.pdf")
-ONE_PAGE = str(DOCUMENTS / "one-page.pdf")
 
 # The most one document may take here, so that a server that works no job fails
 # a test long before the job that runs it is out of time.
@@ -245,21 +244,34 @@ def test_what_a_partial_job_did_not_read_is_counted_and_named(
 # A job that fails.
 
 
+def another(folder: Path) -> str:
+    """A second document with the print of ``TWO_PAGES`` and bytes of its own,
+    so that it has a job of its own. A blank page would not do: a worker has
+    nothing to recognise on it, and its job succeeds whatever the engine
+    answers."""
+    path = folder / "another.pdf"
+    path.write_bytes(Path(TWO_PAGES).read_bytes() + b"\n% another document\n")
+    return str(path)
+
+
 @pytest.mark.parametrize("how", HOW)
 def test_a_failed_job_stops_the_load_with_the_contract_s_code(
-    servers: dict[str, str], submitted: Callable[[], list[str]], how: str
+    servers: dict[str, str],
+    submitted: Callable[[], list[str]],
+    tmp_path: Path,
+    how: str,
 ) -> None:
-    url = servers["failed"]
+    url, second = servers["failed"], another(tmp_path)
 
     with pytest.raises(DocumentNotReadError) as raised:
-        load(how, loader(url, [TWO_PAGES, ONE_PAGE]))
+        load(how, loader(url, [TWO_PAGES, second]))
 
     (job_id,) = submitted()
     job = asked(url, f"/v1/jobs/{job_id}").json()
     assert job["status"] == "failed"
     assert raised.value.code == job["error"]["code"] == "processing_failed"
     assert raised.value.source == TWO_PAGES
-    assert raised.value.not_read == (ONE_PAGE,)
+    assert raised.value.not_read == (second,)
     assert f"job {job_id}" in raised.value.reason
     assert job["error"]["message"] in raised.value.reason
 
@@ -269,14 +281,15 @@ def test_a_failed_job_stops_the_load_with_the_contract_s_code(
 def test_with_mark_a_failed_job_has_a_piece_and_the_next_document_is_tried(
     servers: dict[str, str],
     submitted: Callable[[], list[str]],
+    tmp_path: Path,
     mode: Mode,
     how: str,
 ) -> None:
-    url = servers["failed"]
+    url, paths = servers["failed"], [TWO_PAGES, another(tmp_path)]
 
-    found = load(how, loader(url, [TWO_PAGES, ONE_PAGE], mode=mode, on_error="mark"))
+    found = load(how, loader(url, paths, mode=mode, on_error="mark"))
 
-    assert [piece.metadata["source"] for piece in found] == [TWO_PAGES, ONE_PAGE]
+    assert [piece.metadata["source"] for piece in found] == paths
     for piece in found:
         assert piece.page_content == "[This document was not read: processing_failed]"
         assert piece.metadata["status"] == "failed"
