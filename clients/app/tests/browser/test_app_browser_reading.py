@@ -800,7 +800,9 @@ def test_an_engine_elsewhere_is_named_while_a_document_is_read(
             gate.touch()
             expect(dock_heading(page)).to_have_text(READ)
             # A part was not read, so there is a button that would send it again.
-            expect(sent).to_have_text(f"Pictures of its parts go to 0.0.0.0:{port}")
+            expect(sent).to_have_text(
+                f"If it is read again, pictures of its parts go to 0.0.0.0:{port}"
+            )
 
 
 def test_an_engine_the_app_did_not_start_is_named_once(
@@ -1023,7 +1025,7 @@ def test_where_pictures_go_is_said_of_this_start_s_engine(
     other = EngineAddress("http://engine.example:9", named=True)
     with app_with(address=other, folder=folder) as app:
         expect(opened(app)).to_have_text(
-            "Pictures of its parts go to engine.example:9; "
+            "If it is read again, pictures of its parts go to engine.example:9; "
             f"before, they went to 0.0.0.0:{port}"
         )
 
