@@ -1076,8 +1076,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
           ${aboutDocument({
             document: readHere(opened) ? opened : undefined,
             acts: own.acts,
-            notice: own.said.notice,
-            doing: own.said.doing,
+            // Said once: the panel says it where it has the same buttons.
+            notice: actsBelow() ? undefined : own.said.notice,
+            doing: actsBelow() ? undefined : own.said.doing,
             narrow: html`${themeLine(refresh)}
               <button class="button plain narrow-act" type="button"
                 @click=${given.showKeys}>${icon("keys")} Keys</button>`,
@@ -1209,6 +1210,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     shown && readHere(shown) && shown.findings.failed
       ? finishedActs(shown, own.acts, own.said.notice, own.said.doing)
       : undefined;
+
+  const actsBelow = () =>
+    Boolean(actsNow()) && (view === "one" || (!current && !chosen));
 
   function drawOne() {
     const root = /** @type {HTMLElement | null} */ (
