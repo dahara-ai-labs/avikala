@@ -54,6 +54,9 @@ _COMMAND = [sys.executable, STANDIN_READING]
 # The statement has one part that could not be read; the written scripts, none.
 READ = "One place was not read"
 SOUND = "No problem found"
+# A reading starts a process of its own, which a loaded machine is slow to: the
+# time that a wait for the end of one is given.
+ENDS = 60_000
 
 
 @contextmanager
@@ -184,7 +187,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         expect(page.get_by_role("button", name="Stop")).to_be_visible()
 
         gate.touch()
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
         expect(page.get_by_role("progressbar")).to_have_count(0)
         expect(page.locator(".progress")).to_have_count(0)
         # The marks have a region of their own, which says nothing of the reading.
@@ -237,7 +240,7 @@ def test_a_reading_is_stopped_and_read_again(
         page.get_by_role("button", name="Stop").focus()
         page.keyboard.press("Enter")
 
-        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        expect(dock_heading(page)).to_have_text("You stopped the reading", timeout=ENDS)
         expect(page.locator(".dock")).to_contain_text(
             "Page 1 was read and is kept. Pages 2 and 3 were not."
         )
@@ -263,7 +266,7 @@ def test_a_reading_is_stopped_and_read_again(
         page.get_by_role("button", name="Read it again").click()
         expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
         gate.touch()
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
     assert tab.errors == []
 
 
@@ -333,7 +336,7 @@ def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("statement.pdf", replayed()))
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
         document = page.url.rsplit("doc=", 1)[1]
         only = deleting(tab, browser_name, document)
         page.route(re.compile(r".*/api/documents(/[0-9a-f]{64})?$"), late)
@@ -376,7 +379,9 @@ def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
         page = again.page
         page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
 
-        expect(dock_heading(page)).to_have_text("The app was closed while it was read")
+        expect(dock_heading(page)).to_have_text(
+            "The app was closed while it was read", timeout=ENDS
+        )
         expect(page.locator(".dock")).to_contain_text("Page 1 was read and is kept.")
         expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
         expect(page.get_by_role("button", name="Read it again")).to_be_visible()
@@ -388,7 +393,7 @@ def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
             made.unlink()
         gate.touch()
         page.get_by_role("button", name="Read it again").click()
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
         assert again.errors == []
 
 
@@ -589,7 +594,7 @@ def test_one_document_waits_for_another_and_says_so(
         expect(page.locator(".dock")).to_contain_text("first.pdf is being read now")
         shoot(tab, screenshots(browser_name, "waiting-1440-light"))
         page.get_by_role("button", name="Do not read it").click()
-        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        expect(dock_heading(page)).to_have_text("You stopped the reading", timeout=ENDS)
         gate.touch()
 
 
@@ -601,7 +606,7 @@ def test_a_file_dropped_while_a_document_is_shown_is_taken(
     with app_with(forget=True) as app:
         page = home(tab, app)
         drop(page, ("one.pdf", scripted(whole)))
-        expect(dock_heading(page)).to_have_text(SOUND)
+        expect(dock_heading(page)).to_have_text(SOUND, timeout=ENDS)
 
         drag(page, "dragenter", [("two.pdf", scripted(whole, text_pages(2)))])
         expect(page.locator(".drop")).to_be_visible()
@@ -612,7 +617,7 @@ def test_a_file_dropped_while_a_document_is_shown_is_taken(
         steps = [{"open": True}, *a_page(1), *a_page(2), {"finish": True}]
         drop(page, ("two.pdf", scripted(steps, text_pages(2))))
         expect(page.locator(".name h1")).to_have_text("two.pdf")
-        expect(dock_heading(page)).to_have_text(SOUND)
+        expect(dock_heading(page)).to_have_text(SOUND, timeout=ENDS)
         # With --forget the list says how long they are kept.
         page.get_by_role("link", name="Documents").click()
         expect(page.get_by_role("region", name="Your documents")).to_contain_text(
@@ -663,7 +668,7 @@ def test_a_refusal_is_said_in_words(
         drop(page, (name, content))
 
         alert = page.get_by_role("alert")
-        expect(alert.get_by_role("heading")).to_have_text(heading)
+        expect(alert.get_by_role("heading")).to_have_text(heading, timeout=ENDS)
         expect(alert).to_contain_text(said)
         expect(page.get_by_role("button", name="Choose another file")).to_be_visible()
         assert page.evaluate("window.__ran === undefined")
@@ -696,7 +701,7 @@ def test_back_leads_home_from_a_refusal(open_tab: Open) -> None:
 
         # Dropped over a document: home too, not the document left behind.
         drop(page, ("one.pdf", scripted(whole)))
-        expect(dock_heading(page)).to_have_text(SOUND)
+        expect(dock_heading(page)).to_have_text(SOUND, timeout=ENDS)
         drop(page, ("figures.xlsx", b"not a document"))
         expect(refused).to_contain_text("figures.xlsx")
         page.go_back()
@@ -762,7 +767,7 @@ def test_a_reading_that_cannot_run_says_what_to_do(
             page = home(tab, app)
             drop(page, ("letter.pdf", scripted([{"open": True}, {"fail": why}])))
 
-            expect(dock_heading(page)).to_have_text(heading)
+            expect(dock_heading(page)).to_have_text(heading, timeout=ENDS)
             # The layout model is fetched by a command on every computer; an engine
             # that is not answering is not one to set up.
             if (starts_one and why == "no_engine") or why == "layout_model_missing":
@@ -798,7 +803,7 @@ def test_an_engine_elsewhere_is_named_while_a_document_is_read(
             page.set_viewport_size({"width": 390, "height": 844})
             expect(sent).to_be_visible()
             gate.touch()
-            expect(dock_heading(page)).to_have_text(READ)
+            expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
             # A part was not read, so there is a button that would send it again.
             expect(sent).to_have_text(
                 f"If it is read again, pictures of its parts go to 0.0.0.0:{port}"
@@ -819,7 +824,7 @@ def test_an_engine_the_app_did_not_start_is_named_once(
         expect(said).to_have_count(1)
         expect(page.locator(".sent")).to_have_count(0)
         gate.touch()
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
         shoot(tab, screenshots(browser_name, "read-at-1440-light"))
         page.set_viewport_size({"width": 390, "height": 844})
         expect(said).to_be_visible()
@@ -915,13 +920,13 @@ def test_each_state_is_drawn(
         step(gate, *range(laid_out + 6, read + 1), steps_of(2)[0])
         expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
         page.get_by_role("button", name="Stop").click()
-        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        expect(dock_heading(page)).to_have_text("You stopped the reading", timeout=ENDS)
         shot("stopped")
         for made in tmp_path.glob("go.*"):
             made.unlink()
         gate.touch()
         page.get_by_role("button", name="Read it again").click()
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
         shot("read")
         page.get_by_role("link", name="Documents").click()
         expect(page.get_by_role("region", name="Your documents")).to_be_visible()
@@ -949,7 +954,7 @@ def test_reading_it_again_keeps_what_was_read_on_the_screen(
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("statement.pdf", replayed(gate)))
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
         gate.unlink()
 
         page.get_by_role("button", name="Read it again").click()
@@ -962,7 +967,7 @@ def test_reading_it_again_keeps_what_was_read_on_the_screen(
         step(gate, steps_of(1)[0])
         expect(page.locator('.page[data-page="2"] .part')).to_have_count(0)
         gate.touch()
-        expect(dock_heading(page)).to_have_text(READ)
+        expect(dock_heading(page)).to_have_text(READ, timeout=ENDS)
     assert tab.errors == []
 
 
@@ -1191,7 +1196,9 @@ def test_the_view_says_that_the_engine_is_starting(
                 )
                 expect(page.locator(".dock")).not_to_contain_text(said)
             else:
-                expect(dock_heading(page)).to_have_text("The engine did not start")
+                expect(dock_heading(page)).to_have_text(
+                    "The engine did not start", timeout=ENDS
+                )
                 expect(page.locator(".dock")).to_contain_text("Read the document again")
                 expect(page.get_by_role("button", name="Read it again")).to_be_visible()
     assert tab.errors == []
@@ -1224,7 +1231,9 @@ def test_both_views_follow_a_reading_and_the_marks_come_at_its_end(
         masthead.get_by_role("button", name="Stop").click()
 
         # Stopped with nothing read: still no mark, and nothing is said of it.
-        expect(one.get_by_role("heading")).to_have_text("You stopped the reading")
+        expect(one.get_by_role("heading")).to_have_text(
+            "You stopped the reading", timeout=ENDS
+        )
         expect(one.get_by_role("button", name="Read it again")).to_be_visible()
         expect(found).to_have_count(0)
         expect(page.locator("body")).not_to_contain_text("No problem found")
@@ -1475,15 +1484,18 @@ def test_a_mark_of_the_old_reading_is_let_go_when_it_is_read_again(
         # second reading reads every part.
         drop(page, ("statement.pdf", text_pages(2)))
         status = page.locator(".masthead .status")
-        expect(status).to_contain_text("not read", timeout=60_000)
+        expect(status).to_contain_text("not read", timeout=ENDS)
         page.keyboard.press("v")
         one = page.locator(".one-view")
         expect(one.locator(".why")).to_contain_text("could not be read")
 
         one.get_by_role("button", name="Read it again").click()
 
-        # The stand-in's table states no total, so no sums were checked.
-        expect(one).to_contain_text("so no sums were checked", timeout=60_000)
+        # The header loses what was not read only as the second reading ends. What
+        # it then says of the sums, as the stand-in's table states no total, stood
+        # beside the mark before.
+        expect(status).to_have_text("Not everything was checked", timeout=ENDS)
+        expect(one).to_contain_text("so no sums were checked")
         expect(one.locator(".why")).to_have_count(0)
         expect(page.locator("body")).not_to_contain_text("could not be read")
         page.keyboard.press("v")
@@ -1496,8 +1508,7 @@ def _read_whole(tab: Tab, app: Running) -> Page:
     """A one-page document of the app's own, read to its end with nothing left."""
     page = home(tab, app)
     drop(page, ("letter.pdf", scripted([{"open": True}, *a_page(1), {"finish": True}])))
-    # A reading starts a process of its own, which a loaded machine is slow to.
-    expect(dock_heading(page)).to_have_text(SOUND, timeout=60_000)
+    expect(dock_heading(page)).to_have_text(SOUND, timeout=ENDS)
     return page
 
 
@@ -1604,7 +1615,7 @@ def test_a_whole_result_that_a_new_reading_left_is_asked_about_again(
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("letter.pdf", content))
-        expect(dock_heading(page)).to_have_text(SOUND)
+        expect(dock_heading(page)).to_have_text(SOUND, timeout=ENDS)
         document = page.url.rsplit("doc=", 1)[1]
         page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
         again = page.get_by_role("button", name="Read it again", exact=True)
@@ -1705,10 +1716,10 @@ def test_a_window_that_missed_the_news_is_shown_what_stands(
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("letter.pdf", content))
-        expect(dock_heading(page)).to_have_text(SOUND)
+        expect(dock_heading(page)).to_have_text(SOUND, timeout=ENDS)
         document = page.url.rsplit("doc=", 1)[1]
         behind = open_document(other, app, document)
-        expect(behind.locator(".dock h2")).to_have_text(SOUND)
+        expect(behind.locator(".dock h2")).to_have_text(SOUND, timeout=ENDS)
 
         # Read anew in the first window, and stopped with a part of it read.
         gate.unlink()
@@ -1723,7 +1734,7 @@ def test_a_window_that_missed_the_news_is_shown_what_stands(
             ),
         )
         page.get_by_role("button", name="Stop").first.click()
-        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        expect(dock_heading(page)).to_have_text("You stopped the reading", timeout=ENDS)
 
         # The other still shows the first reading, and asks from it.
         behind.get_by_role("button", name="Read it again", exact=True).click()
@@ -1733,8 +1744,10 @@ def test_a_window_that_missed_the_news_is_shown_what_stands(
         expect(behind.get_by_role("alert")).to_have_text(
             "It was read anew meanwhile: what stands now is shown."
         )
-        expect(behind.locator(".dock h2")).to_have_text("You stopped the reading")
-        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        expect(behind.locator(".dock h2")).to_have_text(
+            "You stopped the reading", timeout=ENDS
+        )
+        expect(dock_heading(page)).to_have_text("You stopped the reading", timeout=ENDS)
     assert [one for one in other.errors if "status of 412" not in one] == []
     assert tab.errors == []
     assert tab.violations() == other.violations() == []
@@ -1754,7 +1767,7 @@ def test_a_file_given_again_says_that_its_kept_reading_was_opened(
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("letter.pdf", content))
-        expect(page.locator(".masthead .status")).to_contain_text(SOUND)
+        expect(page.locator(".masthead .status")).to_contain_text(SOUND, timeout=ENDS)
         expect(page.locator(".again")).to_have_count(0)
         document = page.url.rsplit("doc=", 1)[1]
         page.goto(f"{app.origin}/#token={TOKEN}")

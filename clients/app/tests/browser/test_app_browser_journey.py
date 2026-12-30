@@ -74,7 +74,8 @@ def test_a_document_is_read_watched_stopped_and_deleted(
             0, timeout=_WHILE_IT_READS
         )
         # Which part the stand-in cuts off depends on which request came first.
-        expect(dock_heading(page)).to_have_text(_READ)
+        # Once its checks have run too.
+        expect(dock_heading(page)).to_have_text(_READ, timeout=_WHILE_IT_READS)
 
         page.get_by_role("button", name="Delete").click()
         page.get_by_role("dialog").get_by_role(

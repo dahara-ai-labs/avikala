@@ -20,7 +20,7 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
-from browser.test_app_browser_reading import drop
+from browser.test_app_browser_reading import ENDS, drop
 from browser.viewer_support import open_document, open_unsaved, screenshots, shoot
 from document_support import STANDIN_READING, a_page, scripted
 from engine_support import standin_engine
@@ -160,7 +160,8 @@ def test_nothing_is_corrected_while_it_is_read_and_it_is_after(
 
         gate.touch()
         read(app, id_)
-        expect(page.get_by_role("button", name="Change it")).to_be_visible()
+        # The page hears of the end by asking, which a loaded machine is slow at.
+        expect(page.get_by_role("button", name="Change it")).to_be_visible(timeout=ENDS)
         _type(page, "Part one, put right.")
         expect(page.locator(".saving")).to_have_text("Saved")
         assert _kept(app, id_) == ["Part one, put right."]
@@ -240,7 +241,8 @@ def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
         # first. (Stopped before it read anything, the first would stand.)
         until(app, id_, _two_read(app, id_))
         page.get_by_role("button", name="Stop").first.click()
-        expect(page.get_by_role("button", name="Read it again").first).to_be_visible()
+        again = page.get_by_role("button", name="Read it again").first
+        expect(again).to_be_visible(timeout=ENDS)
         assert _kept(app, id_) == []
         files = [path.read_text() for path in folder.glob(f"{id_}/*/corrections.json")]
         assert len(files) == 1
@@ -393,7 +395,7 @@ def test_the_same_reading_again_shows_the_changes_and_no_list(
         gate.touch()
         read(app, id_)
         # The change is there again by itself.
-        expect(page.locator(".stage")).to_contain_text("1 changed.")
+        expect(page.locator(".stage")).to_contain_text("1 changed.", timeout=ENDS)
         assert _kept(app, id_) == ["Put right."]
         expect(page.locator(".unsaved")).to_have_count(0)
     _expected_refusals_only(tab)
