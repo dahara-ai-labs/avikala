@@ -277,7 +277,7 @@ found = vector_store.similarity_search(
 )
 ```
 
-This is in page mode. In document mode there is no `page`. `section`, `checks_named`, `remarks`, `layout_label`, `text_format` and `confidence` are on some pieces only, and in element mode the piece of a page with nothing on it has no element's keys: say in the filter what is to happen to a piece without the key.
+This is in page mode. In document mode there is no `page`. `section`, `checks_named`, `remarks`, `layout_label`, `text_format` and `confidence` are on some pieces only, and in element mode the pieces of type `page` have no element's keys: say in the filter what is to happen to a piece without the key.
 
 The stores differ. The filters here also let the piece of a document that was not read through, for a store that holds such pieces all the same. This was tried by hand on 2026-12-30 with pieces of this loader's shape, and CI does not test it:
 

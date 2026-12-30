@@ -319,7 +319,7 @@ def _say(source: str, result: Result) -> None:
     if any(said):
         _log.warning(
             '%r: please compare with the page: %s. See "remarks" in the metadata, and '
-            "the lines in brackets in the text.",
+            "any lines in brackets in the text.",
             source,
             "; ".join(filter(None, said)),
         )
