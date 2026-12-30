@@ -9,10 +9,12 @@ import shutil
 import sys
 import tempfile
 import time
+import urllib.parse
 import zipfile
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -25,7 +27,7 @@ from certificate import BOXES, EMBLEM, LOGO, PHOTO, certificate, document, parts
 from document_support import STANDIN_READING, scripted
 from engine_support import standin_engine
 from findings_support import answered, change, corrected, opened_document, put
-from library_support import taken, until
+from library_support import post, taken, until
 from opened_support import element, files, pdf
 from test_app_downloads import download, saved_as
 from webapp_support import Answer, Running, running
@@ -58,9 +60,9 @@ def _zip(answer: Answer) -> dict[str, bytes]:
         return {one: held.read(one) for one in held.namelist()}
 
 
-def _told(answer: Answer) -> str:
+def _told(answer: Answer) -> Any:
     [said] = answer.headers["avikala-pictures"]
-    return said
+    return json.loads(urllib.parse.unquote(said))
 
 
 def _picture(app: Running, identifier: str, document: str = "opened") -> Answer:
@@ -105,7 +107,7 @@ def test_the_zip_of_pictures_is_what_the_command_saves(tmp_path: Path) -> None:
     assert sorted(expected) == ["figures.json", *_NAMES]
     assert saved_as(made) == "certificate (pictures).zip"
     assert made.headers["content-type"] == ["application/zip"]
-    assert _told(made) == "saved=3; of=3"
+    assert _told(made) == {"saved": 3, "of": 3, "not": {}}
 
 
 def test_the_markdown_beside_the_pictures_links_them_as_the_command_does(
@@ -184,7 +186,10 @@ def test_no_name_is_made_of_what_was_read(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("limit", "value", "why"),
-    [("PICTURE_BYTES", 2000, "size"), ("PICTURE_TIME", 0.0, "time")],
+    [
+        ("PICTURE_BYTES", 2000, "the document's pictures would be over 2,000 bytes"),
+        ("PICTURE_TIME", 0.0, "there was not the time for it"),
+    ],
 )
 def test_what_a_limit_leaves_out_is_named_and_said(
     tmp_path: Path,
@@ -204,7 +209,7 @@ def test_what_a_limit_leaves_out_is_named_and_said(
     saved, left = len(listed["figures"]), len(listed["not_saved"])
     assert saved + left == 12
     assert left > 0
-    assert _told(made) == _told(alone) == f"saved={saved}; of=12; why={why}"
+    assert _told(made) == _told(alone) == {"saved": saved, "of": 12, "not": {why: left}}
     assert sorted(one for one in held if one.endswith(".png")) == sorted(
         f"figures/{one['file']}" for one in listed["figures"]
     )
@@ -528,3 +533,84 @@ def test_an_app_stopped_while_pictures_are_cut_leaves_none_of_them(
 
     assert cut() == []
     assert list(temporary.iterdir()) == []
+
+
+def test_more_pictures_on_a_page_than_it_may_give_are_named_with_why(
+    tmp_path: Path,
+) -> None:
+    content = pdf(["/MediaBox [0 0 600 800]\n%%\n0 g 10 10 580 780 re f"])
+    small = [
+        element(
+            number,
+            type="figure",
+            layout_label="image",
+            bounding_box=[0.05 + 0.008 * number, 0.1, 0.055 + 0.008 * number, 0.11],
+            text="",
+        )
+        for number in range(1, 103)
+    ]
+    with _opened(files(tmp_path, content, small)) as app:
+        found = answered(app, "/api/documents/opened/downloads")
+        made = download(app, "opened", "pictures")
+
+    assert found["pictures"] == 102
+    assert found["pictures_note"] == (
+        "At most 100 of the 102 pictures can be taken: a page may give 100 and a "
+        "document 2,000. The rest are named in figures.json, with why."
+    )
+    assert _told(made) == {
+        "saved": 100,
+        "of": 102,
+        "not": {"the page has more than 100 figures": 2},
+    }
+
+
+_UNREAD = "not read: the reading ended before this part was read"
+
+
+def test_of_a_stopped_reading_only_the_pictures_that_the_text_shows_are_taken(
+    tmp_path: Path,
+) -> None:
+    steps = [
+        {"open": True},
+        {"elements": parts(), "read": ["p1-1", "p1-2", "p1-3"]},
+        {"gate": str(tmp_path / "never")},
+    ]
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url, named=True),
+            command=(sys.executable, STANDIN_READING),
+            folder=tmp_path / "kept",
+        ) as app,
+    ):
+        id_ = taken(app, scripted(steps, document()), "certificate.pdf")
+        until(
+            app,
+            id_,
+            lambda found: found["state"] == "reading" and found["revision"] > 3,
+        )
+        for _ in range(600):
+            page = answered(app, f"/api/documents/{id_}/pages/1")
+            if [one["status"] for one in page["elements"]].count("succeeded") == 3:
+                break
+            time.sleep(0.02)
+        assert post(app, f"/api/documents/{id_}/stop").status == 200
+        until(app, id_, lambda found: found["state"] == "stopped")
+        found = answered(app, f"/api/documents/{id_}/downloads")
+        alone = download(app, id_, "pictures")
+        beside = _zip(download(app, id_, "markdown_pictures"))
+        unread = _picture(app, "p1-5", id_)
+
+    assert found["pictures"] == 2
+    assert unread.status == 404
+    held = _zip(alone)
+    assert sorted(held) == ["figures.json", "p1-1.png", "p1-3.png"]
+    listed = json.loads(held["figures.json"])
+    assert listed["not_saved"] == [{"element_id": "p1-5", "page": 1, "reason": _UNREAD}]
+    assert _told(alone) == {"saved": 2, "of": 3, "not": {_UNREAD: 1}}
+    [name] = [one for one in beside if one.endswith(".md")]
+    text = beside[name].decode()
+    assert "A part of page 1 was not read." in text
+    assert "figures/p1-5.png" not in text
+    assert "figures/p1-1.png" in text

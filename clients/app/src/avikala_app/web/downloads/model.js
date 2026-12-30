@@ -98,33 +98,28 @@ const counted = (count) => count.toLocaleString("en-US");
 /** What the zip of the pictures holds. @param {number} count */
 const holding = (count) =>
   count === 1
-    ? "The one picture, cut from its page, in one zip."
-    : `All ${counted(count)} pictures, cut from the pages, in one zip.`;
-
-// Why a zip does not hold every picture.
-const LEFT_OUT = {
-  size: "the rest would make the file too large",
-  time: "the rest would take too long",
-  other: "the rest could not be cut",
-};
+    ? "1 picture, cut from its page, in one zip."
+    : `${counted(count)} pictures, cut from the pages, in one zip.`;
 
 /**
- * What a zip of pictures leaves out, as the answer's header tells it
- * (`saved=2; of=3; why=other`); nothing where it holds them all.
+ * What a zip of pictures leaves out, as the answer's header tells it: how many it
+ * holds of how many, and how many are not in it by each reason that its
+ * `figures.json` gives. Nothing where it holds them all.
  *
  * @param {string | null} header
  */
 export function leftOut(header) {
-  const told = new Map(
-    (header ?? "").split(";").map((one) => {
-      const [key = "", value = ""] = one.trim().split("=");
-      return [key, value];
-    }),
-  );
-  const [saved, of] = [Number(told.get("saved")), Number(told.get("of"))];
-  if (!told.get("why") || !(saved < of)) return "";
-  const why = LEFT_OUT[/** @type {keyof typeof LEFT_OUT} */ (told.get("why"))];
-  return `${counted(saved)} of ${counted(of)} pictures; ${why ?? LEFT_OUT.other}.`;
+  let told;
+  try {
+    told = JSON.parse(decodeURIComponent(header ?? ""));
+  } catch {
+    return "";
+  }
+  const left = Object.entries(told?.not ?? {});
+  if (!left.length) return "";
+  const why = left.map(([reason, count]) => `${counted(Number(count))} (${reason})`);
+  const held = `${counted(told.saved)} of ${counted(told.of)} pictures.`;
+  return `${held} Not in it: ${why.join(", ")}.`;
 }
 
 /**

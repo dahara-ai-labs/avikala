@@ -9,6 +9,7 @@ large document holds nothing else up and cannot stop the app (C305)."""
 import asyncio
 import contextlib
 import hashlib
+import json
 import re
 import tempfile
 import unicodedata
@@ -364,9 +365,7 @@ class Downloads:
             )
             content = answer.body
             if told := answer.data.get("pictures"):
-                headers[PICTURES_HEADER] = "; ".join(
-                    f"{key}={value}" for key, value in told.items() if value is not None
-                )
+                headers[PICTURES_HEADER] = urllib.parse.quote(json.dumps(told), safe="")
         return Response(content, media_type=_TYPES[kind], headers=headers)
 
     async def picture(self, request: Request) -> Response:
