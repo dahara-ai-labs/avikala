@@ -229,8 +229,7 @@ def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
         page.get_by_role("button", name="Read it again").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text(
-            "A new reading starts without your 1 change. It is listed for you "
-            "afterwards."
+            "it starts without your 1 change, which is then listed for you beside it."
         )
         expect(dialog).not_to_contain_text("saved")
         dialog.get_by_role("button", name="Read it again").click()
@@ -326,7 +325,7 @@ def test_reading_again_asks_about_what_could_not_be_saved(
             again = page.get_by_role("button", name="Read it again")
             again.click()
             dialog = page.get_by_role("dialog")
-            expect(dialog).to_contain_text("starts without your 1 change.")
+            expect(dialog).to_contain_text("starts without your 1 change, which is")
             expect(dialog).to_contain_text("Not all of this is saved")
             # No letter does anything behind the question.
             for key in ("e", "a", "u"):
