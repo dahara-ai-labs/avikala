@@ -77,7 +77,8 @@ export function readingPanel({ document, now, notice, doing, copied, acts }) {
       ${
         action === "read"
           ? html`<button class="button main" type="button" data-primary
-              @click=${() => acts.read()}>Read it again</button> ${deletable}`
+              @click=${() => acts.read(document.kept_whole && document)}
+              >Read it again</button> ${deletable}`
           : html`<button class="button" type="button" data-primary @click=${acts.stop}>
               ${icon("stop")} ${action === "stop" ? "Stop" : "Do not read it"}
             </button>`

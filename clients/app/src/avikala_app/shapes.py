@@ -210,6 +210,9 @@ class Document(Shape):
     result."""
     parts_not_read: int | None = None
     """How many parts were found and not read because the reading ended."""
+    kept_whole: Literal[True] | None = None
+    """There where a new reading did not come to its end and what is shown is still
+    the whole result of the one before."""
     pages: list[DocumentPage]
     findings: Counts
     checks: list[Check]

@@ -76,6 +76,8 @@
  * @property {ReadBy} [read_by]
  * @property {boolean} [engine_starting] Being read, and the app's own engine is
  *   not yet there.
+ * @property {true} [kept_whole] A new reading did not come to its end, and what is
+ *   shown is still the whole result of the one before.
  * @property {number} [parts_not_read] Parts found and not read, as the reading
  *   ended.
  * @property {DocumentPage[]} pages
