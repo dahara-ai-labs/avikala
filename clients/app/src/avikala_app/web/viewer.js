@@ -47,6 +47,7 @@ import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
+import { afterPress } from "./press.js";
 import { documentActs } from "./reading/acts.js";
 import { announce as say } from "./reading/announce.js";
 import { follow as followReading } from "./reading/follow.js";
@@ -278,7 +279,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         told = "";
         step(by);
       },
-      redraw: () => redrawAll(),
+      // An answer that arrives under a press waits for its end.
+      redraw: afterPress(() => redrawAll(), leaving.signal),
       say: (words) => {
         const said = container.querySelector(".announcer");
         if (said) said.textContent = words;

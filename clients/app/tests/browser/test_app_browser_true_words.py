@@ -302,3 +302,36 @@ def test_a_mark_that_a_change_took_away_is_not_said_any_more(
         expect(dock).to_contain_text("Its table was checked again.")
         expect(dock).not_to_contain_text("could not be judged")
         expect(dock).not_to_contain_text("not again since")
+
+
+def test_a_press_is_answered_though_the_check_answers_while_it_is_held(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    held: list[Route] = []
+    # Its total is wrong as it was read, and stays wrong with what is typed.
+    wrong = _TABLE.replace("<td>30.00</td>", "<td>31.00</td>")
+    elements = [element(1, type="table", id="t1", text=wrong, text_format="html")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        page = _open(open_tab(), app)
+        page.route("**/corrections/checked", held.append)
+        _type(page, _figure(page), "12.00")
+        page.locator(".masthead .status").click()
+        panel = page.locator(".found-panel")
+        entry = panel.locator(".found-item").first
+        # What has not run again is said above the entry, until the check answers.
+        expect(panel.locator(".unchecked")).to_be_visible()
+        box = entry.bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + 40, box["y"] + 12)
+        page.mouse.down()
+        with page.expect_response("**/corrections/checked") as answered:
+            held[0].continue_()
+        answered.value.finished()
+        page.wait_for_timeout(100)
+        page.mouse.up()
+
+        # The press went to what it was on, and then the answer is drawn.
+        expect(panel).to_have_count(0)
+        expect(page.locator(".dock")).to_contain_text("Does not add up")
+        page.locator(".masthead .status").click()
+        expect(panel.locator(".unchecked")).to_have_count(0)
