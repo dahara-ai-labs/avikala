@@ -7,6 +7,7 @@ import {
   answered,
   forget,
   forgetDeleted,
+  notKept,
   notSaved,
   onNotSaved,
   ordering,
@@ -265,6 +266,17 @@ export function openHome({ container, key, send, give, given }) {
           </div>`,
     );
 
+  /** Where the app would not keep something that was changed: said here too
+   * until the note in the document is closed. */
+  const refused = () =>
+    notKept().map((id) => {
+      const name = documents.find((one) => one.id === id)?.name ?? "a document";
+      return html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+        <p>Not all of what you changed in <bdi>${marked(name)}</bdi> was kept.
+          <a href=${`#doc=${encodeURIComponent(id)}`}>Open it</a> to see what.</p>
+      </div>`;
+    });
+
   /** What is said of how long the documents are kept. @param {Listed[]} own */
   function keptNote(own) {
     if (!own.some((one) => one.source === "library")) return undefined;
@@ -301,6 +313,7 @@ export function openHome({ container, key, send, give, given }) {
         ${wentNotes(draw)}
         ${failureNotes(draw)}
         ${unsaved()}
+        ${refused()}
         ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
           silent

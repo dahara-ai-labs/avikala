@@ -250,6 +250,24 @@ const written = (value) =>
 const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) =>
   a === b || (a !== undefined && b !== undefined && written(a) === written(b));
 
+/**
+ * `list` without the entries that are written as one of `out`: each such place
+ * holds again what `base` holds there, or nothing. The same list where it holds
+ * none of them.
+ *
+ * @param {Entry[]} list @param {Entry[]} out @param {Entry[]} base
+ * @returns {Entry[]}
+ */
+export function setBack(list, out, base) {
+  if (!list.some((entry) => out.some((one) => same(one, entry)))) return list;
+  const was = new Map(base.map((entry) => [about(entry), entry]));
+  return list.flatMap((entry) => {
+    if (!out.some((one) => same(one, entry))) return [entry];
+    const held = was.get(about(entry));
+    return held ? [held] : [];
+  });
+}
+
 /** Whether two lists hold the same entries, in whatever order.
  * @param {Entry[]} a @param {Entry[]} b */
 export function alike(a, b) {
