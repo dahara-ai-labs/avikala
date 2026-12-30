@@ -186,6 +186,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {{ page: number, element: string | undefined } | null} */
   let unreached = null;
   let listing = false;
+  // The button that the app put the focus on after a change, so that Enter
+  // leads on. Until the person takes the focus elsewhere, the arrows go on from
+  // the place, as though it were still there.
+  /** @type {Element | null} */
+  let handedTo = null;
+  // Where one was as it was let go of, and the page then on the screen.
+  /** @type {{ spot: Spot, shown: number } | null} */
+  let lastAt = null;
   // Which entries of the long lists are drawn.
   const lists = nearList();
   // Where the parts of the list that are drawn start.
@@ -370,6 +378,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       (view === "one" ? root : one(".dock"))?.querySelector(".next")
     );
     if (to === "next" && next) {
+      handedTo = next;
       // Where the browser would scroll to is not the same in each: the panel is
       // placed here.
       next.focus({ preventScroll: view === "side" });
@@ -1336,6 +1345,20 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
     document.addEventListener("focusin", uncover, listen);
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        if (event.target !== handedTo) handedTo = null;
+      },
+      listen,
+    );
+    document.addEventListener(
+      "pointerdown",
+      () => {
+        handedTo = null;
+      },
+      { ...listen, capture: true },
+    );
     container.addEventListener("scroll", listScrolled, {
       ...listen,
       capture: true,
@@ -2190,6 +2213,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     fixes.settle();
     turn += 1;
     const left = chosen?.page ?? current?.page;
+    if (chosen) lastAt = { spot: chosen, shown: pageShown() };
     chosen = null;
     current = null;
     if (left) settle(frames[left - 1]);
@@ -2370,8 +2394,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
    * @param {1 | -1} by */
   async function partBy(by) {
     const mine = turn;
-    let number = chosen?.page ?? pageShown();
-    let at = chosen ? chosen.at + by : by > 0 ? 0 : Number.POSITIVE_INFINITY;
+    // On from where one was, unless another page has been gone to since.
+    const from = chosen ?? (lastAt?.shown === pageShown() ? lastAt.spot : null);
+    let number = from?.page ?? pageShown();
+    let at = from ? from.at + by : by > 0 ? 0 : Number.POSITIVE_INFINITY;
     while (number >= 1 && number <= frames.length) {
       // As it is now: a page that has changed since it was held is asked for.
       const read = await ensure(number);
@@ -2931,6 +2957,35 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     return true;
   }
 
+  /**
+   * An arrow right after a change, with the focus still where the app put it, or
+   * on nothing since what held it was drawn anew: it is the place's.
+   *
+   * @param {KeyboardEvent} event @param {Element} target
+   * @returns {boolean} Whether it was dealt with.
+   */
+  function handedArrow(event, target) {
+    const { key } = event;
+    if (!handedTo || !key.startsWith("Arrow")) return false;
+    if (target !== handedTo && target !== document.body) return false;
+    handedTo = null;
+    if (chosen || current) {
+      focusAt("place");
+      const place = document.activeElement;
+      if (!place || place === target) return false;
+      event.preventDefault();
+      const again = { key, bubbles: true, cancelable: true };
+      place.dispatchEvent(new KeyboardEvent("keydown", again));
+      return true;
+    }
+    // Let go of meanwhile.
+    const by = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
+    if (!by || view === "one") return false;
+    event.preventDefault();
+    partBy(by);
+    return true;
+  }
+
   /** @param {KeyboardEvent} event */
   function keys(event) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey)
@@ -2947,6 +3002,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       return;
     }
     if (fixes.typing() && typingKeys(event, target)) return;
+    if (handedArrow(event, target)) return;
     if (event.key === "Escape") {
       if (listing) list(false);
       // One at a time is always at a mark: there is nothing to let go.
