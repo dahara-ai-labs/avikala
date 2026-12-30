@@ -1467,11 +1467,29 @@ def test_the_cell_that_is_changed_is_in_the_panel_s_picture(
 
 
 # Holds back what a picture is asked for with, and what it is shown from.
+# A browser has the picture from when its address is given, and shows it also where
+# the address is let go before it is drawn: so one that is let go while it is late is
+# held until then. One that was let go before it was given is not to be had, as ever.
 _LATE_PICTURES = """(() => {
   const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  const letGo = URL.revokeObjectURL.bind(URL);
+  const late = new Map();
+  const over = new Set();
+  URL.revokeObjectURL = (url) => { if (late.has(url)) over.add(url); else letGo(url); };
   Object.defineProperty(HTMLImageElement.prototype, "src", {
     get() { return source.get.call(this); },
-    set(url) { setTimeout(() => source.set.call(this, url), 400); },
+    set(url) {
+      if (over.has(url)) throw new Error("a picture was given that was let go");
+      late.set(url, (late.get(url) ?? 0) + 1);
+      setTimeout(async () => {
+        source.set.call(this, url);
+        await this.decode().catch(() => {});
+        late.set(url, late.get(url) - 1);
+        if (late.get(url)) return;
+        late.delete(url);
+        if (over.delete(url)) letGo(url);
+      }, 400);
+    },
   });
 })()"""
 
