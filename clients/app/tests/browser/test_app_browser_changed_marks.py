@@ -8,7 +8,7 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page, expect
 
 from browser.conftest import Open, Tab
-from browser.viewer_support import typefaces_in
+from browser.viewer_support import open_unsaved, typefaces_in
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, running
 from xlsx_reader import read_xlsx
@@ -152,7 +152,7 @@ def test_a_text_too_long_to_be_kept_is_said_and_the_rest_is_saved(
         # Said on the list of documents too, and gone once closed.
         page.get_by_role("link", name="Documents").first.click()
         expect(page.get_by_role("alert")).to_contain_text("was kept")
-        page.get_by_role("link", name="Open it").click()
+        open_unsaved(page)
         page.get_by_role("button", name="Close").click()
         expect(page.get_by_role("alert")).to_have_count(0)
         # The one refused save is all that a browser has to say, where it says

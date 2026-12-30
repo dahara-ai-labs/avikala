@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from browser.conftest import Open
-from browser.viewer_support import typefaces_in
+from browser.viewer_support import open_unsaved, typefaces_in
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, running
 
@@ -73,7 +73,7 @@ def test_a_change_made_while_the_app_was_stopped_is_saved_by_the_way_it_says(
         page.goto(f"{origin}/#token={_NEW}{suffix}")
         if not opened:
             expect(page.locator(".unsaved")).to_contain_text("are not saved yet")
-            page.get_by_role("link", name="Open it").click()
+            open_unsaved(page)
         expect(page.locator(".saving")).to_have_text("Saved")
         expect(page.locator(".app")).to_contain_text("48")
         assert _on_disk(kept) == ["48"]
