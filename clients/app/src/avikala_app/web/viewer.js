@@ -866,10 +866,14 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     if (!current && !addressed) return;
     addressed = true;
     clearTimeout(addressing);
+    const stood = location.hash;
     addressing = setTimeout(() => {
+      // Another address since is one that a person has just asked for, by V, a link or
+      // a file: the page is not told of it yet, and written over it would be lost.
+      if (leaving.signal.aborted || location.hash !== stood) return;
       // Going back brings an older address for the same mark, so what stands there
       // is what is compared.
-      if (leaving.signal.aborted || href(view) === location.hash) return;
+      if (href(view) === stood) return;
       history.replaceState(history.state, "", href(view));
     }, 300);
   }

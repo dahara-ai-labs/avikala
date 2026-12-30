@@ -362,3 +362,41 @@ def test_the_command_to_set_up_an_engine_can_be_copied(
         copied = tab.page.evaluate("navigator.clipboard.readText()")
 
     assert copied == "uv run avikala setup"
+
+
+# What has the focus, if it is a box and nothing that can be pressed or typed in, or
+# if nothing shows that it has it.
+_IDLE_STOP = """() => {
+  const held = document.activeElement;
+  if (!held || held === document.body || held === document.documentElement) return null;
+  const at = `${held.localName} ${held.className}`;
+  if (!held.matches("a, button, input, textarea, [tabindex]")) return `a box: ${at}`;
+  if (getComputedStyle(held).outlineStyle === "none") return `not shown: ${at}`;
+  return null;
+}"""
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1440, 600), (390, 844)])
+def test_every_stop_of_the_start_page_is_one_to_do_something_at(
+    open_tab: Open, browser_name: str, size: tuple[int, int]
+) -> None:
+    """A box that scrolls is a stop in some browsers, one without a name."""
+    tab = open_tab(width=size[0], height=size[1])
+    with running(EngineAddress(nothing_listens())) as app:
+        _open(tab, app)
+        page = tab.page
+        last = page.get_by_role("region", name="Samples").get_by_role("link").last
+        expect(last).to_be_attached()
+        # The page is longer than the window, which scrolls it.
+        assert page.evaluate("document.documentElement.scrollHeight > innerHeight")
+        reached: list[str] = []
+        for _ in range(20):
+            page.keyboard.press("Alt+Tab" if browser_name == "webkit" else "Tab")
+            assert page.evaluate(_IDLE_STOP) is None
+            reached.append(page.evaluate("document.activeElement.localName"))
+            if last.evaluate("node => node === document.activeElement"):
+                break
+        assert reached[0] == "button"
+        expect(last).to_be_focused()
+        expect(last).to_be_in_viewport()
+    assert tab.errors == []

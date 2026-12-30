@@ -1631,3 +1631,46 @@ def test_the_next_mark_after_right_as_read_is_shown_from_its_top(
         assert _scrolled(page) == 0
         assert page.evaluate(_IN_VIEW, [".dock .head", ".dock"])
     _clean(tab)
+
+
+# The mark at hand is written into the address a while after the last step. This
+# holds what was put off so long, to be done at the worst moment: after a press has
+# set another address, and before the page has been told of it.
+_PUT_OFF = """(() => {
+  const later = window.setTimeout;
+  window.__off = [];
+  window.setTimeout = (run, after, ...rest) => {
+    if (after === 300) window.__off.push(run);
+    return later(run, after, ...rest);
+  };
+})()"""
+
+
+@pytest.mark.parametrize("way", ["the key", "the link", "back to the documents"])
+def test_a_press_is_not_lost_as_the_address_is_written(
+    open_tab: Open, way: str
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = tab.page
+        page.add_init_script(_PUT_OFF)
+        _open(tab, app, "statement")
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
+        page.evaluate(
+            """(way) => {
+          const link = (name) => [...document.querySelectorAll(".masthead a")]
+            .find((one) => (one.getAttribute("aria-label") ?? one.textContent)
+              .trim() === name);
+          if (way === "the key") document.body.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "v", bubbles: true, cancelable: true }));
+          else link(way === "the link" ? "One at a time" : "Documents").click();
+          for (const run of window.__off) run();
+        }""",
+            way,
+        )
+        if way == "back to the documents":
+            expect(page.locator(".home")).to_be_visible(timeout=5000)
+        else:
+            expect(page.locator(".stage h2")).to_be_visible(timeout=5000)
+    _clean(tab)

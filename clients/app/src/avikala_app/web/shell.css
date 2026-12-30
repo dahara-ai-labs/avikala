@@ -190,9 +190,10 @@ svg.icon {
   unicode-bidi: isolate;
 }
 
+/* The window scrolls it, and no box of its own: Firefox takes such a box for a place
+   to go to with Tab, which would be one that nothing can be done at. */
 .home {
-  height: 100dvh;
-  overflow-y: auto;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   /* Between the edge of the window and all that lies on the desk. */
@@ -320,10 +321,10 @@ svg.icon {
 
     code {
       min-width: 0;
-      font: 1.0625rem / 48px var(--mono);
-      padding: 0 20px;
-      overflow-x: auto;
-      white-space: nowrap;
+      font: 1.0625rem / 24px var(--mono);
+      padding: 12px 20px;
+      /* Broken where it does not fit, as a box that scrolls is a stop of its own. */
+      overflow-wrap: anywhere;
     }
 
     .button {
