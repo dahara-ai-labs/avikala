@@ -421,6 +421,22 @@ export function openHome({ container, key, send, give, given }) {
     pictures();
   }
 
+  // The masthead stays over what is scrolled under it, as high as its words make it:
+  // what is gone to is brought clear of it.
+  const root = document.documentElement;
+  const over = new ResizeObserver(([{ target }]) => {
+    const { offsetHeight } = /** @type {HTMLElement} */ (target);
+    root.style.setProperty("scroll-padding-top", `${offsetHeight + 12}px`);
+  });
+
+  /** What is gone to by the keyboard is brought into sight whole: Firefox leaves what
+   * is there in part as it is. @param {Event} event */
+  function whole(event) {
+    const held = /** @type {Element} */ (event.target);
+    if (held.matches(":focus-visible") && !held.closest(".masthead"))
+      held.scrollIntoView({ block: "nearest" });
+  }
+
   /** The first page of each document that has one. */
   function pictures() {
     for (const image of /** @type {NodeListOf<HTMLImageElement>} */ (
@@ -505,6 +521,9 @@ export function openHome({ container, key, send, give, given }) {
     draw();
     list();
   });
+  draw();
+  over.observe(/** @type {Element} */ (container.querySelector(".masthead")));
+  container.addEventListener("focusin", whole);
   list();
   focusOnce();
 
@@ -531,6 +550,9 @@ export function openHome({ container, key, send, give, given }) {
       unwatch();
       clearTimeout(again);
       for (const store of stores.values()) store.close();
+      over.disconnect();
+      container.removeEventListener("focusin", whole);
+      root.style.removeProperty("scroll-padding-top");
       render(nothing, container);
     },
   };

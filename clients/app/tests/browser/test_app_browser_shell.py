@@ -418,3 +418,35 @@ def test_a_button_pressed_at_its_rim_is_pressed(open_tab: Open) -> None:
         page.mouse.up()
         expect(page.get_by_role("button", name="Light")).to_be_visible()
     assert tab.errors == []
+
+
+@pytest.mark.parametrize("size", [(1440, 600), (1100, 500), (390, 700)])
+def test_what_is_gone_to_backwards_is_clear_of_the_masthead(
+    open_tab: Open, browser_name: str, size: tuple[int, int]
+) -> None:
+    tab = open_tab(width=size[0], height=size[1])
+    with running(EngineAddress(nothing_listens())) as app:
+        _open(tab, app)
+        page = tab.page
+        links = page.get_by_role("region", name="Samples").get_by_role("link")
+        expect(links).to_have_count(5)
+        page.wait_for_load_state("networkidle")
+        links.last.focus()
+        page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+        for _ in range(5):
+            page.keyboard.press(
+                "Alt+Shift+Tab" if browser_name == "webkit" else "Shift+Tab"
+            )
+            page.wait_for_timeout(100)
+            over = page.evaluate(
+                """() => {
+              const held = document.activeElement;
+              if (held.closest(".masthead")) return 0;
+              const bar = document.querySelector(".masthead").getBoundingClientRect();
+              const at = held.getBoundingClientRect();
+              // One that is higher than the room below the bar cannot be all there.
+              return at.height > innerHeight - bar.bottom ? 0 : bar.bottom - at.top;
+            }"""
+            )
+            assert over <= 0, f"{over} px of it are under the masthead"
+    assert tab.errors == []
