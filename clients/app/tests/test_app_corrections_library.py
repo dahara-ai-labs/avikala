@@ -89,6 +89,30 @@ def _kept_of(app: Running, id_: str) -> tuple[int, Any]:
     return answer.status, json.loads(answer.body)
 
 
+def test_a_reading_that_reads_the_same_keeps_the_corrections(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "kept"
+    with (
+        standin_engine("--nothing-cut-off") as engine,
+        running(
+            EngineAddress(engine.url, named=True), folder=folder, flags=_IN_TURN
+        ) as app,
+    ):
+        id_ = taken(app, text_pages(2))
+        read(app, id_)
+        sent = corrected(app, _a_change(app, id_), document=id_)
+        assert put(app, sent, id_)[0] == 200
+
+        assert post(app, f"/api/documents/{id_}/read").status == 202
+        until(app, id_, lambda one: one["state"] == "finished")
+        (again,) = listed(app)
+
+        assert again["corrected"] == {"changed": 1, "left": 0}
+        assert _kept_of(app, id_)[1]["corrections"] == sent["corrections"]
+        assert _earlier(app, id_) == {"readings": [], "unread": []}
+
+
 def test_a_document_read_again_starts_without_the_old_corrections(
     tmp_path: Path,
 ) -> None:

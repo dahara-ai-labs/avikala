@@ -13,7 +13,8 @@ import { live, panel, progress, progressWords, readAt, sentWords } from "./words
 /**
  * @typedef {object} Acts What a person can do with a document of the app's own.
  * @property {() => void} stop Its reading, or its wait for one.
- * @property {() => void} read Read it again.
+ * @property {(finished?: DocumentShape) => void} read Read it again; with the
+ *   document, where its reading came to its end.
  * @property {() => void} remove Delete everything kept of it.
  * @property {(command: string) => void} copy
  */
@@ -76,7 +77,7 @@ export function readingPanel({ document, now, notice, doing, copied, acts }) {
       ${
         action === "read"
           ? html`<button class="button main" type="button" data-primary
-              @click=${acts.read}>Read it again</button> ${deletable}`
+              @click=${() => acts.read()}>Read it again</button> ${deletable}`
           : html`<button class="button" type="button" data-primary @click=${acts.stop}>
               ${icon("stop")} ${action === "stop" ? "Stop" : "Do not read it"}
             </button>`
@@ -93,11 +94,9 @@ export function readingPanel({ document, now, notice, doing, copied, acts }) {
  * @param {string} [doing]
  */
 export const finishedActs = (document, acts, notice, doing) =>
-  html`${
-    document.findings.failed
-      ? html`<button class="button" type="button" @click=${acts.read}>Read it again</button>`
-      : nothing
-  }
+  // Quiet where nothing is left to read: a later app may read it better.
+  html`<button class=${document.findings.failed ? "button" : "button plain"}
+    type="button" @click=${() => acts.read(document)}>Read it again</button>
   <button class="button plain" type="button" @click=${acts.remove}>Delete</button>
   ${outcome(notice, doing)}`;
 

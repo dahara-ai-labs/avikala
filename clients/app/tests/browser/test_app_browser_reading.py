@@ -41,7 +41,7 @@ from document_support import (
     text_pages,
 )
 from engine_support import local_engine_set_up, standin_engine
-from library_support import read, taken
+from library_support import read, taken, until
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, listening, nothing_listens, running
 
@@ -1485,4 +1485,101 @@ def test_a_mark_of_the_old_reading_is_let_go_when_it_is_read_again(
         page.keyboard.press("v")
         expect(dock_heading(page)).to_have_text("No problem found")
         expect(page.locator(".dock .reason")).to_have_count(0)
+    assert tab.errors == []
+
+
+def _read_whole(tab: Tab, app: Running) -> Page:
+    """A one-page document of the app's own, read to its end with nothing left."""
+    page = home(tab, app)
+    drop(page, ("letter.pdf", scripted([{"open": True}, *a_page(1), {"finish": True}])))
+    expect(dock_heading(page)).to_have_text(SOUND)
+    return page
+
+
+def _posted(tab: Tab) -> list[str]:
+    return [one.url for one in tab.requests if one.url.endswith("/read")]
+
+
+_WHOLE = (
+    "The new reading takes this one\u2019s place. If it stops part way, only what it "
+    "had read by then is there."
+)
+
+
+@pytest.mark.parametrize(
+    ("width", "view"), [(1440, ""), (1440, "&view=one"), (390, ""), (390, "&view=one")]
+)
+def test_a_whole_reading_can_be_read_again_after_a_question(
+    open_tab: Open, browser_name: str, width: int, view: str
+) -> None:
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with() as app:
+        page = _read_whole(tab, app)
+        document = page.url.rsplit("doc=", 1)[1]
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
+        again = page.get_by_role("button", name="Read it again", exact=True)
+        # Quiet, beside Delete and before it.
+        expect(again).to_have_class("button plain")
+        expect(page.get_by_role("button", name="Delete", exact=True)).to_be_visible()
+        again.scroll_into_view_if_needed()
+        box = again.bounding_box()
+        assert box is not None
+        assert box["x"] >= 0
+        assert box["x"] + box["width"] <= width
+
+        again.click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog.get_by_role("heading")).to_have_text("Read it again?")
+        expect(dialog.locator("p")).to_have_text(_WHOLE)
+        name = f"read-again-{width}{'-one' if view else ''}"
+        shoot(tab, screenshots(browser_name, name))
+        assert_no_finding_of_axe(tab)
+        dialog.get_by_role("button", name="Keep it").click()
+        expect(dialog).to_have_count(0)
+        assert _posted(tab) == []
+
+        again.click()
+        with page.expect_response(re.compile(r"/read$")) as answer:
+            dialog.get_by_role("button", name="Read it again").click()
+        assert answer.value.status == 202
+        # Read again to its end: nothing changed, and it is offered as before.
+        until(app, document, lambda found: found["state"] == "finished")
+        expect(again).to_be_visible()
+        assert len(_posted(tab)) == 1
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+@pytest.mark.parametrize("view", ["", "&view=one"])
+def test_a_refused_reading_of_a_whole_document_is_said(
+    open_tab: Open, view: str
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        page = _read_whole(tab, app)
+        document = page.url.rsplit("doc=", 1)[1]
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
+        page.route(
+            re.compile(r".*/read$"),
+            lambda route: route.fulfill(status=409, json={"error": "held"}),
+        )
+        page.get_by_role("button", name="Read it again", exact=True).click()
+        page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
+        expect(page.get_by_role("alert")).to_have_text(
+            "Another copy of the app on this computer is reading it."
+        )
+    assert all("status of 409" in one for one in tab.errors)
+
+
+def test_a_sample_and_a_result_that_was_opened_are_not_offered_to_be_read(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(1), [element(1)])
+    tab = open_tab()
+    with running(opened=opened) as app:
+        for document in ("statement", "opened"):
+            page = open_document(tab, app, document)
+            expect(page.locator(".part").first).to_be_visible()
+            expect(page.locator(".dock h2")).to_be_visible()
+            expect(page.get_by_role("button", name="Read it again")).to_have_count(0)
     assert tab.errors == []
