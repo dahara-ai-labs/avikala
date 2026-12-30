@@ -13,8 +13,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
+import time
 import unicodedata
 import urllib.parse
 from collections.abc import AsyncGenerator, Callable, Generator, Mapping, Sequence
@@ -26,7 +28,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from avikala_app import files
+from avikala.pipeline.figure_files import MANIFEST
+from avikala_app import files, taken_pictures
 from avikala_app.corrected import Entry
 from avikala_app.corrections import Corrections, RefusedError
 from avikala_app.processes import Answer, DocumentProcess, DocumentProcessError
@@ -57,6 +60,10 @@ PICTURES_HEADER = "Avikala-Pictures"
 # folder: the ID of the app that made it, then eight letters of ``mkdtemp``'s.
 _PREFIX = "avikala-pictures-"
 _CUTTING = re.compile(r"avikala-pictures-([1-9][0-9]*)-[a-z0-9_]{8}")
+# So long written last, a folder is of no request: one is ended after two minutes.
+_LEFT_AFTER = 3600.0
+# What is written into one, beside the folder of the pictures by their Markdown.
+_WRITTEN = re.compile(rf"p[1-9][0-9]*-[0-9]+\.png|{re.escape(MANIFEST)}")
 # Of a file's name before its ending, in bytes: every system takes it, with what
 # is added to it.
 MAX_STEM = 150
@@ -147,13 +154,37 @@ def _alive(process: int) -> bool:
     return True
 
 
+def _left_by_us(folder: Path, before: float, *, top: bool = True) -> bool:
+    """Whether ``folder`` holds nothing but what is written where pictures are
+    cut, none of it written since ``before``."""
+    with os.scandir(folder) as entries:
+        for one in entries:
+            state = one.stat(follow_symlinks=False)
+            if state.st_mtime > before:
+                return False
+            if (
+                top
+                and one.name == taken_pictures.FOLDER
+                and stat.S_ISDIR(state.st_mode)
+            ):
+                if not _left_by_us(Path(one.path), before, top=False):
+                    return False
+            elif not (stat.S_ISREG(state.st_mode) and _WRITTEN.fullmatch(one.name)):
+                return False
+    return True
+
+
 def sweep() -> None:
     """Remove what an earlier run of this user's left in the temporary folder:
     an app that is killed while pictures are cut cannot remove them itself.
 
-    Only a folder, and no link to one, of this user's, that is named as ``_cutting``
-    names them, of an app that runs no longer. Not on Windows, where no signal
-    asks whether a process runs without ending it."""
+    As it removes, it takes a folder only where nothing speaks against it: named
+    as ``_cutting`` names them, a folder and no link to one, of this user's and
+    open to no other, as it is made, written last over an hour ago, holding
+    nothing but what is written there, and of no process that runs. Its process
+    alone would not tell: where a temporary folder is shared by containers, one
+    that is not here may run in another. Not on Windows, where no signal asks
+    whether a process runs without ending it."""
     if sys.platform == "win32":
         return
     try:
@@ -161,17 +192,24 @@ def sweep() -> None:
             found = list(entries)
     except OSError:
         return
+    before = time.time() - _LEFT_AFTER
     for one in found:
         named = _CUTTING.fullmatch(one.name)
         if named is None:
             continue
         try:
-            ours = one.is_dir(follow_symlinks=False) and (
-                one.stat(follow_symlinks=False).st_uid == os.getuid()
+            state = one.stat(follow_symlinks=False)
+            left = (
+                stat.S_ISDIR(state.st_mode)
+                and state.st_uid == os.getuid()
+                and stat.S_IMODE(state.st_mode) == stat.S_IRWXU
+                and state.st_mtime < before
+                and not _alive(int(named[1]))
+                and _left_by_us(Path(one.path), before)
             )
         except OSError:
             continue
-        if ours and not _alive(int(named[1])):
+        if left:
             shutil.rmtree(one.path, ignore_errors=True)
 
 

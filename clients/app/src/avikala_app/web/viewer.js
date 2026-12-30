@@ -270,11 +270,12 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     key,
     send,
     id,
-    redraw: () => {
+    // As all that an answer changes: not under a press, which it would move.
+    redraw: afterPress(() => {
       if (leaving.signal.aborted) return;
       for (const frame of frames) if (frame.textFilled) drawText(frame);
       drawOne();
-    },
+    }, leaving.signal),
   });
 
   // --- Correcting (14.8) ---

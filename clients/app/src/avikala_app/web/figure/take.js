@@ -3,9 +3,10 @@
 // one was pressed (figure.js); the viewer brings it here, and draws what is being
 // made and what is said of it.
 //
-// One word is said at a time, at the picture that it is of: that it was copied,
-// or why it could not be had. It is gone with the next press of such a button,
-// and with another reading.
+// What was had, that it was copied or saved, is said one at a time, at the
+// picture that it is of, and is gone with the next press of such a button. Why a
+// picture could not be had stays at it until it is tried again. Of another
+// reading neither is said.
 
 import { documentPath } from "../api.js";
 import { SILENT, whyRefused } from "../downloads/downloads.js";
@@ -33,8 +34,7 @@ function keep(content, name) {
 /** @typedef {"save" | "copy"} How */
 
 /**
- * @typedef {object} Said The one word of the last press.
- * @property {string} element The picture that it is of.
+ * @typedef {object} Said What is said of one press.
  * @property {How} how
  * @property {string} words
  * @property {boolean} failed
@@ -43,6 +43,7 @@ function keep(content, name) {
 /**
  * @typedef {object} Told What the buttons at one picture show.
  * @property {(how: How) => boolean} making Whether it is being made for this way.
+ * @property {boolean} copied Whether it is the picture that was copied last.
  * @property {Said} [said] What is said at this picture.
  */
 
@@ -58,8 +59,10 @@ function keep(content, name) {
 export function pictureTaking({ key, send, id, redraw }) {
   /** What is being made, by picture and way. @type {Set<string>} */
   const making = new Set();
-  /** @type {Said | undefined} */
-  let said;
+  /** The last that was had. @type {(Said & { element: string }) | undefined} */
+  let had;
+  /** Why pictures could not be had, by picture. @type {Map<string, Said>} */
+  const trouble = new Map();
   // Of the reading that is shown: nothing of one before it is said.
   let turn = 0;
 
@@ -84,16 +87,21 @@ export function pictureTaking({ key, send, id, redraw }) {
 
   return {
     /** @param {string} element @returns {Told} */
-    of: (element) => ({
-      making: (how) => making.has(`${element} ${how}`),
-      said: said?.element === element ? said : undefined,
-    }),
+    of: (element) => {
+      const last = had?.element === element ? had : undefined;
+      return {
+        making: (how) => making.has(`${element} ${how}`),
+        copied: last?.how === "copy",
+        said: trouble.get(element) ?? last,
+      };
+    },
 
     /** Another reading is shown, of which nothing was taken. */
     forget() {
       turn += 1;
       making.clear();
-      said = undefined;
+      had = undefined;
+      trouble.clear();
     },
 
     /** A button at a picture was pressed. Called from within the press, as the
@@ -107,11 +115,13 @@ export function pictureTaking({ key, send, id, redraw }) {
       const tell = (words, failed) => {
         if (of !== turn) return;
         making.delete(mine);
-        said = { element, how, words, failed };
+        if (failed) trouble.set(element, { how, words, failed });
+        else had = { element, how, words, failed };
         redraw();
       };
       making.add(mine);
-      said = undefined;
+      had = undefined;
+      trouble.delete(element);
       if (how === "save") {
         picture(element).then(
           ({ file, content }) => {

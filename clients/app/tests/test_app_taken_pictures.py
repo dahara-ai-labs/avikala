@@ -556,7 +556,8 @@ def test_more_pictures_on_a_page_than_it_may_give_are_named_with_why(
         found = answered(app, "/api/documents/opened/downloads")
         made = download(app, "opened", "pictures")
 
-    assert found["pictures"] == 102
+    # The row promises no more than a file will hold.
+    assert found["pictures"] == 100
     assert found["pictures_note"] == (
         "At most 100 of the 102 pictures can be taken: a page may give 100 and a "
         "document 2,000. The rest are named in figures.json, with why."
@@ -619,47 +620,133 @@ def test_of_a_stopped_reading_only_the_pictures_that_the_text_shows_are_taken(
     assert "figures/p1-1.png" in text
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="not swept on Windows")
-def test_a_start_removes_what_an_app_killed_while_it_cut_left_behind(
-    tmp_path: Path, temporary: Path
-) -> None:
-    gone = subprocess.Popen([sys.executable, "-c", "pass"])
-    gone.wait()
-    alive = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    (elsewhere / "kept.txt").write_text("kept")
-    left = temporary / f"avikala-pictures-{gone.pid}-a1b2c3d4"
-    (left / "figures").mkdir(parents=True)
-    (left / "figures" / "p1-1.png").write_bytes(b"a picture")
-    (left / "link").symlink_to(elsewhere)
-    kept = [
-        temporary / f"avikala-pictures-{alive.pid}-a1b2c3d4",
-        temporary / "avikala-pictures-notes",
-        temporary / f"avikala-pictures-{gone.pid}-a1b2c3d4 copy",
-        temporary / f"my-avikala-pictures-{gone.pid}-a1b2c3d4",
-        temporary / "avikala-app-a1b2c3d4",
-    ]
-    for folder in kept:
-        folder.mkdir()
-        (folder / "p1-1.png").write_bytes(b"a picture")
-    link = temporary / f"avikala-pictures-{gone.pid}-linked00"
-    link.symlink_to(elsewhere)
-    file = temporary / f"avikala-pictures-{gone.pid}-afile000"
-    file.write_text("a file")
+def _leftover(
+    temporary: Path, name: str, *files: str, age: float = 7200, mode: int = 0o700
+) -> Path:
+    """A folder in the temporary folder with these files, made and last written
+    ``age`` seconds ago."""
+    folder = temporary / name
+    folder.mkdir()
+    for one in files:
+        (folder / one).parent.mkdir(exist_ok=True)
+        (folder / one).write_bytes(b"something")
+    then = time.time() - age
+    for one in [*folder.rglob("*"), folder]:
+        os.utime(one, (then, then), follow_symlinks=False)
+    folder.chmod(mode)
+    return folder
 
-    try:
-        with running(folder=tmp_path / "kept"):
-            pass
-    finally:
-        alive.kill()
-        alive.wait()
+
+def _start_and_stop(tmp_path: Path) -> None:
+    with running(folder=tmp_path / "kept"):
+        pass
+
+
+@pytest.fixture
+def gone() -> int:
+    """The ID of a process that has ended."""
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    return process.pid
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="not swept on Windows")
+@pytest.mark.parametrize(
+    "files",
+    [
+        (),
+        ("figures.json", "p1-1.png", "p12-30.png"),
+        ("figures/figures.json", "figures/p1-1.png"),
+    ],
+    ids=["empty", "pictures", "beside-markdown"],
+)
+def test_a_start_removes_what_an_app_killed_while_it_cut_left_behind(
+    tmp_path: Path, temporary: Path, gone: int, files: tuple[str, ...]
+) -> None:
+    left = _leftover(temporary, f"avikala-pictures-{gone}-a1b2c3d4", *files)
+
+    _start_and_stop(tmp_path)
 
     assert not left.exists()
-    assert all((folder / "p1-1.png").read_bytes() == b"a picture" for folder in kept)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="not swept on Windows")
+@pytest.mark.parametrize(
+    ("name", "files", "age", "mode"),
+    [
+        # A person's own folder, whose name fits.
+        ("avikala-pictures-2024-holidays", ("beach.jpg",), 7200, 0o700),
+        ("avikala-pictures-{gone}-a1b2c3d4", ("p1-1.png",), 60, 0o700),
+        ("avikala-pictures-{gone}-a1b2c3d4", ("p1-1.png",), 7200, 0o755),
+        ("avikala-pictures-{gone}-a1b2c3d4", ("p1-1.png", "notes.txt"), 7200, 0o700),
+        ("avikala-pictures-{gone}-a1b2c3d4", ("other/p1-1.png",), 7200, 0o700),
+        ("avikala-pictures-{gone}-a1b2c3d4", ("figures/a.txt",), 7200, 0o700),
+        ("avikala-pictures-{gone}-a1b2c3d4", ("figures/x/p1-1.png",), 7200, 0o700),
+        ("avikala-pictures-notes", ("p1-1.png",), 7200, 0o700),
+        ("avikala-pictures-{gone}-a1b2c3d4 copy", ("p1-1.png",), 7200, 0o700),
+        ("my-avikala-pictures-{gone}-a1b2c3d4", ("p1-1.png",), 7200, 0o700),
+        ("avikala-pictures-{here}-a1b2c3d4", ("p1-1.png",), 7200, 0o700),
+    ],
+    ids=[
+        "a-persons-own",
+        "young",
+        "open-to-others",
+        "holds-a-file-of-another",
+        "holds-a-folder-of-another",
+        "figures-holds-another",
+        "figures-holds-a-folder",
+        "no-process-in-its-name",
+        "a-longer-name",
+        "another-start",
+        "of-a-process-that-runs",
+    ],
+)
+def test_a_start_leaves_what_it_is_not_sure_of(
+    tmp_path: Path,
+    temporary: Path,
+    gone: int,
+    name: str,
+    files: tuple[str, ...],
+    age: float,
+    mode: int,
+) -> None:
+    named = name.format(gone=gone, here=os.getpid())
+    if "figures/x/p1-1.png" in files:
+        (temporary / named / "figures").mkdir(parents=True)
+    kept = temporary / named
+    kept.mkdir(exist_ok=True)
+    for one in files:
+        (kept / one).parent.mkdir(parents=True, exist_ok=True)
+        (kept / one).write_bytes(b"something")
+    then = time.time() - age
+    for one in [*kept.rglob("*"), kept]:
+        os.utime(one, (then, then))
+    kept.chmod(mode)
+
+    _start_and_stop(tmp_path)
+
+    assert all((kept / one).read_bytes() == b"something" for one in files)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="not swept on Windows")
+def test_a_start_follows_no_link(tmp_path: Path, temporary: Path, gone: int) -> None:
+    elsewhere = _leftover(tmp_path, "elsewhere", "p1-1.png")
+    link = temporary / f"avikala-pictures-{gone}-linked00"
+    link.symlink_to(elsewhere)
+    holding = _leftover(temporary, f"avikala-pictures-{gone}-holding0")
+    (holding / "p1-1.png").symlink_to(elsewhere / "p1-1.png")
+    then = time.time() - 7200
+    os.utime(holding / "p1-1.png", (then, then), follow_symlinks=False)
+    os.utime(holding, (then, then))
+    file = temporary / f"avikala-pictures-{gone}-afile000"
+    file.write_text("a file")
+
+    _start_and_stop(tmp_path)
+
     assert link.is_symlink()
+    assert (holding / "p1-1.png").is_symlink()
     assert file.read_text() == "a file"
-    assert (elsewhere / "kept.txt").read_text() == "kept"
+    assert (elsewhere / "p1-1.png").read_bytes() == b"something"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="not swept on Windows")

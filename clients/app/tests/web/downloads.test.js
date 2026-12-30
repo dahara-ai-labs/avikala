@@ -99,6 +99,9 @@ test("the pictures are offered only where there are some, with how many", () => 
   assert.equal(of(5).words, "5 pictures, cut from the pages, in one zip.");
   assert.equal(of(1).words, "1 picture, cut from its page, in one zip.");
   assert.equal(of(1200).words, "1,200 pictures, cut from the pages, in one zip.");
+  // Where not all may fit, the row promises none that may not.
+  const [, , noted] = formats({ ...found, pictures: 100, pictures_note: "…" }, false);
+  assert.equal(noted.words, "Up to 100 pictures, cut from the pages, in one zip.");
 });
 
 test("what a zip of pictures leaves out is said with why", () => {

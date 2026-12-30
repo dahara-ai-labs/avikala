@@ -7,6 +7,8 @@ import { kindWord, sentence } from "./words.js";
 
 /** @typedef {import("../types.js").Element} Part */
 
+const MAKING = "Making it…";
+
 // A browser that cannot put a picture on the clipboard is offered no copy.
 const copies = () =>
   Boolean(globalThis.ClipboardItem && globalThis.navigator?.clipboard?.write);
@@ -30,18 +32,20 @@ function asked(event, how, element) {
  */
 export function ways(element, page, { picture, reached, told }) {
   const said = told?.said;
-  /** @param {"save" | "copy"} how @param {string} word */
-  const way = (how, word) => {
+  // A button keeps the room of the longest it says, so that no other moves.
+  /** @param {"save" | "copy"} how @param {string} word @param {string} [after] */
+  const way = (how, word, after = word) => {
     const making = told?.making(how) ?? false;
-    const done = how === "copy" && said?.how === how && !said.failed;
+    const done = how === "copy" && told?.copied;
     return html`<button type="button" class="button plain" tabindex=${reached ? "0" : "-1"}
       aria-disabled=${making ? "true" : nothing}
-      @click=${(/** @type {Event} */ event) => asked(event, how, element)}>${
-        making ? "Making it…" : done ? "Copied" : word
-      }<span class="away"> (picture ${picture} of page ${page})</span></button>`;
+      @click=${(/** @type {Event} */ event) => asked(event, how, element)}><span
+        class="word" data-also=${after} data-making=${MAKING}><span>${
+          making ? MAKING : done ? after : word
+        }</span></span><span class="away"> (picture ${picture} of page ${page})</span></button>`;
   };
   return html`<div class="ways" @click=${(/** @type {Event} */ event) => event.stopPropagation()}>
-    ${way("save", "Save as PNG")}${copies() ? way("copy", "Copy") : nothing}
+    ${way("save", "Save as PNG")}${copies() ? way("copy", "Copy", "Copied") : nothing}
     <span class=${said?.failed ? "said trouble" : "said away"} role="status">${
       said?.words ?? ""
     }</span>

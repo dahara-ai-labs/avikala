@@ -97,7 +97,8 @@ def offered(result: Result, *, has_file: bool, unread: Set[str]) -> dict[str, ob
         sum(min(n, figure_files.MAX_FIGURES_PER_PAGE) for n in of_pages.values()),
         figure_files.MAX_FIGURES_PER_DOCUMENT,
     )
-    made: dict[str, object] = {"pictures": len(found)}
+    # The row of the screen promises no more than a file will hold.
+    made: dict[str, object] = {"pictures": can}
     if can < len(found):
         made["pictures_note"] = (
             f"At most {can:,} of the {len(found):,} pictures can be taken: a page "
