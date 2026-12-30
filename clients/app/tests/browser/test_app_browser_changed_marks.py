@@ -8,7 +8,7 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page, expect
 
 from browser.conftest import Open, Tab
-from browser.viewer_support import typefaces_in
+from browser.viewer_support import open_unsaved, typefaces_in
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, running
 from xlsx_reader import read_xlsx
@@ -152,7 +152,7 @@ def test_a_text_too_long_to_be_kept_is_said_and_the_rest_is_saved(
         # Said on the list of documents too, and gone once closed.
         page.get_by_role("link", name="Documents").first.click()
         expect(page.get_by_role("alert")).to_contain_text("was kept")
-        page.get_by_role("link", name="Open it").click()
+        open_unsaved(page)
         page.get_by_role("button", name="Close").click()
         expect(page.get_by_role("alert")).to_have_count(0)
         # The one refused save is all that a browser has to say, where it says
@@ -183,11 +183,10 @@ def test_the_numbers_agree_as_a_change_gives_a_mark_and_marks_are_settled(
         page.keyboard.press("j")
         page.keyboard.press("j")
         expect(walk).to_have_text("2 of 2")
-        # One answered, then the other: none is left to say.
+        # One answered, which leads to the other, then that: none is left to say.
         page.keyboard.press("a")
         expect(heading).to_contain_text("1 to look at")
         expect(header).to_contain_text("1 place was not read")
-        page.keyboard.press("k")
         expect(walk).to_have_text("1 of 2")
         page.keyboard.press("a")
         expect(heading).not_to_contain_text("to look at")

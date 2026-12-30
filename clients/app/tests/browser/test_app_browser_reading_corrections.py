@@ -21,7 +21,7 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.test_app_browser_reading import drop
-from browser.viewer_support import open_document, screenshots, shoot
+from browser.viewer_support import open_document, open_unsaved, screenshots, shoot
 from document_support import STANDIN_READING, a_page, scripted
 from engine_support import standin_engine
 from library_support import page as page_of
@@ -444,7 +444,7 @@ def test_a_document_that_is_only_not_there_is_not_said_to_be_deleted(
         page.evaluate("() => { location.hash = 'doc=x' }")
         page.evaluate("() => { location.hash = '' }")
         expect(page.get_by_role("alert")).to_contain_text("are not saved yet")
-        page.get_by_role("link", name="Open it").click()
+        open_unsaved(page)
         expect(page.locator(".saving")).to_have_text("Saved")
         assert _kept(app, id_) == ["Never saved."]
     _expected_refusals_only(tab)
