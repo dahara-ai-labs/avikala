@@ -577,7 +577,9 @@ class NotSaved(Shape):
 # --- Downloads (C318) and the checks on corrected figures ---
 
 
-type DownloadKind = Literal["xlsx", "csv", "markdown", "json", "corrections"]
+type DownloadKind = Literal[
+    "xlsx", "csv", "markdown", "json", "corrections", "pictures", "markdown_pictures"
+]
 
 
 class Line(Shape):
@@ -616,6 +618,12 @@ class Offer(Shape):
     tables: int
     """How many tables an Excel file or CSV files would hold; 0: neither is
     offered."""
+    pictures: int = 0
+    """How many pictures can be taken away; 0: none is offered."""
+    pictures_note: str | None = None
+    """What is to be known before so many are taken."""
+    no_pictures: str | None = None
+    """Why there are none to take, where the document shows pictures."""
 
 
 class CheckedTable(Shape):

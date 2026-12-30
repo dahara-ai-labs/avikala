@@ -9,7 +9,7 @@ import { icon, sign } from "../signs.js";
 import { marked } from "../text/marked.js";
 import { html, nothing, render } from "../vendor/lit-html/lit-html.js";
 import { keepFailure, takeFailure } from "./failed.js";
-import { addressOf, formats, nameOf, offerable } from "./model.js";
+import { addressOf, formats, leftOut, nameOf, offerable } from "./model.js";
 
 /** @typedef {import("../types.js").Offer} Offer */
 /** @typedef {import("../types.js").Line} Line */
@@ -21,15 +21,31 @@ import { addressOf, formats, nameOf, offerable } from "./model.js";
 const HELD = 60_000;
 
 /** @param {Response} answer */
-async function refusal(answer) {
+export async function refusal(answer) {
   if (answer.status === 401)
     return "The app was started again, and this page's key is from before.";
   const said = await answer.json().catch(() => ({}));
   return typeof said.error === "string" ? said.error : "It could not be made.";
 }
 
-const SILENT = "The app does not answer.";
+export const SILENT = "The app does not answer.";
 const DELETED = "It was deleted in another window.";
+
+/**
+ * Why a file of a document, or what there is of them, was refused: that the
+ * document is not there may be that it was deleted, which the list of documents
+ * says.
+ *
+ * @param {Response} answer @param {string} id @param {typeof fetch} send
+ * @param {RequestInit} asking
+ */
+export async function whyRefused(answer, id, send, asking) {
+  if (answer.status !== 404) return refusal(answer);
+  const listed = await send("/api/documents", asking)
+    .then((found) => found.json())
+    .catch(() => ({}));
+  return listed.deleted?.includes(id) ? DELETED : refusal(answer);
+}
 
 /** @param {Line} line */
 const said = ({ kind, text }) =>
@@ -63,6 +79,8 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
   /** @type {Kind | undefined} The file that is being made. */
   let making;
   let saved = "";
+  /** What the saved file leaves out. */
+  let short = "";
 
   const asking = () => ({
     headers: { Authorization: `Bearer ${key}` },
@@ -70,23 +88,12 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     referrerPolicy: /** @type {const} */ ("no-referrer"),
   });
 
-  /** Why a file or what there is of them was refused: that the document is not
-   * there may be that it was deleted, which the list of documents says.
-   * @param {Response} answer */
-  async function whyRefused(answer) {
-    if (answer.status !== 404) return refusal(answer);
-    const listed = await send("/api/documents", asking())
-      .then((found) => found.json())
-      .catch(() => ({}));
-    return listed.deleted?.includes(id) ? DELETED : refusal(answer);
-  }
-
   async function load() {
     try {
       const how = { asRead: false, unsaved: unsaved() };
       const answer = await send(addressOf(id, undefined, how), asking());
       if (answer.ok) offer = await answer.json();
-      else trouble = await whyRefused(answer);
+      else trouble = await whyRefused(answer, id, send, asking());
     } catch {
       trouble = SILENT;
     }
@@ -99,16 +106,18 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     making = kind;
     failed = undefined;
     saved = "";
+    short = "";
     draw();
     let words = "";
     try {
       const address = addressOf(id, kind, { asRead, unsaved: unsaved() });
       const answer = await send(address, asking());
-      if (!answer.ok) words = await whyRefused(answer);
+      if (!answer.ok) words = await whyRefused(answer, id, send, asking());
       else {
         const file = nameOf(answer.headers.get("content-disposition"), kind);
         keep(await answer.blob(), file);
         saved = file;
+        short = leftOut(answer.headers.get("avikala-pictures"));
       }
     } catch {
       words = SILENT;
@@ -148,6 +157,7 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
       @click=${() => {
         asRead = value;
         saved = "";
+        short = "";
         draw();
       }}>${words}</button>`;
 
@@ -188,6 +198,9 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
         </li>`,
       )}</ul>
       ${found.tables ? nothing : html`<p class="quiet">No table was read, so there is no Excel or CSV file.</p>`}
+      ${[found.pictures_note, found.no_pictures].map((words) =>
+        words ? html`<p class="quiet">${words}</p>` : nothing,
+      )}
       ${[
         ["Excel file", found.no_excel],
         ["CSV file", found.no_csv],
@@ -213,7 +226,9 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
               : html`<p class="quiet">Looking at what it holds…</p>`
         }
         <p class="saved" role="status">${
-          saved ? html`Downloaded <bdi>${marked(saved)}</bdi>.` : nothing
+          saved
+            ? html`Downloaded <bdi>${marked(saved)}</bdi>.${short ? ` ${short}` : nothing}`
+            : nothing
         }</p>`,
       dialog,
     );

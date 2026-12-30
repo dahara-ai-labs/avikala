@@ -21,7 +21,9 @@ import { notSaved, stillThere } from "./corrections/held.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { openDownloads } from "./downloads/downloads.js";
+import { offerable } from "./downloads/model.js";
 import { figures } from "./figure/figure.js";
+import { pictureTaking } from "./figure/take.js";
 import { pictureWidth, shownWidth } from "./figure/words.js";
 import { drawFormulas } from "./formula/formula.js";
 import { keepLetters, keyList, lettersOn } from "./marks/keys.js";
@@ -262,6 +264,18 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   const one = (selector) =>
     /** @type {HTMLElement} */ (container.querySelector(selector));
 
+  // One picture saved or copied: what is being made of it, and what is said at it.
+  const ofPictures = pictureTaking({
+    key,
+    send,
+    id,
+    // As all that an answer changes: not under a press, which it would move.
+    redraw: afterPress(() => {
+      if (leaving.signal.aborted) return;
+      for (const frame of frames) if (frame.textFilled) drawText(frame);
+    }, leaving.signal),
+  });
+
   // --- Correcting (14.8) ---
 
   // What is said before the next mark is told, once.
@@ -486,6 +500,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     settled: () => fixes.settled(),
     anew: () => {
       keptOf = undefined;
+      ofPictures.forget();
       fixes.reset();
       letGo();
     },
@@ -521,6 +536,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     // What was changed is of the reading that this one replaces. Before anything
     // is let go: nothing more of it is saved.
     if (live(next.state) && !live(before.state)) fixes.reset();
+    if (live(next.state) || next.reading !== before.reading) ofPictures.forget();
     shown = next;
     noteKept(next);
     const said = readingAnnouncement(before, next);
@@ -1035,7 +1051,12 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     const tab = (/** @type {"text" | "page"} */ name, /** @type {string} */ words) =>
       html`<button type="button" aria-pressed=${String(view === "side" && side === name)}
         @click=${() => setSide(name)}>${words}</button>`;
-    return html`<div class="app" data-view=${side} data-mode=${view}>
+    // A picture is cut from the document's own file, of which a sample has none.
+    // Where there is one, the buttons at a picture have their room from the
+    // start, so that nothing moves as the reading ends and they can be pressed.
+    const room = opened.source !== "recording";
+    return html`<div class="app" data-view=${side} data-mode=${view}
+      ?data-room=${room} ?data-takes=${room && offerable(opened)}>
       <header class="masthead">
         <a class="button plain icon" href="#" aria-label="Documents" title="Documents">${icon("back")}</a>
         <div class="name">
@@ -1435,6 +1456,11 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     });
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
+    container.addEventListener(
+      "take-picture",
+      (event) => ofPictures.take(/** @type {CustomEvent} */ (event).detail),
+      listen,
+    );
     document.addEventListener("focusin", uncover, listen);
     document.addEventListener(
       "focusin",
@@ -1931,6 +1957,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
           // Escape while something is typed leaves what is typed, and not the cell.
           leave: (at) => (fixes.typing() ? fixes.leave() : choose(number, at, "key")),
           pictured: !unpictured(frame),
+          taking: (element) => ofPictures.of(element),
           marks: (at) => marksOn(number)?.parts.get(at) ?? [],
           pageMarks: marksOn(number)?.page ?? [],
           current: current?.id ?? null,

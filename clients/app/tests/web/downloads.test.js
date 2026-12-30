@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   addressOf,
   formats,
+  leftOut,
   nameOf,
   offerable,
 } from "../../src/avikala_app/web/downloads/model.js";
@@ -85,4 +86,43 @@ test("a file that cannot hold the tables is not offered", () => {
 
   assert.deepEqual(kinds(found), ["csv", "markdown", "json"]);
   assert.deepEqual(kinds({ ...found, no_csv: "too many" }), ["markdown", "json"]);
+});
+
+test("the pictures are offered only where there are some, with how many", () => {
+  const found = { ...offer(0, 0, 0), pictures: 5 };
+  assert.deepEqual(kinds(found), ["markdown", "markdown_pictures", "pictures", "json"]);
+  assert.deepEqual(kinds({ ...offer(0, 0, 0), pictures: 0 }), ["markdown", "json"]);
+  const of = (count) =>
+    formats({ ...found, pictures: count }, false).find(
+      (one) => one.kind === "pictures",
+    );
+  assert.equal(of(5).words, "5 pictures, cut from the pages, in one zip.");
+  assert.equal(of(1).words, "1 picture, cut from its page, in one zip.");
+  assert.equal(of(1200).words, "1,200 pictures, cut from the pages, in one zip.");
+  // Where not all may fit, the row promises none that may not.
+  const [, , noted] = formats({ ...found, pictures: 100, pictures_note: "…" }, false);
+  assert.equal(noted.words, "Up to 100 pictures, cut from the pages, in one zip.");
+});
+
+test("what a zip of pictures leaves out is said with why", () => {
+  const header = (saved, of, not) =>
+    encodeURIComponent(JSON.stringify({ saved, of, not }));
+  assert.equal(leftOut(null), "");
+  assert.equal(leftOut("not what was sent"), "");
+  assert.equal(leftOut(header(3, 3, {})), "");
+  assert.equal(
+    leftOut(header(200, 210, { "the page has more than 100 figures": 10 })),
+    "200 of 210 pictures. Not in it: 10 (the page has more than 100 figures).",
+  );
+  assert.equal(
+    leftOut(header(1, 1204, { "there was not the time for it": 1200, other: 3 })),
+    "1 of 1,204 pictures. Not in it: 1,200 (there was not the time for it), 3 (other).",
+  );
+});
+
+test("a zip of pictures is asked for as read where that is chosen", () => {
+  assert.equal(
+    addressOf("x", "markdown_pictures", { asRead: true, unsaved: false }),
+    "/api/documents/x/downloads/markdown_pictures?as_read=1",
+  );
 });

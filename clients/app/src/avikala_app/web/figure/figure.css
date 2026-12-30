@@ -13,3 +13,55 @@
     max-width: 62ch;
   }
 }
+
+/* The ways a picture is taken by itself, where the document has a file to cut it
+   from. */
+.read .picture .ways {
+  display: none;
+}
+
+.app[data-room] .read .picture .ways {
+  visibility: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 4px;
+  margin-left: -10px;
+  font-size: var(--text-s);
+
+  .button {
+    padding: 0 10px;
+  }
+
+  /* All that a button may say lies in one place, of which one is seen. */
+  .word {
+    display: inline-grid;
+
+    > span,
+    &::before,
+    &::after {
+      grid-area: 1 / 1;
+    }
+
+    &::before {
+      content: attr(data-also);
+      visibility: hidden;
+    }
+
+    &::after {
+      content: attr(data-making);
+      visibility: hidden;
+    }
+  }
+
+  /* Why it was not taken. */
+  .said.trouble {
+    flex-basis: 100%;
+    padding-left: 10px;
+    color: var(--ink-2);
+  }
+}
+
+.app[data-takes] .read .picture .ways {
+  visibility: visible;
+}

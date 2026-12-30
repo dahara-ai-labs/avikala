@@ -6,7 +6,8 @@ import { documentPath } from "../api.js";
 import { live } from "../reading/words.js";
 
 /** @typedef {import("../types.js").Offer} Offer */
-/** @typedef {"xlsx" | "csv" | "markdown" | "json" | "corrections"} Kind */
+/** @typedef {"xlsx" | "csv" | "markdown" | "markdown_pictures" | "pictures" |
+ *   "json" | "corrections"} Kind */
 
 /**
  * @typedef {object} Format One row of the files.
@@ -22,6 +23,8 @@ const ENDINGS = {
   xlsx: "xlsx",
   csv: "zip",
   markdown: "md",
+  markdown_pictures: "zip",
+  pictures: "zip",
   json: "json",
   corrections: "json",
 };
@@ -42,7 +45,8 @@ export const offerable = ({ state, pages }) => !live(state) && pages.length > 0;
  *   document was read.
  * @returns {Format[]}
  */
-export function formats({ changes, left, tables, no_excel, no_csv }, asRead) {
+export function formats(offer, asRead) {
+  const { changes, left, tables, no_excel, no_csv, pictures, pictures_note } = offer;
   const whose = asRead || !changes ? "" : " and what you changed";
   /** @type {Format[]} */
   const made = [];
@@ -58,27 +62,73 @@ export function formats({ changes, left, tables, no_excel, no_csv }, asRead) {
       name: "CSV",
       words: "The same tables as CSV files, in one zip.",
     });
-  made.push(
-    {
-      kind: "markdown",
-      name: "Markdown",
-      words: "The text of every page, in reading order.",
-    },
-    {
-      kind: "json",
-      name: "JSON",
-      words: "The result as read, for programs. What you did is a file of its own.",
-      ...(changes || left
-        ? {
-            second: {
-              kind: /** @type {const} */ ("corrections"),
-              words: changes ? "Your changes" : "Your answers",
-            },
-          }
-        : {}),
-    },
-  );
+  made.push({
+    kind: "markdown",
+    name: "Markdown",
+    words: "The text of every page, in reading order.",
+  });
+  if (pictures)
+    made.push(
+      {
+        kind: "markdown_pictures",
+        name: "Markdown with pictures",
+        words: "The Markdown and a folder of the pictures that it links, in one zip.",
+      },
+      {
+        kind: "pictures",
+        name: "Pictures",
+        words: holding(pictures, Boolean(pictures_note)),
+      },
+    );
+  made.push({
+    kind: "json",
+    name: "JSON",
+    words: "The result as read, for programs. What you did is a file of its own.",
+    ...(changes || left
+      ? {
+          second: {
+            kind: /** @type {const} */ ("corrections"),
+            words: changes ? "Your changes" : "Your answers",
+          },
+        }
+      : {}),
+  });
   return made;
+}
+
+/** @param {number} count */
+const counted = (count) => count.toLocaleString("en-US");
+
+/**
+ * What the zip of the pictures holds.
+ *
+ * @param {number} count
+ * @param {boolean} noted Whether it may not take them all.
+ */
+const holding = (count, noted) =>
+  count === 1
+    ? "1 picture, cut from its page, in one zip."
+    : `${noted ? "Up to " : ""}${counted(count)} pictures, cut from the pages, in one zip.`;
+
+/**
+ * What a zip of pictures leaves out, as the answer's header tells it: how many it
+ * holds of how many, and how many are not in it by each reason that its
+ * `figures.json` gives. Nothing where it holds them all.
+ *
+ * @param {string | null} header
+ */
+export function leftOut(header) {
+  let told;
+  try {
+    told = JSON.parse(decodeURIComponent(header ?? ""));
+  } catch {
+    return "";
+  }
+  const left = Object.entries(told?.not ?? {});
+  if (!left.length) return "";
+  const why = left.map(([reason, count]) => `${counted(Number(count))} (${reason})`);
+  const held = `${counted(told.saved)} of ${counted(told.of)} pictures.`;
+  return `${held} Not in it: ${why.join(", ")}.`;
 }
 
 /**

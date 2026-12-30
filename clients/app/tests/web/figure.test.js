@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  isPicture,
   kindWord,
   pictureWidth,
   sentence,
@@ -58,4 +59,17 @@ test("the page's picture is asked for wide enough for the screen", () => {
   // Within what the pipeline draws.
   assert.equal(pictureWidth(397, 0.001, 2), 3500);
   assert.equal(pictureWidth(12, 1, 1), 200);
+});
+
+test("the picture of a header or footer is a picture as one of the body is", () => {
+  const part = (type, label) => ({ ...figure(label), type });
+  assert.ok(isPicture(part("figure", "image")));
+  assert.ok(isPicture(part("figure", undefined)));
+  assert.ok(isPicture(part("page_header", "header_image")));
+  assert.ok(isPicture(part("page_footer", "footer_image")));
+  // Its words are a header or footer, and a label mapped to the body is not one.
+  assert.equal(isPicture(part("page_header", "header")), false);
+  assert.equal(isPicture(part("page_footer", "footer")), false);
+  assert.equal(isPicture(part("paragraph", "header_image")), false);
+  assert.equal(isPicture(part("page_footer", undefined)), false);
 });

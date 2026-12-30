@@ -67,7 +67,7 @@ from avikala.result import (
     TextFormat,
 )
 from avikala.result import Finding as ResultFinding
-from avikala_app import corrected, corrections
+from avikala_app import corrected, corrections, taken_pictures
 from avikala_app.content import (
     by_page,
     drawn,
@@ -116,7 +116,7 @@ type Entry = Correction | RowAdded | LookedAt
 class Asked(Shape):
     """What the server asks of the process."""
 
-    do: Literal["offer", "file", "check"]
+    do: Literal["offer", "file", "check", "picture"]
     result: str
     """The file of the result as read."""
     sha256: str
@@ -139,6 +139,12 @@ class Asked(Shape):
     """The file of the corrections cannot be read."""
     kind: DownloadKind | None = None
     as_read: bool = False
+    pictures: taken_pictures.Source | None = None
+    """Where pictures are cut from, where the document has its own file."""
+    element: str | None = None
+    """Of the picture that is asked for by itself."""
+    markdown_name: str = "document.md"
+    """What the Markdown beside the pictures is called."""
 
 
 def completed(result: Result, gaps: Gaps) -> Result:
@@ -614,6 +620,11 @@ def offer(taken: Taken) -> Offer:
         changed=lines(taken, as_read=False),
         read=lines(taken, as_read=True),
         tables=tables,
+        **taken_pictures.offered(
+            taken.result,
+            has_file=taken.asked.pictures is not None,
+            unread=_unread(taken.asked).keys(),
+        ),  # pyright: ignore[reportArgumentType]
     )
 
 
@@ -694,7 +705,9 @@ def _latin(result: Result) -> bool:
 
 
 def _parts(
-    elements: Sequence[Element], result: Result
+    elements: Sequence[Element],
+    result: Result,
+    links: Mapping[str, str] | None = None,
 ) -> Iterator[tuple[Element, str]]:
     """Each element that is shown, in order, with its Markdown as core's writer
     gives it, with the findings and checks of the result handed over, so that its
@@ -708,6 +721,7 @@ def _parts(
     for element in shown_elements(elements):
         written = to_markdown(
             [element],
+            links,
             findings=findings.get(element.id, []),
             checks=result.checks,
         ).rstrip("\n")
@@ -727,6 +741,7 @@ def _body(
     result: Result,
     done: Sequence[corrected.Standing],
     typed: Set[str],
+    links: Mapping[str, str] | None = None,
 ) -> str:
     """The parts of the document, each with what is to be said by it: that it was
     not read, or was typed by a person, and what was answered of the line that
@@ -740,7 +755,7 @@ def _body(
     if _latin(result):
         blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
         blocks.append(answered.get("", ""))
-    for element, written in _parts(elements, result):
+    for element, written in _parts(elements, result, links):
         blocks.append(written)
         failed = element.status is ElementStatus.FAILED
         # Where the writer says a failed part only in a comment, which is not
@@ -806,7 +821,13 @@ def _listed(
     return made
 
 
-def markdown(taken: Taken, *, as_read: bool) -> bytes:
+def markdown(
+    taken: Taken,
+    *,
+    as_read: bool,
+    links: Mapping[str, str] | None = None,
+    said_of_pictures: str | None = None,
+) -> bytes:
     """The text of every page, in reading order, under what the file says of
     itself. A part that was not read is said in its place, and what a person
     answered of a finding is said at its line and at the top."""
@@ -833,8 +854,9 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
         for one in taken.result.elements
         if not as_read and one.status is ElementStatus.FAILED
     } - {one.id for one in elements if one.status is ElementStatus.FAILED}
-    body = _body(ordered, taken.result, done, typed)
-    said = [_paragraph(line) for line in _notes(taken, as_read=as_read)]
+    body = _body(ordered, taken.result, done, typed, links)
+    notes = [*_notes(taken, as_read=as_read), *filter(None, [said_of_pictures])]
+    said = [_paragraph(line) for line in notes]
     said = [_unreferred(line, table=False) for line in said]
     said += _listed(still, by_id, "places still marked")
     said += _listed(done, by_id, "places that you answered")
@@ -1300,6 +1322,36 @@ def file_of(taken: Taken, kind: DownloadKind, *, as_read: bool) -> bytes:
             return xlsx(taken, as_read=as_read)
         case "csv":
             return csv_zip(taken, as_read=as_read)
+        case "pictures" | "markdown_pictures":
+            raise ValueError("made by pictures_of")
+
+
+def _unread(asked: Asked) -> Mapping[str, str]:
+    """The parts that were found and not read, of which the text shows no
+    picture, with why."""
+    return {part.id: _NOT_READ_PART for part in asked.gaps.parts}
+
+
+def pictures_of(
+    taken: Taken, kind: DownloadKind, *, as_read: bool
+) -> tuple[dict[str, object], bytes]:
+    """The zip of the pictures, alone or beside the Markdown, and how many of
+    them it holds."""
+    source = taken.asked.pictures
+    assert source is not None  # noqa: S101 - the server's
+
+    def beside(links: Mapping[str, str], said: str | None) -> bytes:
+        return markdown(taken, as_read=as_read, links=links, said_of_pictures=said)
+
+    made = taken_pictures.zipped(
+        source,
+        taken.result,
+        beside if kind == "markdown_pictures" else None,
+        taken.asked.markdown_name,
+        unread=_unread(taken.asked),
+    )
+    told = {"saved": made.saved, "of": made.of, "not": made.not_in}
+    return {"pictures": told}, made.content
 
 
 def checked_again(taken: Taken) -> dict[str, object]:
@@ -1342,18 +1394,41 @@ def handle(request: dict[str, Any]) -> tuple[dict[str, object], bytes]:
         found = taken(asked)
         if found is None:
             return {"changed": True}, b""
-        match asked.do:
-            case "offer":
-                return {"offer": offer(found).model_dump(mode="json")}, b""
-            case "check":
-                return {"checked": checked_again(found)}, b""
-            case "file":
-                assert asked.kind is not None  # noqa: S101 - the server's
-                try:
-                    return {}, file_of(found, asked.kind, as_read=asked.as_read)
-                except ExportError as error:
-                    # It names limits and places, and quotes no document.
-                    return {"refused": str(error)}, b""
+        try:
+            return _done(found, asked)
+        except taken_pictures.ChangedError:
+            message = "the document's file has changed or is not there"
+            return {"refused": message}, b""
+
+
+def _done(found: Taken, asked: Asked) -> tuple[dict[str, object], bytes]:
+    match asked.do:
+        case "picture":
+            assert asked.pictures is not None  # noqa: S101 - the server's
+            assert asked.element is not None  # noqa: S101 - the server's
+            place = taken_pictures.place_of(found.result, asked.element)
+            # Of a part that was not read the text shows no picture.
+            if place is None or asked.element in _unread(asked):
+                return {"missing": True}, b""
+            made = taken_pictures.one_picture(
+                asked.pictures, found.result, asked.element
+            )
+            if isinstance(made, str):
+                return {"refused": made}, b""
+            return {"page": place[0], "number": place[1]}, made
+        case "offer":
+            return {"offer": offer(found).model_dump(mode="json")}, b""
+        case "check":
+            return {"checked": checked_again(found)}, b""
+        case "file":
+            assert asked.kind is not None  # noqa: S101 - the server's
+            if asked.kind in ("pictures", "markdown_pictures"):
+                return pictures_of(found, asked.kind, as_read=asked.as_read)
+            try:
+                return {}, file_of(found, asked.kind, as_read=asked.as_read)
+            except ExportError as error:
+                # It names limits and places, and quotes no document.
+                return {"refused": str(error)}, b""
 
 
 def main() -> None:

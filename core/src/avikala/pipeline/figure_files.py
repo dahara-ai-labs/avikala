@@ -14,6 +14,7 @@ written whole or not at all.
 import math
 import os
 import re
+import time
 from collections.abc import Sequence
 from io import BytesIO
 from itertools import groupby
@@ -50,6 +51,7 @@ MAX_FIGURE_BYTES_PER_DOCUMENT = 1_000_000_000
 _FIGURE_FILE = re.compile(r"p[0-9]+-[0-9]+\.png")
 
 _NO_MEMORY = "there was not the memory for it"
+_NO_TIME = "there was not the time for it"
 
 
 class _Model(BaseModel):
@@ -149,17 +151,26 @@ def save_figures(
     result: Result,
     directory: Path,
     config: DocumentConfig | None = None,
+    *,
+    max_bytes: int | None = None,
+    max_seconds: float | None = None,
 ) -> Figures:
     """Save the figures of ``result``, of the document in ``data``, in
     ``directory``, and write ``figures.json`` there.
 
     ``config`` is what the document was parsed with. A figure that cannot be
-    saved is in ``not_saved``, and the others are saved all the same. Raises
+    saved is in ``not_saved``, and the others are saved all the same. A caller
+    that has less of either can hold the pictures to ``max_bytes`` together,
+    else ``MAX_FIGURE_BYTES_PER_DOCUMENT``, and to ``max_seconds`` of work:
+    once the time is up no page is drawn and no picture cut, and each that is
+    left is in ``not_saved``. Raises
     ``FiguresError`` for a folder that cannot be used, before anything is
     written, or if the list cannot be written; ``DocumentError`` for a document
     that cannot be opened; and ``OSError`` if the folder cannot be made.
     """
     check_figures_directory(directory)
+    most = MAX_FIGURE_BYTES_PER_DOCUMENT if max_bytes is None else max_bytes
+    until = math.inf if max_seconds is None else time.monotonic() + max_seconds
     document = open_document(data, config or DocumentConfig())
     directory.mkdir(parents=True, exist_ok=True)
     shown = shown_elements(result.elements)
@@ -172,9 +183,7 @@ def save_figures(
     unsaved: list[UnsavedFigure] = []
 
     tried = written_bytes = 0
-    over = (
-        f"the document's pictures would be over {MAX_FIGURE_BYTES_PER_DOCUMENT:,} bytes"
-    )
+    over = f"the document's pictures would be over {most:,} bytes"
     full = False
 
     def not_saved(element: Element, reason: str) -> None:
@@ -196,6 +205,8 @@ def save_figures(
                 not_saved(element, f"the document has more than {many}")
             elif full:
                 not_saved(element, over)
+            elif time.monotonic() >= until:
+                not_saved(element, _NO_TIME)
             else:
                 wanted.append(element)
                 tried += 1
@@ -215,6 +226,9 @@ def save_figures(
             if full:
                 not_saved(element, over)
                 continue
+            if time.monotonic() >= until:
+                not_saved(element, _NO_TIME)
+                continue
             name = f"{element.id}.png"
             # Nothing that goes wrong with one picture stops the others.
             try:
@@ -229,7 +243,7 @@ def save_figures(
                 encoded = BytesIO()
                 picture.save(encoded, format="PNG")
                 data = encoded.getvalue()
-                if written_bytes + len(data) > MAX_FIGURE_BYTES_PER_DOCUMENT:
+                if written_bytes + len(data) > most:
                     full = True
                     not_saved(element, over)
                     continue

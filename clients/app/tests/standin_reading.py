@@ -9,6 +9,8 @@ The steps, one after another:
 ``{"lay": 1, "parts": 3}``     page 1 has three parts, ``p1-1`` to ``p1-3``
 ``{"read": 1, "part": 2}``     the second is read; with ``"failed": true``, not
                                (both steps take ``"type"``, else a paragraph)
+``{"elements": [...]}``        a page's parts, laid and read, as a result's;
+                               with ``"read"``, only those of these IDs are read
 ``{"done": 1}``                page 1 is done
 ``{"finish": true}``           the result, of what was told
 ``{"replay": "statement"}``    a sample recording, page by page
@@ -26,7 +28,7 @@ import signal
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from avikala.local import engine as local_engine
 from avikala.pipeline.documents import open_document
@@ -232,6 +234,24 @@ def _do(step: dict[str, Any], into: Reading, parts: dict[int, int]) -> None:
                 bounding_box=_box(part),
                 **said,
             )
+        case {"elements": given}:  # One page's, as a result holds them.
+            found = cast("list[dict[str, Any]]", given)
+            into.lay(
+                found[0]["page"],
+                [
+                    {
+                        "id": one["id"],
+                        "type": one["type"],
+                        "layout_label": one["layout_label"],
+                        "box": one["bounding_box"],
+                    }
+                    for one in found
+                ],
+            )
+            for one in found:
+                if one["id"] not in step.get("read", [one["id"]]):
+                    continue
+                into.element(**{k: v for k, v in one.items() if k != "reading_order"})
         case {"done": int(page)}:
             into.tell(reading.PageRead(page=page))
         case {"finish": True}:
