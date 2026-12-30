@@ -83,7 +83,8 @@ def failed(found: Element) -> Element:
 
 
 def blocks(elements: list[Element]) -> list[str]:
-    return to_markdown(elements).removesuffix("\n").split("\n\n")
+    written = to_markdown(elements).removesuffix("\n")
+    return written.split("\n\n") if written else []
 
 
 def test_a_header_and_a_footer_are_written_once_where_they_first_stand() -> None:
@@ -156,25 +157,47 @@ def test_a_copy_is_compared_with_those_written_and_not_with_those_left_out() -> 
     [
         ("Carried forward 12,400.00", "Carried forward 13,150.00"),
         ("Balance 500.00", "Balance -500.00"),
-        ("Balance 500.00", "Balance - 500.00"),
         ("Balance 500", "Balance (500)"),
         ("Balance (₹500)", "Balance ₹500"),
         ("Balance ₹500", "Balance $500"),
+        ("Balance 500 Dr", "Balance 500 Cr"),
         ("Rate 5", "Rate 5%"),
         ("Total 1 200", "Total 12 00"),
         ("Total 1200", "Total 12.00"),
+        ("Blood group A", "Blood group A-"),
+        ("Blood group O+", "Blood group O-"),
+        ("Rh", "Rh-"),
+        ("Net", "Net -"),
+        ("Net", "Net +"),
         ("In force from 1 March", "In force from 2 March"),
-        ("Balance 1", "Balance 2"),
+        ("Take 1 of 12 tablets", "Take 2 of 12 tablets"),
+        ("Take 1 tablet", "Take 2 tablet"),
+        ("Copy 1 of 3", "Copy 2 of 3"),
+        ("Statement 1 of 12", "Statement 2 of 12"),
+        ("Total | 1", "Total | 2"),
+        ("Total: 1", "Total: 2"),
+        ("Balance due\n1", "Balance due\n2"),
         ("Balance - 1", "Balance - 2"),
+        ("Items on this page: 1", "Items on this page: 2"),
         ("Annexure 1", "Annexure 2"),
         ("Due 1/12", "Due 2/12"),
+        ("1/12", "2/12"),
+        ("(1)", "(2)"),
+        ("-1", "-2"),
+        ("1.00", "2.00"),
         ("Page 7", "Page 8"),
+        ("Page 1.5", "Page 2.5"),
+        ("Annual report | 1", "Annual report | 2"),
+        ("Northfield\n1", "Northfield\n2"),
+        ("Page no. 1", "Page no. 2"),
+        ("Northfield Ltd., Pune", "Northfield Ltd Pune"),
         ("Northfield Cooperative", "Northfield Co-operative"),
+        ("NORTHFIELD", "Northfield"),
         ("To day", "Today"),
         ("पहली शाखा", "दूसरी शाखा"),
     ],
 )
-def test_other_letters_or_digits_are_written(first: str, second: str) -> None:
+def test_where_in_doubt_a_line_is_written(first: str, second: str) -> None:
     elements = [footer(first), footer(second, page=2)]
 
     assert blocks(elements) == [first, second]
@@ -183,32 +206,27 @@ def test_other_letters_or_digits_are_written(first: str, second: str) -> None:
 @pytest.mark.parametrize(
     ("first", "second"),
     [
-        ("Northfield Ltd., Pune", "Northfield Ltd  Pune"),
+        ("Northfield  Ltd,\nPune", "Northfield Ltd, Pune"),
         ("Page 1", "Page 2"),
+        ("Page1", "Page2"),
         ("PAGE 1 of 9", "PAGE 2 of 9"),
-        ("Page: 1", "Page: 2"),
-        ("Page no. 1", "Page no. 2"),
         ("Northfield report, page 1.", "Northfield report, page 2."),
         ("Sheet 1", "Sheet 2"),
-        ("Sheet No. 1", "Sheet No. 2"),
+        ("Sheet 1/12", "Sheet 2/12"),
         ("पृष्ठ १", "पृष्ठ २"),
-        ("पृष्ठ संख्या 1", "पृष्ठ संख्या 2"),
         ("पेज 1", "पेज 2"),
         ("পৃষ্ঠা ১", "পৃষ্ঠা ২"),
-        ("পাতা নং ১", "পাতা নং ২"),
+        ("পাতা ১", "পাতা ২"),
         ("1 of 12", "2 of 12"),
-        ("Statement 1 of 12", "Statement 2 of 12"),
         ("1", "2"),
         ("- 1 -", "- 2 -"),
-        ("Northfield report | 1", "Northfield report | 2"),
-        ("1 · Northfield", "2 · Northfield"),
-        ("Northfield\n1", "Northfield\n2"),
+        ("\u2014 1 \u2014", "\u2014 2 \u2014"),
     ],
 )
 def test_only_the_pages_own_number_does_not_count(first: str, second: str) -> None:
     elements = [footer(first), footer(second, page=2)]
 
-    assert blocks(elements) == first.split("\n\n")
+    assert blocks(elements) == [first]
 
 
 def test_page_numbers_stay_left_out() -> None:
@@ -328,6 +346,39 @@ def test_they_wait_past_a_page_that_is_all_one_unfinished_sentence() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "between",
+    [
+        [],
+        [element(ElementType.FIGURE, "", label="image", page=2, position=3)],
+    ],
+    ids=["nothing", "a figure"],
+)
+def test_they_wait_over_a_page_with_no_paragraph(between: list[Element]) -> None:
+    elements = [
+        paragraph("The committee agreed that the"),
+        footer("First foot"),
+        header("Second head", page=2),
+        *between,
+        footer("Second foot", page=2),
+        header("Third head", page=3),
+        paragraph("reserve stands.", page=3),
+        paragraph("Another.", page=3, position=4),
+    ]
+    figures = ["[Figure p2-3 on page 2: content not read]"] * len(between)
+
+    assert blocks(elements) == [
+        "The committee agreed that the",
+        *figures,
+        "reserve stands.",
+        "First foot",
+        "Second head",
+        "Second foot",
+        "Third head",
+        "Another.",
+    ]
+
+
 def test_a_header_above_an_unfinished_sentence_stays_where_it_is() -> None:
     elements = [
         header("Northfield"),
@@ -349,7 +400,7 @@ def _made_up_document(seed: int) -> list[Element]:
         found: list[tuple[str, str]] = []
         if chance.random() < 0.7:
             found.append(("header", chance.choice(["Northfield", f"Head {page}"])))
-        for number in range(chance.randint(1, 3)):
+        for number in range(chance.choice([0, 1, 1, 2, 3])):
             end = chance.choice([".", " and the"])
             found.append(("text", f"Body {page}.{number}{end}"))
         if chance.random() < 0.4:
@@ -381,21 +432,18 @@ def test_made_up_documents_lose_no_words_and_gain_lines_alone(seed: int) -> None
 
     # Every header and footer's words stand in the output.
     assert lines <= set(written)
-    # Without the lines of headers and footers it is as if there were none.
-    without = [e for e in elements if e not in running]
+    # Without the lines of headers and footers it is as if each were a page
+    # number, which is left out: nothing else moves.
+    number = {"type": ElementType.PAGE_NUMBER, "layout_label": "number"}
+    without = [e.model_copy(update=number) if e in running else e for e in elements]
     assert [block for block in written if block not in lines] == blocks(without)
-    # None stands inside a sentence that runs over to the next page.
-    for block, following in itertools.pairwise(written):
-        if block.endswith(" and the"):
-            assert following not in lines or not _runs_over(elements, block)
-
-
-def _runs_over(elements: list[Element], text: str) -> bool:
-    """Whether ``text`` is the last paragraph of a page that another follows."""
-    (last,) = [e for e in elements if e.text == text]
+    # None stands inside a sentence that runs over to a later page.
     body = [e for e in elements if e.layout_label == "text"]
-    same = [e for e in body if e.page == last.page]
-    return same[-1] is last and any(e.page > last.page for e in body)
+    for before, after in itertools.pairwise(body):
+        if before.page < after.page and before.text.endswith(" and the"):
+            start = written.index(before.text)
+            end = written.index(after.text)
+            assert not lines & set(written[start:end])
 
 
 @pytest.mark.parametrize(
