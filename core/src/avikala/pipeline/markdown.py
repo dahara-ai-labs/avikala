@@ -45,11 +45,10 @@ in a quote.
 """
 
 import re
-import unicodedata
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from itertools import accumulate, groupby
+from itertools import accumulate, groupby, islice
 
 from avikala.pipeline._table_html import reduce_table_html
 from avikala.pipeline.figure_lines import (
@@ -107,36 +106,28 @@ _RUNNING = frozenset({ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER})
 # the same words may stand and still be a repeat.
 _SAME_HEIGHT = 0.02
 
-# The page's own number, where one of these says that a number is a page's: after
-# a word for a page or a sheet, before "of" and a total, or by itself on a line
-# or between separators. The patterns are run on lines whose runs of space are
-# one space each, and none takes time that grows with the square of a line.
+# Where a number in a header or footer is the page's own: right after a word for
+# a page or a sheet, or where it is all that the header or footer says, with
+# dashes or a total around it. Both are run on a text whose runs of space are one
+# space each, and neither takes time that grows with the square of it.
 _AFTER_PAGE_WORD = re.compile(
     r"""
-    (?<![^\W\d_])  # Not the end of a longer word.
     (?P<before>
-        (?: page | sheet | pg
-          | पृष्ठ | पेज | पन्ना | शीट | পৃষ্ঠা | পাতা | পেজ | শিট | শীট
-        )
-        \.? \ ?
-        (?: (?: no | number | संख्या | सं | नं | क्रमांक | নং | নম্বর ) \.? \ ? )?
-        (?: [.:#|\u2013\u2014-] \ ? )?
+        (?<![^\W\d_])  # Not the end of a longer word.
+        (?: page | sheet | पृष्ठ | पेज | पन्ना | शीट | পৃষ্ঠা | পাতা | পেজ | শিট | শীট )
+        \ ?
     )
     (?P<number>\d+) (?! \d | [.,]\d )
     """,
     re.VERBOSE | re.IGNORECASE,
 )
-_OF_TOTAL = re.compile(
-    r"(?<![\d.,])(?P<before>)(?P<number>\d+)(?= of (?P<total>\d+)(?![\d]|[.,]\d))",
-    re.IGNORECASE,
-)
-_ALONE = re.compile(
+_WHOLE_NUMBER = re.compile(
     r"""
-    (?P<before> (?: \A | (?<=[|\u00b7\u2022]) ) \ ? (?P<dash>[\u2013\u2014-]?) \ ? )
+    \A (?P<before> (?P<dash>[-\u2013\u2014]?) \ ? )
     (?P<number>\d+)
-    (?= \ ? (?P=dash) \ ? (?: \Z | [|\u00b7\u2022] ) )
+    (?= (?: \ of \ \d+ )? \ ? (?P=dash) \Z )
     """,
-    re.VERBOSE,
+    re.VERBOSE | re.IGNORECASE,
 )
 
 # What stands for the page's own number in the words of a header or footer: a
@@ -289,8 +280,8 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
     paragraph of a page runs on, they wait until after the first paragraph of the
     next page, so that they do not cut the sentence, and no longer: a page's
     notes come before the next page's. The headers and footers that would stand
-    in that sentence wait with them, and past a page that is all one paragraph
-    of it.
+    in that sentence wait until it has ended, also over pages with no paragraph
+    and past a page that is all one paragraph of it.
 
     A header or footer repeats if the same words stand, at the same height, in
     one of an earlier page that is shown (``_words``). So the elements of one
@@ -331,12 +322,17 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
     shown: list[Element] = []
     held: list[Element] = []  # Notes that wait for their page's last sentence.
     waiting: list[Element] = []  # Headers and footers that wait for a sentence.
-    ran_on = False
+    unfinished = False  # Whether a sentence of an earlier page still runs.
     for number, (body, notes) in enumerate(pages):
-        runs_on = number + 1 < len(pages) and _runs_on(body, pages[number + 1][0])
-        if ran_on:
-            # The page before ran on, so this one has a paragraph to end it. The
-            # notes wait no longer, even if that one runs on too.
+        prose = _has_prose(body)
+        sentence = False  # Whether one runs on from this page.
+        if prose:
+            later = islice(pages, number + 1, None)
+            following = next((one for one, _ in later if _has_prose(one)), [])
+            sentence = _runs_on(body, following)
+        # The notes wait for a paragraph of the very next page only.
+        runs_on = sentence and _has_prose(pages[number + 1][0])
+        if unfinished and prose:
             end = next(
                 place
                 for place, element in enumerate(body)
@@ -347,19 +343,20 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
             waiting += filter(_is_running, head)
             shown += held
             held = []
-            # Unless that paragraph is the one that runs on to the next page.
-            if not runs_on or any(one.type not in _BETWEEN_HALVES for one in body):
+            # Unless that paragraph is the one that runs on.
+            if not sentence or _has_prose(body):
                 shown += waiting
                 waiting = []
-        if runs_on:
+        if sentence or (unfinished and not prose):
             # From the last paragraph on, headers and footers would be inside
-            # the sentence.
+            # the sentence, and all of a page with none is.
             start = len(body)
             while start and body[start - 1].type in _BETWEEN_HALVES:
                 start -= 1
-            shown += body[:start]
-            shown += [one for one in body[start:] if not _is_running(one)]
             waiting += filter(_is_running, body[start:])
+            body = body[:start] + [e for e in body[start:] if not _is_running(e)]
+        if runs_on:
+            shown += body
             held = notes
         else:
             end = len(body)
@@ -371,8 +368,13 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
                     break
                 end += 1
             shown += [*body[:end], *notes, *body[end:]]
-        ran_on = runs_on
+        unfinished = sentence or (unfinished and not prose)
     return shown
+
+
+def _has_prose(body: list[Element]) -> bool:
+    """Whether ``body`` holds more than what can stand inside a sentence."""
+    return any(element.type not in _BETWEEN_HALVES for element in body)
 
 
 def _is_running(element: Element) -> bool:
@@ -393,71 +395,20 @@ def _is_at_the_foot(element: Element) -> bool:
 
 
 def _words(element: Element) -> str:
-    """What a header or footer says, as it is compared with another: its letters
-    and digits, apart from the page's own number, and every mark that can change
-    what a figure says. Space, and other punctuation, do not count."""
-    lines = unicodedata.normalize("NFC", element.text or "").split("\n")
-    return " ".join(
-        word
-        for line in lines
-        for word in _compared(_without_own_number(line, element.page))
-    )
-
-
-def _without_own_number(line: str, page: int) -> str:
-    """``line`` with its runs of space made one space each, and with the number
-    of page ``page`` marked where it is said to be a page's."""
+    """What a header or footer says, as it is compared with another: the text as
+    it is, its runs of space one space each, and the page's own number marked."""
 
     def marked(found: re.Match[str]) -> str:
         # No page has a number of ten digits, and `int` refuses very long ones.
         digits = found["number"]
-        total = found.groupdict().get("total")
-        if len(digits) > 9 or int(digits) != page:
-            return found[0]
-        if total is not None and (len(total) > 9 or int(total) < page):
+        if len(digits) > 9 or int(digits) != element.page:
             return found[0]
         return found["before"] + _OWN_NUMBER
 
-    line = " ".join(line.split())
-    for pattern in (_AFTER_PAGE_WORD, _OF_TOTAL, _ALONE):
-        line = pattern.sub(marked, line)
-    return line
-
-
-def _compared(line: str) -> Iterator[str]:
-    """The words and signs of ``line`` that are compared. Punctuation counts only
-    beside a digit or a sign, where it can change a figure: `-5`, `(₹5)`, `1.5`.
-    A dash or a bar that only sets a page's number apart does not."""
-    words: list[str] = []
-    letters = ""
-    for character in line:
-        if unicodedata.category(character)[0] in "LMN" or character == _OWN_NUMBER:
-            letters += character
-            continue
-        if letters:
-            words.append(letters)
-            letters = ""
-        if not character.isspace():
-            words.append(character)
-    if letters:
-        words.append(letters)
-
-    runs = [(mark, list(run)) for mark, run in groupby(words, key=_is_punctuation)]
-    for place, (punctuation, run) in enumerate(runs):
-        if not punctuation:
-            yield from run
-            continue
-        beside = []
-        if place:
-            beside.append(runs[place - 1][1][-1][-1])
-        if place + 1 < len(runs):
-            beside.append(runs[place + 1][1][0][0])
-        if any(unicodedata.category(one)[0] in "NS" for one in beside):
-            yield from run
-
-
-def _is_punctuation(word: str) -> bool:
-    return word == "|" or unicodedata.category(word[0])[0] == "P"
+    text = " ".join((element.text or "").split())
+    for pattern in (_AFTER_PAGE_WORD, _WHOLE_NUMBER):
+        text = pattern.sub(marked, text)
+    return text
 
 
 def write_markdown(

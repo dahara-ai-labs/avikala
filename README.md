@@ -331,6 +331,7 @@ You get `202` and the job's ID; `/v1/jobs/{id}` tells its status and `/v1/jobs/{
 |---|---|
 | **A reader of its own beyond the Mac** | The local reader runs on Apple-silicon Macs only. Elsewhere you name an engine. |
 | **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` a part of 20 letters or more that is mostly in another script is marked (a shorter one, or one with as much English in it, is not), and without it nothing is. A wrong reading in the right script is not marked either way. The app, a server and the LangChain loader take no language yet. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
+| **Headers and footers** | One that repeats is left out of the Markdown only where the same text is read again at the same height, so it can stand on every page, as one like `Annual report \| 3` does. A document of one page keeps all of its own. |
 | **Columns and sidebars** | The order of the text can be wrong on pages with columns, sidebars or side headings, and no mark says so. The order has not been measured ([#247](https://github.com/daharalabs/avikala/issues/247)). |
 | **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table. A later page without headings is read with those of the page before [where it is seen to go on](docs/pipeline.md#a-table-that-goes-on-over-the-page). Where that does not happen, it can lose amounts, or have them under the wrong heading, without a mark ([#252](https://github.com/daharalabs/avikala/issues/252)). |
 | **Sideways and tilted scans** | A page scanned sideways or at a slant is read as it lies, without a mark, and a value in a tilted table can land in the row above or below. A rotation that the PDF itself states is applied ([#246](https://github.com/daharalabs/avikala/issues/246)). |
@@ -356,7 +357,7 @@ A result is a list of **elements**, pieces of the document in reading order. The
 
 - **Every element has a place**: its page and a box, as fractions of the page, so it does not depend on the resolution.
 - **Every element has a status.** A failed one carries an error and no text, so a failure cannot pass for empty content.
-- **Headers, footers and page numbers** are kept as elements and left out of the Markdown, so you decide. **Footnotes and side text** stand in the Markdown [after their page's body](docs/pipeline.md#footnotes-and-side-text-in-the-markdown), each marked as what it is.
+- **Headers, footers and page numbers** are kept as elements. The Markdown has each header and footer [once, where it first stands](docs/pipeline.md#running-headers-and-footers), and no page numbers. **Footnotes and side text** stand in the Markdown [after their page's body](docs/pipeline.md#footnotes-and-side-text-in-the-markdown), each marked as what it is.
 - **The format has a version** and a [JSON Schema](contracts/result.v1.schema.json). A field that does not apply is absent, never null.
 - **Text from a document is treated as untrusted**: in the Markdown it cannot add HTML or links, and in Excel it cannot become a formula.
 

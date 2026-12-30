@@ -185,12 +185,13 @@ def test_findings_of_both_checks_are_in_reading_order() -> None:
     assert [finding.element for finding in parsed.findings] == ["p1-1", "p1-2"]
 
 
-def test_headers_and_footnotes_are_looked_at_and_have_no_line() -> None:
+def test_a_header_in_another_script_has_its_line() -> None:
     parsed = parse(HINDI, GUJARATI, labels=["header", "text"])
 
     assert parsed.result is not None
     assert [finding.element for finding in parsed.findings] == ["p1-1"]
-    assert parsed.result.markdown == f"{GUJARATI}\n"
+    line = "[Print p1-1 on page 1: in another script, may be misread]"
+    assert parsed.result.markdown == f"{HINDI}\n\n{line}\n\n{GUJARATI}\n"
 
 
 def test_a_failed_part_is_left_out_and_the_rest_is_looked_at() -> None:

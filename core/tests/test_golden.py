@@ -150,7 +150,7 @@ def test_the_failed_region_case() -> None:
     ]
 
 
-def test_page_furniture_is_elements_and_only_its_notes_are_written() -> None:
+def test_page_furniture_is_elements_and_only_page_numbers_are_left_out() -> None:
     result = expected("page-furniture")
     texts = {element.layout_label: element.text for element in result.elements}
 
@@ -158,9 +158,10 @@ def test_page_furniture_is_elements_and_only_its_notes_are_written() -> None:
     notes = ["aside_text", "footnote"]
     pictures = ["header_image", "footer_image"]
     assert set(texts) == {*furniture, *notes, *pictures, "vision_footnote", "text"}
-    for label in furniture:
-        assert texts[label]
-        assert str(texts[label]) not in result.markdown
+    assert str(texts["number"]) not in result.markdown
+    # On one page no header or footer repeats another.
+    for label in ["header", "footer"]:
+        assert result.markdown.count(f"{texts[label]}\n") == 1
     for label in notes:
         assert result.markdown.count(f"] {texts[label]}\n") == 1
     assert str(texts["vision_footnote"]) in result.markdown
