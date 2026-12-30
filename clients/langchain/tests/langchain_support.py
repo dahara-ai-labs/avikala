@@ -5,6 +5,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
@@ -224,5 +225,6 @@ class Engines:
     def assert_none_left(self) -> None:
         """No supervisor, no engine and no folder of an engine's is left."""
         folder = str(self.local.directory)
-        eventually(lambda: not processes(folder))
+        if sys.platform != "win32":  # No engine starts there, and it has no `ps`.
+            eventually(lambda: not processes(folder))
         assert not list(self.local.directory.glob("run-*"))

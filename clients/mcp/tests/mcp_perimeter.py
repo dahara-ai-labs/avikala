@@ -102,6 +102,9 @@ class Perimeter:
             content=body,
             headers={"content-type": headers.get("content-type", "")},
             trust_env=False,
+            # Patient, as the target's first answer on a cold CI runner can take
+            # longer than HTTPX's 5 s, and a lost answer fails a test.
+            timeout=60,
         )
         if rule is not None and rule.delay:
             time.sleep(rule.delay)
