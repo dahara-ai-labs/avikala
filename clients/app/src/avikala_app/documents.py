@@ -89,7 +89,11 @@ def _changes(library: Library, corrections: Corrections) -> list[Route]:
         # Said where the app waits with a new reading until the person says so.
         found = library.get(id_)
         held = None
-        if isinstance(found, Kept) and found.state in ("stopped", "failed"):
+        if (
+            isinstance(found, Kept)
+            and found.state in ("stopped", "failed")
+            and not found.kept_whole()
+        ):
             held = await held_back(found, corrections)
             if held is None and id_ in unsaved:
                 held = HeldBack(changed=0, left=0)

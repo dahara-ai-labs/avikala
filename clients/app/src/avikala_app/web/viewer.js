@@ -116,6 +116,8 @@ const PROBLEMS = {
 };
 
 const PHONE = matchMedia("(max-width: 899px)");
+// The cell of what was read that a mark of "One at a time" is on.
+const MARKED_CELL = ".reading :is(td, th):is([data-kind], [data-gap])";
 
 /** @param {number} count */
 const counted = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
@@ -374,6 +376,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       // What was changed stays in sight beside the way on.
       const changed = view === "side" ? textNode() : null;
       changed?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      bringCell();
       placePanel();
       return;
     }
@@ -385,7 +388,20 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           )
         : textNode();
     node?.focus({ preventScroll: true });
+    bringCell();
     placePanel();
+  }
+
+  /** Scroll the chosen cell's table sideways, so that what it now holds is seen.
+   * What is above and below stays where it is. */
+  function bringCell() {
+    const cell =
+      view === "one"
+        ? /** @type {HTMLElement | null} */ (
+            one(".stage").querySelector('.reading [aria-current="true"][data-column]')
+          )
+        : textNode();
+    if (cell?.matches("td, th")) bringWithin(cell);
   }
 
   /** Scroll what is typed in out from under the buttons that stay at the foot of
@@ -1117,9 +1133,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** Bring the marked cell of a wide table into sight, once for each mark.
    * @param {HTMLElement} root @param {string} mark */
   function bringMarked(root, mark) {
-    const cell = /** @type {HTMLElement | null} */ (
-      root.querySelector(".reading :is(td, th):is([data-kind], [data-gap])")
-    );
+    const cell = /** @type {HTMLElement | null} */ (root.querySelector(MARKED_CELL));
     const frame = cell?.closest(".frame");
     if (!cell || !frame || broughtFor.get(frame) === mark) return;
     broughtFor.set(frame, mark);
@@ -2236,6 +2250,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       const stage = one(".stage");
       stage.scrollTop = 0;
       (stage.querySelector("h2") ?? stage).focus({ preventScroll: true });
+      // Also where the mark is the one that the table was last scrolled for.
+      const marked = stage.querySelector(MARKED_CELL);
+      if (marked) bringWithin(/** @type {HTMLElement} */ (marked));
       return;
     }
     const number = chosen?.page ?? current?.page;
@@ -2268,8 +2285,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     return head && !head.contains(node) ? head.offsetHeight : 0;
   }
 
-  /** Scroll a table's own frame to `cell`: past the column that stays, and, of one
-   * that scrolls both ways, under its headings.
+  /** Scroll a table's own frame to `cell`: past the column that stays, clear of
+   * what fades at a side that has more, and, of one that scrolls both ways, under
+   * its headings. Of a changed cell what was put is brought: where the cell is wider
+   * than what is free, its end, and never past the start of what was put where
+   * that fits.
    * @param {HTMLElement} cell */
   function bringWithin(cell) {
     const frame = cell.closest(".frame");
@@ -2292,13 +2312,26 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     // The column that stays is at the left, or at the right of a table that runs
     // from right to left.
     const rtl = frame.getAttribute("dir") === "rtl";
-    const left = view.left + (rtl ? 0 : pinned);
-    const right = view.right - (rtl ? pinned : 0);
-    if (cell.classList.contains("first")) frame.scrollLeft = 0;
+    const fade = parseFloat(getComputedStyle(frame).getPropertyValue("--fade")) || 0;
+    const left = view.left + (rtl ? 0 : pinned) + fade;
+    const right = view.right - (rtl ? pinned : 0) - fade;
+    const put = cell.querySelector(".now")?.getBoundingClientRect();
+    if (cell.classList.contains("first") && (pinned || !put)) {
+      frame.scrollLeft = 0;
+      return;
+    }
+    // How far the frame is to move: above nothing, further to the right.
+    let by = 0;
+    if (put && found.width > right - left)
+      by = rtl ? found.left - left : found.right - right;
+    else if (found.left < left) by = found.left - left;
+    else if (found.right > right) by = found.right - right;
+    if (put && put.width <= right - left) {
+      if (put.left - by < left) by = put.left - left;
+      else if (put.right - by > right) by = put.right - right;
+    }
     // In whole pixels, and past the edge: WebKit would else leave a part of one.
-    else if (found.left < left) frame.scrollLeft += Math.floor(found.left - left) - 1;
-    else if (found.right > right)
-      frame.scrollLeft += Math.ceil(found.right - right) + 1;
+    if (by) frame.scrollLeft += by < 0 ? Math.floor(by) - 1 : Math.ceil(by) + 1;
   }
 
   /** Scroll `node` to `at` of the pane's height, unless it is in sight.

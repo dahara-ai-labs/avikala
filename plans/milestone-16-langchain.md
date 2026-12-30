@@ -16,9 +16,9 @@ Decision IDs (D8, …) refer to [`plans/01-decisions.md`](01-decisions.md), and 
 | Task | Issue | Needs | Hours | Status |
 |---|---|---|---|---|
 | 16.1 This breakdown | #349 | — | 0.5 left | Done |
-| 16.2 The package, its pieces, and reading on this computer | #352 | this file agreed | 1–1.5 | Built, in one pull request with 16.3 and 16.4 |
-| 16.3 Reading through a server | #353 | 16.2 | 1 | Built, in the same pull request |
-| 16.4 Findings and checks, the example, the release | #354 | 16.3, and #346 on `main` | 1–1.5 | Built but for the recorded load with the real engine; the release and the owner's upload are left |
+| 16.2 The package, its pieces, and reading on this computer | #352 | this file agreed | 1–1.5 | Done, in one pull request with 16.3 and 16.4 |
+| 16.3 Reading through a server | #353 | 16.2 | 1 | Done, in the same pull request |
+| 16.4 Findings and checks, the example, the release | #354 | 16.3, and #346 on `main` | 1–1.5 | Done; released with `v0.8.0` |
 
 **Hours** are hours of a working session with tests, review and fixes. Together they are 3.5 to 4.5. Waiting for CI and for a turn to merge is not in them. GitHub issues are the live record of status.
 

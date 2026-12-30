@@ -130,19 +130,8 @@ def test_a_failed_element_is_a_comment() -> None:
     assert to_markdown(elements) == "A\n\n<!-- element p1-2 failed -->\n"
 
 
-@pytest.mark.parametrize(
-    ("element_type", "label"),
-    [
-        (ElementType.PAGE_HEADER, "header"),
-        (ElementType.PAGE_HEADER, None),
-        (ElementType.PAGE_FOOTER, "footer"),
-        (ElementType.PAGE_NUMBER, "number"),
-    ],
-)
-def test_page_furniture_is_left_out(
-    element_type: ElementType, label: str | None
-) -> None:
-    elements = [element(element_type, "furniture", label=label)]
+def test_page_numbers_are_left_out() -> None:
+    elements = [element(ElementType.PAGE_NUMBER, "furniture", label="number")]
 
     assert to_markdown(elements) == ""
 
@@ -153,8 +142,8 @@ def test_the_note_under_a_table_stays() -> None:
     assert to_markdown([note]) == "Unaudited.\n"
 
 
-def test_failed_page_furniture_is_left_out_too() -> None:
-    assert to_markdown([failed(ElementType.PAGE_HEADER)]) == ""
+def test_a_failed_page_number_is_left_out_too() -> None:
+    assert to_markdown([failed(ElementType.PAGE_NUMBER)]) == ""
 
 
 def test_one_page_has_its_own_elements_only() -> None:

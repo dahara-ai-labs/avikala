@@ -5,7 +5,7 @@
 
 [project]
 name = "avikala-mcp"
-version = "0.7.1"
+version = "0.8.0"
 description = "An MCP tool that parses a document in a workspace folder, with a running avikala target or on this computer."
 readme = "README.md"
 license = "Apache-2.0"
@@ -42,7 +42,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # The reader of the local mode.
-local = ["avikala==0.7.1"]
+local = ["avikala==0.8.0"]
 
 [project.scripts]
 avikala-mcp = "avikala_mcp.cli:main"

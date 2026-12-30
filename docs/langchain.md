@@ -1,7 +1,5 @@
 # The LangChain loader
 
-**Not released yet:** 0.8.0 will be the first full release; the pre-release 0.8.0a1 on PyPI reads on your own computer only.
-
 `langchain-avikala` is a [LangChain](https://github.com/langchain-ai/langchain) document loader. It reads PDF, PNG and JPEG documents with Avikala and gives them as LangChain `Document`s that carry what on them is known not to have been read or is in doubt, and, in page and element mode, the page they are from. Here such a `Document` is a **piece**, and a **document** is the file that is read.
 
 It is in [`clients/langchain/`](https://github.com/daharalabs/avikala/tree/main/clients/langchain/) (`langchain_avikala`) and was built in [milestone 16](https://github.com/daharalabs/avikala/blob/main/plans/milestone-16-langchain.md). It is early software, before version 1.0. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).
@@ -74,7 +72,7 @@ The `AVIKALA_*` settings of the `avikala` command, such as `AVIKALA_ENGINE_URL` 
 | --- | --- | --- |
 | `"document"` | each document | The result's Markdown. |
 | `"page"` | each page | The page's Markdown. |
-| `"element"` | each **element**: a paragraph, heading, table, figure and so on | The element's Markdown. An element that the Markdown of a page leaves out, such as a page header, is written as a paragraph would be, and its `type` lets you leave it out. A page with no element, or with a finding about the page itself, has one more piece, of type `page`. |
+| `"element"` | each **element**: a paragraph, heading, table, figure and so on | The element's Markdown. An element that the Markdown of a page leaves out, such as a page number, is written as a paragraph would be, and its `type` lets you leave it out. A page with no element, or with a finding about the page itself, has one more piece, of type `page`. |
 
 No piece is empty: a page with nothing in its Markdown says so in brackets. The text is written by the pipeline's own function, so it is [safe in the same ways](pipeline.md#what-the-markdown-is-safe-against) as the Markdown of `avikala parse`.
 
@@ -131,7 +129,7 @@ page 2, p2-2: This table may have lost a column in reading: compare it with the 
 
 Its `status` is `partial`, `failed_elements` is 1, `findings` is 1 and `checks` is `done`.
 
-- **What failed** is counted in `failed_elements` and named in `remarks`. In a page or a document, its place holds what the Markdown holds for it: a comment, as above, which is not seen where the Markdown is rendered, or, for a figure or print that no part of the page covers, a line in brackets. A page header or footer that failed has no line in the text at all: only `status` and `remarks` say it. In element mode each is a piece that says it was not read.
+- **What failed** is counted in `failed_elements` and named in `remarks`. In a page or a document, its place holds what the Markdown holds for it: a comment, as above, which is not seen where the Markdown is rendered, or, for a figure or print that no part of the page covers, a line in brackets. A page header or footer that failed has such a comment too. A piece of a page has all of that page's headers and footers, also those that the document's Markdown leaves out as [repeats](pipeline.md#running-headers-and-footers). In element mode each is a piece that says it was not read.
 - **Pictures that were not read** are counted in `elements_without_text`. The default reader does not read what a picture or chart shows; [the Markdown says where each stands](pipeline.md#figures-in-the-markdown).
 - **A doubt** is counted in `findings`, such as [a table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column). A doubt about the whole document is said, and counted, in every piece.
 - **Checks.** `checks` is the least that can be said of all of them: `could_not_run` if one could not run, else `incomplete` if one did not look at everything, else `done`, or `unknown` where the result names none. A check that did not finish is named in `remarks` of every piece, with the reason.

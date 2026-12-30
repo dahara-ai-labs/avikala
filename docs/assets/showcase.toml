@@ -10,7 +10,7 @@
 # it, or it is not here.
 
 # The date the status below describes.
-as_of = "2026-12-29"
+as_of = "2026-12-30"
 
 # What the product is called. The figures, the recordings' scripts and the tests of
 # the README take its names from here alone.
@@ -105,7 +105,8 @@ status = "current"
 # Added by the owner on 2026-12-29, at the end of track A.
 [[milestone]]
 number = 16
-status = "current"
+status = "done"
+release = "v0.8.0"
 
 # After milestone 3 the work runs as two tracks that do not depend on each
 # other, agreed by the owner on 2026-12-23 (issues #64 and #65); milestone 13
