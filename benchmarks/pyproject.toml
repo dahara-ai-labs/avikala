@@ -19,7 +19,7 @@ dependencies = [
     # the blind comparison's reader is given.
     "pillow>=13.0.0",
     "pydantic>=2.14.4",
-    "pypdfium2>=5.16.0",
+    "pypdfium2>=5.16.1",
     # The pipeline, called as a library.
     "avikala",
     # The price table the budget guard reads, so that the guard and the cost of
