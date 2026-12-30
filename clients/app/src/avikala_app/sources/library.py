@@ -312,6 +312,15 @@ class Kept:
             "parts_not_read": self.account.parts_not_read,
         }
 
+    def kept_whole(self) -> bool:
+        """Whether a reading ended short with nothing to show for it, so that what
+        is shown and kept is the whole result of the one before."""
+        return (
+            self.state in _ENDED_SHORT
+            and self.account is None
+            and self.about.result is not None
+        )
+
     def nothing_read(self) -> bool:
         """Whether what is shown is a reading that ended with no part read, so
         that there is no result of it."""
@@ -472,6 +481,7 @@ class Kept:
             pages=self._pages(),
             findings=self._counts(marks),
             checks=self._checks(marks),
+            kept_whole=True if self.kept_whole() else None,
         )
 
     async def _page_with_marks(self, number: int) -> tuple[_Marks | None, Page | None]:
@@ -1185,8 +1195,9 @@ class Library:
             # One that another app holds is opened as it stands.
             if self._ours_to_change(document):
                 self._update(document, name=name)
-                short = document.state != "finished" and not waits
-                if short and document.claim is None:
+                # A whole result is not given up for a file that is given again.
+                short = document.state != "finished" and not document.kept_whole()
+                if short and not waits and document.claim is None:
                     self._enqueue(document)
             return id_
         claim = self.keep.claim(key)

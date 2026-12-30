@@ -92,7 +92,7 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 - **Short parts** of fewer than 20 letters are not judged.
 - **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
 - **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
-- **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show them, so a finding there has no line.
+- **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show page numbers, nor a [header or footer that repeats](#running-headers-and-footers), so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
 - **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali or Devanagari letters, is marked.
 - **A script that is rare in answers** may not be listed [in the code](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
@@ -441,7 +441,7 @@ The headings are carried from the page where they stand, over any number of page
 
 **What it costs.** Where no table ends one page and another starts the next, nothing: no picture is looked at. Where they do, the two pictures are looked at, and the later one is sent at once: its answer waits for the first table's, so the two are read side by side as before. Once the first table has been read with no headings to carry, a later one is sent by itself.
 
-**What it misses.** A later page whose columns are counted otherwise than the first table's, as where one of them has nothing, or nearly nothing, in it, ruled or not; a last page with only the totals; a table after which, or before which, a stamp or a note stands. And a table of the same shape without headings, right after another that is not the same table, is taken to go on from it: its text is still that of its own lines, as the added row is taken out.
+**What it misses.** A later page without headings that is not recognised as going on, or whose reading with the headings is not taken, is read by itself: it can lose amounts, or have them under the wrong heading, without a mark. Among those not recognised: a later page whose columns are counted otherwise than the first table's, as where one of them has nothing, or nearly nothing, in it, ruled or not; a last page with only the totals; a table after which, or before which, a stamp or a note stands. And a table of the same shape without headings, right after another that is not the same table, is taken to go on from it: its text is still that of its own lines, as the added row is taken out.
 
 The [parse report](#the-parse-report) lists, in `headings_carried`, each table sent with the headings of another, the element and page they stand on, and whether that answer is the one in the result (`used`). `result.v1` says nothing of it. It is on by default; a program that uses the library turns it off with `PipelineConfig(carry_headings=False)`, and the command has no flag for it. A single-stage pipeline cuts no table out and refuses the setting.
 
@@ -462,7 +462,7 @@ A recogniser can leave a whole column out of a wide table and answer with a tabl
 
 It names the table, not the column, as it cannot tell which one is missing.
 
-**It is a guess, and both ways.** It finds many lost columns and not all of them, and now and then says it of a table that is whole. A whole table without ruled lines can be marked where the cells of one column stand in two pieces, as a currency sign apart from its amount. **No finding is no proof that a table is whole.**
+**It is a guess, and both ways.** It finds many lost columns and not all of them, and now and then says it of a table that is whole. Two columns read as one are mostly not marked. A whole table without ruled lines can be marked where the cells of one column stand in two pieces, as a currency sign apart from its amount. **No finding is no proof that a table is whole.**
 
 **What it does not look at, it says.** A table read with fewer than three rows or two columns, one that lies on its side, a picture too grainy or with too little writing, a table in a part that was not found as one, and a part that holds more than one table each have a finding of the kind `could_not_be_judged`, with the reason; the Markdown says nothing of them. Where nothing was read of a page, `checks` says that the check is `incomplete`; where a single-stage recogniser reads each page whole, or nothing at all was read, that it `could_not_run`; and why. [The rules](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) are listed with the contract.
 
@@ -508,7 +508,7 @@ Where reading it failed, the line stands with the comment of every failed elemen
 
 ### Pictures of headers and footers
 
-The words of page headers and footers are left out of the Markdown, and so is the lettering of their pictures: it is in the result, in the element's `text`. The picture itself has one line, so a logo that repeats has a line on each page. A stamp or a seal at the foot of a page that reads "APPROVED" is named where it stands, and its words are in the JSON and not in the Markdown.
+The lettering of the pictures of headers and footers is left out of the Markdown: it is in the result, in the element's `text`. Their words are [written once](#running-headers-and-footers). The picture itself has one line, so a logo that repeats has a line on each page. A stamp or a seal at the foot of a page that reads "APPROVED" is named where it stands, and its words are in the JSON and not in the Markdown.
 
 ```text
 [Figure p1-8 on page 1: content not read, in the header or footer]
@@ -523,9 +523,21 @@ A page read as one picture is an element of type `other` once text comes back fo
 
 The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `avikala.pipeline.markdown.to_markdown`.
 
+## Running headers and footers
+
+A letterhead, an address at a page's foot or a carried total is often labelled a header or footer. So a **header or footer is written** where it stands in the reading order, and **left out only if a header or footer of an earlier page is written with the same words at the same height**. A letterhead on ten pages is there once. **Page numbers are always left out.**
+
+- **The same words** are the text as it is, with each run of space counted as one: every letter, digit, sign, punctuation mark and capital counts, so `A-` is not `A` and `(500)` is not `500`.
+- **The page's own number does not count** in two cases only: right after a word for a page or a sheet in English, Hindi or Bengali, where a space, a `|`, the end or `/` and a total follows it (`Page 3`, `Sheet 3/12`, `पृष्ठ ३`, `পৃষ্ঠা ৩`, but not `Page 3-4` nor `Sheet 3½`), and where the whole header or footer is that number, with dashes around it or a total after it (`- 3 -`, `3 of 12`). Any other number counts, so `Copy 2 of 3` and `Carried forward 13,150.00` are written.
+- **The same height** is the middle of the box within 2 % of the page's height.
+- **It cuts no sentence that runs over a page.** A header or footer never stands between the text of one page and the text of the next, not even after a full stop, as a reader can write one that the page does not have. It waits until the paragraph before it has ended and the text after it is on the same page, or stands at the end. So the foot of one page often comes after the first paragraph of the next. It keeps its place where no paragraph or list is before it, or no text after it, and where a table, a figure or a caption is directly before it and one of these, a heading or nothing directly after it, as between the pages of a long statement.
+- **Where in doubt, it is written.** A head such as `Annual report | 3` or `Page no. 3` is written on each page, as is a repeat that is read a little differently or stands elsewhere. The Markdown of one page (`page_markdown`) has all of its headers and footers, as does a document of one page.
+- **A header or footer that [was not read](#outcomes-and-exit-codes)** has the comment of every failed element, and no words, so it leaves no other out.
+- The words are written as the body's are, with no marker. All headers and footers, repeats too, are elements of the result.
+
 ## Footnotes and side text in the Markdown
 
-Running headers, footers and page numbers are left out of the Markdown. **Footnotes** (the layout label `footnote`) and **side text** (`aside_text`, text beside the body, such as a stamp down the margin) are not: they stand after the body of their page, in reading order, each with a marker before it that says what it is.
+Page numbers, and [repeated headers and footers](#running-headers-and-footers), are left out of the Markdown. **Footnotes** (the layout label `footnote`) and **side text** (`aside_text`, text beside the body, such as a stamp down the margin) are not: they stand after the body of their page, before its footer, in reading order, each with a marker before it that says what it is.
 
 ```text
 A page is read by first finding its regions.
@@ -554,7 +566,7 @@ A page is read by first finding its regions.
 
 - **A note that came back in another script** than the [named language's](#naming-the-language-of-a-document) says so in its marker, `[Footnote p1-4 on page 1: in another script, may be misread]`, and has no line beside it.
 
-- **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. **They wait no longer than that:** a page's notes always come before the next page's, so a sentence that runs over a whole page is cut after it. The Markdown of one page (`page_markdown`) has that page's notes at its end.
+- **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. **They wait no longer than that:** a page's notes always come before the next page's, so a sentence that runs over a whole page is cut after it. [A header or footer](#running-headers-and-footers) waits longer. The Markdown of one page (`page_markdown`) has that page's notes at its end.
 - **They are not Markdown footnotes** (`[^1]`): the mark in the body and the note are not matched.
 - Recognised text is never a marker: text of the page that imitates one gets a space after its bracket, as with [a figure's line](#figures-in-the-markdown), so that no page can forge it.
 
@@ -707,7 +719,7 @@ The same tables and findings are written to a spreadsheet by [`avikala tables`](
 
 ## What the Markdown is safe against
 
-Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers and page numbers are left out; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
+Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page numbers and [repeated headers and footers](#running-headers-and-footers) are left out, and those that are written are escaped as the body is; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
 
 It is **not** safe against:
 

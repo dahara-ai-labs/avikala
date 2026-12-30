@@ -9,6 +9,8 @@ import { html, render } from "../vendor/lit-html/lit-html.js";
  * @returns {Promise<boolean>} Whether it is to be done.
  */
 export function confirm({ head, text, action }) {
+  // A second press before the question was there asks nothing more.
+  if (document.querySelector("dialog.ask[open]")) return Promise.resolve(false);
   const dialog = document.createElement("dialog");
   dialog.className = "ask";
   dialog.setAttribute("aria-labelledby", "asked");

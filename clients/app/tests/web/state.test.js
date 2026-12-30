@@ -439,11 +439,49 @@ test("after a change no check stands for what was changed", () => {
       id: "changed",
       name: "What you changed",
       state: "could_not_run",
-      why: `Not run again since you changed it: ${READ.name.toLowerCase()}.`,
+      why: "The check that every part found was read did not run again on what you changed.",
     },
   ]);
   // Where none ran, that is said too.
-  assert.equal(sinceChanged([])[0].why, "No check has run on it.");
+  assert.equal(
+    sinceChanged([])[0].why,
+    "What you changed was not checked. No check has run on it.",
+  );
+});
+
+test("what did not run again after a change is named in plain words", () => {
+  const done = (id, name) => ({ id, name, state: "done" });
+  const checks = [
+    READ,
+    done("tables", NOT_RUN.name),
+    done("lost_column", "Whether a table may have lost a column"),
+    done("language_script", "Whether the text is in the script of the named language"),
+    done("statement", "Balances of a statement"),
+  ];
+  const why = (again, partly) => sinceChanged(checks, again, partly).at(-1).why;
+  const others =
+    "the check for a lost column, the check of the text’s script and " +
+    "the check “Balances of a statement”";
+
+  // Every change was checked again by the check of tables.
+  assert.equal(
+    why(true),
+    `${others[0].toUpperCase()}${others.slice(1)} did not run again on what you changed.`,
+  );
+  assert.equal(
+    why(false),
+    "The check that every part found was read, the check of tables’ shape and totals, " +
+      `${others} did not run again on what you changed.`,
+  );
+  // A table was checked again, and something else was changed too.
+  assert.equal(
+    why(false, true),
+    `The check that every part found was read, ${others} did not run again on what ` +
+      "you changed. The check of tables’ shape and totals did not run on all of " +
+      "what you changed.",
+  );
+  // Nothing is left to say where all that ran has run again.
+  assert.deepEqual(sinceChanged(checks.slice(0, 2), true), checks.slice(0, 2));
 });
 
 test("nothing is said to be without a problem, or dealt with, after a change", () => {
@@ -604,7 +642,7 @@ test("after a change a check that ran in part is among those not run again", () 
 
   assert.equal(
     added.why,
-    "Not run again since you changed it: whether a table may have lost a column.",
+    "The check for a lost column did not run again on what you changed.",
   );
 });
 
@@ -707,7 +745,7 @@ test("what was not checked reads as not checked, in sentences that each begin", 
     id: "changed",
     name: "What you changed",
     state: "could_not_run",
-    why: "No check has run on it.",
+    why: "The check for a lost column did not run again on what you changed.",
   };
   const said = verdict(read({ doubtful: 1 }, [reading, NOT_RUN, changed])).text;
 
@@ -715,7 +753,9 @@ test("what was not checked reads as not checked, in sentences that each begin", 
     said,
     "Not everything was checked: whether every part found was read. The reading " +
       "did not finish. Shape and stated totals of tables. The page was read whole. " +
-      "What you changed was not checked. No check has run on it. 1 doubtful.",
+      "The check for a lost column did not run again on what you changed. 1 doubtful.",
   );
+  // Said as it is, with no name of a check before it that would claim more.
+  assert.equal(missedHead(changed), "");
   assert.equal(missedHead(reading), "Not checked: whether every part found was read.");
 });

@@ -651,6 +651,12 @@ def test_a_table_that_looked_cut_off_no_longer_does_with_the_rows_added() -> Non
 
     assert _after([below], html) == ("gone", "gone")
     assert _after([above], html)[1] == "open"
+    # A row with nothing in it is none of those that may be missing.
+    for blank in (["", ""], ["", "  "]):
+        assert _after([added("p1-1", 5, blank)], html)[1] == "open"
+    # Nor does it take away from one that holds something.
+    both = [added("p1-1", 5, ["", ""]), added("p1-1", 5, ["", "3.00"], "a2")]
+    assert _after(both, html) == ("gone", "gone")
 
 
 def test_what_could_not_be_judged_stays_until_it_is_judged() -> None:

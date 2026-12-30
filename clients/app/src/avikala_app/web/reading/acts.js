@@ -6,6 +6,7 @@ import { answered, notSaved, ordering, unanswered } from "../corrections/held.js
 import { confirm } from "./confirm.js";
 
 /** @typedef {import("../types.js").Listed} Listed */
+/** @typedef {import("../types.js").DocumentShape} DocumentShape */
 
 const DELETE_ONE = {
   text: "The document, what was read on it and your corrections of it are removed from this computer. This cannot be undone.",
@@ -70,9 +71,28 @@ export async function askAgain(key, send, id, held, unsaved) {
   return whyNot(await act(key, send, "POST", `${documentPath(id)}/read`));
 }
 
-/** What is asked before a document is read again; `undefined` where there is
- * nothing to ask about. @param {Changes} found */
-export function beforeReading({ changes, left, unsaved, unknown }) {
+const REPLACES = "The new reading takes this one’s place.";
+const PART_WAY = "If it stops part way, only what it had read by then is there.";
+
+/**
+ * What is asked before a document is read again; `undefined` where there is
+ * nothing to ask about. A whole reading is not given up without a question.
+ *
+ * @param {Changes} found
+ * @param {"whole" | "in_part"} [finished] How the reading that goes ended:
+ *   nothing for one that did not come to its end.
+ */
+export function beforeReading(found, finished) {
+  const without = startsWithout(found, finished !== undefined);
+  if (!finished || (finished === "in_part" && !without)) return without;
+  return [REPLACES, without, PART_WAY].filter(Boolean).join(" ");
+}
+
+/** What a new reading would start without. A second reading that gives the same
+ * result to the letter is that result, with its corrections; after a finished one
+ * that may be so.
+ * @param {Changes} found @param {boolean} finished */
+function startsWithout({ changes, left, unsaved, unknown }, finished) {
   if (unknown)
     return "What you changed before could not be loaded, so it is not counted here. A new reading starts without it.";
   const all = changes + left;
@@ -88,10 +108,9 @@ export function beforeReading({ changes, left, unsaved, unknown }) {
     .filter(Boolean)
     .join(" and ");
   return [
-    `A new reading starts without ${what}.`,
-    all === 1
-      ? "It is listed for you afterwards."
-      : "They are listed for you afterwards.",
+    finished
+      ? `Unless it reads exactly as this one does, it starts without ${what}, which ${all === 1 ? "is" : "are"} then listed for you beside it.`
+      : `A new reading starts without ${what}. ${all === 1 ? "It is" : "They are"} listed for you afterwards.`,
     unsaved ? `Not all of this is saved: ${UNTIL}` : "",
   ]
     .filter(Boolean)
@@ -137,6 +156,26 @@ export function documentActs(options) {
     return found;
   }
 
+  // Whether a press of "Read it again" is still being dealt with.
+  let reading = false;
+
+  /** @param {DocumentShape} [finished] Where its reading came to its end. */
+  async function readAgain(finished) {
+    // What was changed stays with the reading that goes: it is asked about.
+    const found = await options.settled();
+    // A whole result that a later reading left in place counts as whole.
+    const ended =
+      finished?.findings.failed && !finished.kept_whole ? "in_part" : "whole";
+    const asked = beforeReading(found, finished && ended);
+    if (asked && !(await confirmReadAgain(asked))) return;
+    const answer = await act(key, send, "POST", `${documentPath(id)}/read`);
+    said.notice = whyNot(answer);
+    draw();
+    if (answer.kind !== "ok") return;
+    options.anew();
+    changed();
+  }
+
   return {
     said,
     /** The name of the document that is being read now, for one that waits. */
@@ -154,16 +193,16 @@ export function documentActs(options) {
       stop: () => {
         change("POST", `${documentPath(id)}/stop`);
       },
-      read: async () => {
-        // What was changed stays with the reading that goes: it is asked about.
-        const asked = beforeReading(await options.settled());
-        if (asked && !(await confirmReadAgain(asked))) return;
-        const found = await act(key, send, "POST", `${documentPath(id)}/read`);
-        said.notice = whyNot(found);
-        draw();
-        if (found.kind !== "ok") return;
-        options.anew();
-        changed();
+      read: async (finished) => {
+        // A second press while the first is on its way does nothing more: what it
+        // waits for may come only once the question of the first was answered.
+        if (reading) return;
+        reading = true;
+        try {
+          await readAgain(finished);
+        } finally {
+          reading = false;
+        }
       },
       remove: async () => {
         if (!(await confirmDelete(name()))) return;

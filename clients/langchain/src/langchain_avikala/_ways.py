@@ -16,6 +16,10 @@ from langchain_avikala._errors import NotRead
 from langchain_avikala._server import Auth, Server
 from langchain_avikala._sources import MAX_DOCUMENT_BYTES
 
+# Seconds after which a wait in the caller's thread looks up. On Windows, Ctrl-C
+# ends no wait that has no limit: it would be seen when the document was read.
+_LOOK_UP = 0.2
+
 
 class Way(Protocol):
     """Where the documents of one load are read."""
@@ -147,6 +151,8 @@ def _run_apart[T](step: Coroutine[Any, Any, T]) -> T:
     thread = threading.Thread(target=run, name="langchain-avikala-server", daemon=True)
     thread.start()
     try:
+        while not concurrent.futures.wait((done,), timeout=_LOOK_UP).done:
+            pass
         return done.result()
     except BaseException:
         if not done.done():  # The wait itself was ended.
@@ -156,4 +162,5 @@ def _run_apart[T](step: Coroutine[Any, Any, T]) -> T:
                     loop.call_soon_threadsafe(task.cancel)
         raise
     finally:
-        thread.join()
+        while thread.is_alive():
+            thread.join(_LOOK_UP)

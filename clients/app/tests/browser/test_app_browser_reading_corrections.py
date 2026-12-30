@@ -21,8 +21,8 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.test_app_browser_reading import drop
-from browser.viewer_support import open_document
-from document_support import STANDIN_READING, scripted
+from browser.viewer_support import open_document, screenshots, shoot
+from document_support import STANDIN_READING, a_page, scripted
 from engine_support import standin_engine
 from library_support import page as page_of
 from library_support import post, read, taken, until
@@ -229,8 +229,7 @@ def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
         page.get_by_role("button", name="Read it again").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text(
-            "A new reading starts without your 1 change. It is listed for you "
-            "afterwards."
+            "it starts without your 1 change, which is then listed for you beside it."
         )
         expect(dialog).not_to_contain_text("saved")
         dialog.get_by_role("button", name="Read it again").click()
@@ -326,7 +325,7 @@ def test_reading_again_asks_about_what_could_not_be_saved(
             again = page.get_by_role("button", name="Read it again")
             again.click()
             dialog = page.get_by_role("dialog")
-            expect(dialog).to_contain_text("starts without your 1 change.")
+            expect(dialog).to_contain_text("starts without your 1 change, which is")
             expect(dialog).to_contain_text("Not all of this is saved")
             # No letter does anything behind the question.
             for key in ("e", "a", "u"):
@@ -1110,3 +1109,34 @@ def test_a_change_saved_since_it_was_given_is_asked_about_all_the_same(
         expect(page.get_by_role("dialog")).to_have_count(0)
     assert tab.errors == []
     assert tab.violations() == []
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_a_whole_reading_with_a_change_says_what_a_new_one_does_to_it(
+    open_tab: Open, tmp_path: Path, browser_name: str, width: int
+) -> None:
+    folder = tmp_path / "kept"
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with(folder) as app:
+        content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+        id_ = taken(app, content)
+        read(app, id_)
+        page = open_document(tab, app, id_)
+        _choose_the_first_part(page)
+        _type(page, "Put right.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={id_}&view=one")
+
+        page.get_by_role("button", name="Read it again", exact=True).click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog.locator("p")).to_have_text(
+            "The new reading takes this one\u2019s place. Unless it reads exactly as "
+            "this one does, it starts without your 1 change, which is then "
+            "listed for you beside it. If it stops part way, only what it had "
+            "read by then is there."
+        )
+        shoot(tab, screenshots(browser_name, f"read-again-changed-{width}"))
+        dialog.get_by_role("button", name="Keep it").click()
+        assert _state(app, id_) == "finished"
+        assert _kept(app, id_) == ["Put right."]
+    _expected_refusals_only(tab)

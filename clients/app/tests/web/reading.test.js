@@ -369,8 +369,12 @@ test("where pictures go is said of the engine of this start", () => {
   assert.deepEqual(sentWords(stopped, HERE), { goes: null, went: null });
   assert.deepEqual(sentWords(sent, HERE), { goes: null, went: "old.example:1" });
   assert.deepEqual(sentWords(sent, THERE), { goes: THERE.host, went: "old.example:1" });
-  // Read to the end with nothing left to read again: only where it went.
-  assert.deepEqual(sentWords(sound, THERE), { goes: null, went: "old.example:1" });
+  // Read to the end, it can still be read again.
+  assert.deepEqual(sentWords(sound, THERE), {
+    goes: THERE.host,
+    went: "old.example:1",
+  });
+  assert.deepEqual(sentWords(sound, HERE), { goes: null, went: "old.example:1" });
   assert.deepEqual(sentWords(unsound, THERE).goes, THERE.host);
   // A sample is never read.
   assert.deepEqual(sentWords({ ...stopped, source: "recording" }, THERE), {

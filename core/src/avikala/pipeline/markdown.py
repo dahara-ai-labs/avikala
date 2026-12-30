@@ -1,9 +1,11 @@
 r"""Markdown from elements (C27).
 
-The Markdown is a pure function of the elements. Running headers, footers and
-page numbers are left out of it. The footnotes and side text of a page stand
-after its body, each with a marker before it (``shown_elements``). A figure has a
-line of its own that says its content was not read (``figure_lines``), and
+The Markdown is a pure function of the elements. A running header or footer is
+written where its words first stand at its height, and left out where a later
+page repeats them there; page numbers are left out. The footnotes and side text
+of a page stand after its body, each with a marker before it
+(``shown_elements``). A figure has a line of its own that says its content was
+not read (``figure_lines``), and
 recognised text cannot be taken for a line or a marker. Recognised text cannot add
 raw HTML or a link to it:
 
@@ -96,6 +98,47 @@ _FURNITURE_TYPES = frozenset(
 # Pictures of a page's header or footer: a logo, but also a seal or a signature at
 # a page's foot. Each has a line, and its lettering stays in the result (#308).
 FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
+
+_HEADINGS = frozenset({ElementType.TITLE, ElementType.SECTION_HEADING})
+
+# What a header or footer can stand between although a sentence may run over the
+# page there: nothing of it is directly beside them.
+_FLOATS = frozenset({ElementType.TABLE, ElementType.FIGURE, ElementType.CAPTION})
+
+# The furniture whose words the Markdown writes, once.
+_RUNNING = frozenset({ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER})
+
+# How far apart, as a fraction of the page's height, two headers or footers with
+# the same words may stand and still be a repeat.
+_SAME_HEIGHT = 0.02
+
+# Where a number in a header or footer is the page's own: right after a word for
+# a page or a sheet, or where it is all that the header or footer says, with
+# dashes or a total around it. Both are run on a text whose runs of space are one
+# space each, and neither takes time that grows with the square of it.
+_AFTER_PAGE_WORD = re.compile(
+    r"""
+    (?P<before>
+        (?<![^\W\d_])  # Not the end of a longer word.
+        (?: page | sheet | पृष्ठ | पेज | पन्ना | शीट | পৃষ্ঠা | পাতা | পেজ | শিট | শীট )
+        \ ?
+    )
+    (?P<number>\d+) (?= (?: / \d+ )? (?: [ |] | \Z ) )  # Not "1½", "1-4".
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+_WHOLE_NUMBER = re.compile(
+    r"""
+    \A (?P<before> (?P<dash>[-\u2013\u2014]?) \ ? )
+    (?P<number>\d+)
+    (?= (?: \ of \ \d+ )? \ ? (?P=dash) \Z )
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+# What stands for the page's own number in the words of a header or footer: a
+# character for private use, which no page prints.
+_OWN_NUMBER = "\ue000"
 
 # What can stand between the two halves of a sentence that runs on over a page:
 # what floats in the body, and the pictures of headers and footers.
@@ -237,24 +280,48 @@ def to_markdown(
 def shown_elements(elements: Iterable[Element]) -> list[Element]:
     """The elements that the Markdown can show, in the order it shows them.
 
-    That is the reading order, without running headers, footers and page numbers,
-    and with the footnotes and side text of each page after its body, before the
-    pictures of its footer. Where the last paragraph of a page runs on, they
-    wait until after the first paragraph of the next page, so that they do not
-    cut the sentence, and no longer: a page's notes come before the next page's.
+    That is the reading order, without page numbers and without the running
+    headers and footers that repeat an earlier page's, and with the footnotes
+    and side text of each page after its body, before its footer. Where the last
+    paragraph of a page runs on, they wait until after the first paragraph of the
+    next page, so that they do not cut the sentence, and no longer: a page's
+    notes come before the next page's. A header or footer waits longer where it
+    would cut a sentence (``_between_sentences``).
+
+    A header or footer repeats if the same words stand, at the same height, in
+    one of an earlier page that is shown (``_words``). So the elements of one
+    page alone have all of theirs.
     """
     ordered = sorted(elements, key=lambda element: element.reading_order)
     pages: list[tuple[list[Element], list[Element]]] = []  # The body and notes.
+    # The heights at which the words of each header and footer are shown.
+    heights: dict[str, list[float]] = {}
     for _, found in groupby(ordered, key=lambda element: element.page):
         body: list[Element] = []
         notes: list[Element] = []
+        here: list[tuple[str, float]] = []  # Not compared with their own page.
         for element in found:
             if _is_note(element):
                 notes.append(element)
+            elif _is_running(element):
+                words = _words(element)
+                _, top, _, bottom = element.bounding_box
+                middle = (top + bottom) / 2
+                # One that failed or is empty has no words that could repeat.
+                if words:
+                    if any(
+                        abs(middle - other) <= _SAME_HEIGHT
+                        for other in heights.get(words, ())
+                    ):
+                        continue
+                    here.append((words, middle))
+                body.append(element)
             elif _is_furniture_picture(element) or not is_furniture(
                 element.type, element.layout_label
             ):
                 body.append(element)
+        for words, middle in here:
+            heights.setdefault(words, []).append(middle)
         pages.append((body, notes))
 
     shown: list[Element] = []
@@ -276,12 +343,134 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
             held = notes
         else:
             end = len(body)
-            while end and body[end - 1].layout_label == "footer_image":
-                if not _is_furniture_picture(body[end - 1]):
-                    break
+            while end and _is_at_the_foot(body[end - 1]):
                 end -= 1
+            # A header is above the notes, wherever it was read.
+            while end < len(body) and body[end].type is ElementType.PAGE_HEADER:
+                if not _is_running(body[end]):
+                    break
+                end += 1
             shown += [*body[:end], *notes, *body[end:]]
-    return shown
+    return _between_sentences(shown)
+
+
+def _between_sentences(shown: list[Element]) -> list[Element]:
+    """``shown`` with each header and footer in a place where it cuts no
+    sentence, all else as it was.
+
+    A header or footer stands where no paragraph is before it, or no text after
+    it, or where the paragraph before it has ended and the text after it is on
+    the same page. It stands too where a table, a figure or a caption is
+    directly before it, and one of these or a heading directly after it, or
+    nothing: no sentence is on either side there. It never stands between the
+    paragraphs of two pages: a reader can write a full stop that the page does
+    not have, so no sign is trusted there. Else it waits, and those after it
+    wait with it.
+    """
+    # The page of the next text, and the next block, from each place on.
+    following: list[tuple[int | None, Element | None]] = []
+    page = block = None
+    for element in reversed(shown):
+        if _is_text(element):
+            page = element.page
+        if _is_block_of_body(element):
+            block = element
+        following.append((page, block))
+    following.reverse()
+
+    placed: list[Element] = []
+    waiting: list[Element] = []
+    last: Element | None = None  # The last paragraph, or other text no heading.
+    before: Element | None = None  # The last block, lines of furniture aside.
+    for element, (page, after) in zip(shown, following, strict=True):
+        free = (
+            last is None
+            or page is None
+            or (page == last.page and _has_ended(last))
+            or (
+                before is not None
+                and before.type in _FLOATS
+                and (after is None or after.type in _FLOATS | _HEADINGS)
+            )
+        )
+        # A page's notes stay above what waited.
+        if free and not _is_note(element):
+            placed += waiting
+            waiting = []
+        if _is_running(element) and (waiting or not free):
+            waiting.append(element)
+            continue
+        placed.append(element)
+        if _is_block_of_body(element):
+            before = element
+        if _is_text(element) and element.type not in _HEADINGS:
+            last = element
+    return placed + waiting
+
+
+def _is_text(element: Element) -> bool:
+    """Whether ``element`` is written as text of the body, in which a sentence can
+    stand: not what floats in it, not furniture and not a note."""
+    return (
+        element.type not in _BETWEEN_HALVES
+        and not _is_note(element)
+        and (
+            element.status is ElementStatus.FAILED or bool((element.text or "").strip())
+        )
+    )
+
+
+def _is_block_of_body(element: Element) -> bool:
+    """Whether ``element`` is written, and is no header's or footer's."""
+    return (
+        not _is_running(element)
+        and not _is_furniture_picture(element)
+        and (
+            element.type is ElementType.FIGURE
+            or element.status is ElementStatus.FAILED
+            or bool((element.text or "").strip())
+        )
+    )
+
+
+def _has_ended(element: Element) -> bool:
+    """Whether the text of ``element`` ends as a sentence does."""
+    end = (element.text or "").rstrip()[-_END_LOOKED_AT:]
+    return _AFTER_THE_END.sub("", end)[-1:] in _SENTENCE_ENDS
+
+
+def _is_running(element: Element) -> bool:
+    """Whether ``element`` is a running header or footer: words, not a picture
+    and not side text."""
+    return (
+        element.type in _RUNNING
+        and element.layout_label != "aside_text"
+        and not _is_furniture_picture(element)
+    )
+
+
+def _is_at_the_foot(element: Element) -> bool:
+    """Whether a page's notes can go before ``element`` at the end of its body."""
+    return _is_running(element) or (
+        element.layout_label == "footer_image" and _is_furniture_picture(element)
+    )
+
+
+def _words(element: Element) -> str:
+    """What a header or footer says, as it is compared with another: the text as
+    it is, its runs of space one space each, and the page's own number marked."""
+
+    def marked(found: re.Match[str]) -> str:
+        # No page has a number of ten digits, and `int` refuses very long ones.
+        digits = found["number"]
+        if len(digits) > 9 or int(digits) != element.page:
+            return found[0]
+        return found["before"] + _OWN_NUMBER
+
+    text = " ".join((element.text or "").split())
+    for pattern in (_AFTER_PAGE_WORD, _WHOLE_NUMBER):
+        text = pattern.sub(marked, text)
+    return text
 
 
 def write_markdown(
@@ -358,8 +547,9 @@ def _is_furniture_picture(element: Element) -> bool:
 
 def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
     """Whether an element of this type and label is of the page's furniture, not
-    of its body. The Markdown writes a footnote and side text after the body, and
-    of the picture of a header or footer a line, without its words; the rest it
+    of its body. The Markdown writes a footnote and side text after the body, of
+    the picture of a header or footer a line, without its words, and the words of
+    a running header or footer where no earlier page had them; page numbers it
     leaves out."""
     if layout_label == "aside_text":
         return True

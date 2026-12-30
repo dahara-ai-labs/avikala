@@ -1,6 +1,6 @@
 [project]
 name = "avikala"
-version = "0.7.1"
+version = "0.8.0"
 description = "Turn PDF, PNG and JPEG documents into Markdown and structured elements with small open-weight models you run yourself."
 readme = "README.md"
 license = "Apache-2.0"
@@ -36,7 +36,7 @@ dependencies = [
 [project.optional-dependencies]
 # `avikala app`. The app needs this package, so the two are released together,
 # each pinned to the other's version.
-app = ["avikala-app==0.7.1"]
+app = ["avikala-app==0.8.0"]
 # Tables to an Excel workbook (#301).
 excel = ["xlsxwriter>=3.3.7,<4"]
 

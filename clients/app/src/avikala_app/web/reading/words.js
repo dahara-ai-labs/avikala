@@ -47,10 +47,9 @@ export function sentWords(document, engine) {
   // While it is read, or waits to be, it is as the app that reads it kept it,
   // which may be another app on the folder, with another engine.
   if (live(state)) return { goes: stored ?? null, went: null };
-  // Whether there is a button that would read it.
-  const readable =
-    source === "library" && (state !== "finished" || document.findings.failed > 0);
-  const goes = readable && engine && !engine.on_this_computer ? engine.host : null;
+  // There is a button that would read it, for every one of the app's own.
+  const goes =
+    source === "library" && engine && !engine.on_this_computer ? engine.host : null;
   const went = stored && stored !== goes ? stored : null;
   return { goes, went };
 }
