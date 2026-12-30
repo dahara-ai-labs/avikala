@@ -128,6 +128,8 @@ const PROBLEMS = {
 };
 
 const PHONE = matchMedia("(max-width: 899px)");
+// Between the line at hand and the panel under it, for its ring.
+const AROUND_LINE = 6;
 const LOW = matchMedia("(max-height: 699px)");
 // The cell of what was read that a mark of "One at a time" is on.
 const MARKED_CELL = ".reading :is(td, th):is([data-kind], [data-gap])";
@@ -250,6 +252,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   let watches = [];
   /** @type {ResizeObserver | undefined} */
   let sizes;
+  /** @type {ResizeObserver | undefined} */
+  let panes;
   // The page on the screen, whose picture and whose neighbours' come first.
   let front = 1;
   /** @type {Set<number>} Pages asked to be drawn once more, until they are. */
@@ -1489,6 +1493,17 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       ribbon();
     });
     sizes.observe(one(".desk"));
+    // The panel grows as its pictures come and as more is said in it, and takes its
+    // room from the text: the line at hand stays above it, if it was in sight.
+    let high = one(".textpane").clientHeight;
+    panes = new ResizeObserver(([{ target }]) => {
+      const was = high;
+      high = target.clientHeight;
+      if (view !== "side" || high >= was || !lineSeen(was)) return;
+      keepLine();
+      ribbon();
+    });
+    panes.observe(one(".textpane"));
     document.addEventListener("keydown", keys, listen);
     container.addEventListener(
       "take-picture",
@@ -2448,6 +2463,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       const frame = node.matches("td, th") ? node.closest(".frame.tall") : null;
       bring(one(".texts"), /** @type {HTMLElement} */ (frame ?? node), 0.36);
       if (node.matches("td, th")) bringWithin(node);
+      keepLine();
     }
     const element = chosen && elementAt(chosen);
     if (from !== "page") {
@@ -2460,6 +2476,36 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     const to = hidden ? one(".dock h2") : node;
     if (hidden) to?.setAttribute("tabindex", "-1");
     to?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Bring the whole of the line that is at hand clear of the panel and of the headings
+   * over it: the one that is typed in, or else the marked one. No further than needed,
+   * and of one that does not fit, its start. A part that is no line of a table is
+   * brought only where it fits.
+   */
+  function keepLine() {
+    const pane = one(".texts");
+    const cell = pane.querySelector(".edit") ?? textNode();
+    const line = cell?.closest("tr") ?? cell;
+    if (!cell || !line) return;
+    const view = pane.getBoundingClientRect();
+    const found = line.getBoundingClientRect();
+    const top = view.top + heldOver(cell);
+    const under = found.bottom + AROUND_LINE - view.bottom;
+    if (line === cell && found.height > view.bottom - top) return;
+    if (under > 0) pane.scrollTop += Math.ceil(Math.min(under, found.top - top));
+    else if (found.top < top) pane.scrollTop -= Math.ceil(top - found.top);
+  }
+
+  /** Whether that line was in sight while the pane was `high`. @param {number} high */
+  function lineSeen(high) {
+    const pane = one(".texts");
+    const cell = pane.querySelector(".edit") ?? textNode();
+    if (!cell) return false;
+    const { top } = pane.getBoundingClientRect();
+    const found = (cell.closest("tr") ?? cell).getBoundingClientRect();
+    return found.top < top + high && found.bottom > top;
   }
 
   /** The height of the headings that are held over `node`, a cell below them.
@@ -3223,6 +3269,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       clearTimeout(looking);
       for (const observer of watches) observer.disconnect();
       sizes?.disconnect();
+      panes?.disconnect();
       pictures.close();
       render(nothing, container);
       document.title = "Avikala";

@@ -620,6 +620,114 @@ def test_on_a_phone_all_of_the_row_is_shown_while_it_is_typed_or_is_missing(
     _clean(tab)
 
 
+# How much of the line that is at hand, the one being typed or else the marked one, is
+# covered: above by the headings, and below by the panel. Nothing once it stands still.
+_COVERED = """() => {
+  const texts = document.querySelector(".texts");
+  const cell = texts.querySelector(".edit")
+    ?? texts.querySelector("[data-column][aria-current='true']")
+    ?? texts.querySelector(".part.chosen");
+  const line = (cell.closest("tr") ?? cell).getBoundingClientRect();
+  const pane = texts.getBoundingClientRect();
+  const head = cell.closest(".frame.held")?.querySelector("thead");
+  const over = Math.max(pane.top, head?.getBoundingClientRect().bottom ?? 0);
+  const under = document.querySelector(".dock").getBoundingClientRect().top;
+  return [Math.max(0, over - line.top), Math.max(0, line.bottom - under)];
+}"""
+
+
+def _line_is_whole(page: Page) -> None:
+    """All of it is in sight, and stays so while the panel still grows, as its
+    pictures come."""
+    stood = 0
+    covered: list[float] = []
+    for _ in range(120):
+        covered = page.evaluate(_COVERED)
+        stood = stood + 1 if max(covered) <= 1 else 0
+        if stood >= 12:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"covered above and below: {covered}")
+
+
+_WINDOWS = [(1280, 800), (1280, 720), (1440, 900), (1100, 760), (1440, 640), (390, 844)]
+
+
+@pytest.mark.parametrize(("width", "height"), _WINDOWS)
+def test_the_marked_line_is_whole_above_the_panel_at_every_mark(
+    open_tab: Open, width: int, height: int
+) -> None:
+    tab = open_tab(width=width, height=height)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement")
+        expect(page.locator(".dock h2")).to_contain_text("need a look")
+        for at in range(1, 5):
+            page.keyboard.press("j")
+            expect(page.locator(".dock .walk .at")).to_have_text(f"{at} of 4")
+            _line_is_whole(page)
+    _clean(tab)
+
+
+@pytest.mark.parametrize(("width", "height"), _WINDOWS)
+def test_the_line_of_a_link_s_mark_is_whole_above_the_panel(
+    open_tab: Open, width: int, height: int
+) -> None:
+    tab = open_tab(width=width, height=height)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=2.1")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _line_is_whole(page)
+        page.keyboard.press("e")
+        expect(page.get_by_role("textbox").first).to_be_focused()
+        _line_is_whole(page)
+    _clean(tab)
+
+
+@pytest.mark.parametrize("height", [1000, 900, 800, 760])
+def test_a_line_three_lines_high_is_whole_above_a_panel_with_much_to_say(
+    open_tab: Open, tmp_path: Path, height: int
+) -> None:
+    made = _grid("p1-0", 24, 3, {}, headers=1, box=(0.05, 0.1, 0.95, 0.9))
+    for cell in made["blocks"][0]["table"]["cells"]:
+        if cell["column"] == 2 and cell["row"] > 1:
+            cell["text"] = "A payment to one with a very long name, for much. " * 3
+    marks = [
+        finding(f"f{row}", "doubtful", element="p1-0", block=1, rows=[row], columns=[3])
+        for row in (5, 13, 24)
+    ]
+    for mark in marks:
+        mark["reason"] = "The figures of this line do not agree with one another. " * 3
+    tab = open_tab(width=1280, height=height)
+    with running(samples=recording(tmp_path, [([made], marks)])) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        for at in range(1, 4):
+            page.keyboard.press("j")
+            expect(page.locator(".dock .walk .at")).to_have_text(f"{at} of 3")
+            _line_is_whole(page)
+    _clean(tab)
+
+
+def test_what_a_person_scrolled_away_from_is_not_brought_back(open_tab: Open) -> None:
+    """As the panel changes its height the line is kept where it was in sight."""
+    tab = open_tab(width=1280, height=800)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=2.1")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _line_is_whole(page)
+        page.evaluate("document.querySelector('.texts').scrollTop = 0")
+        page.wait_for_timeout(200)
+        # As a longer word in the panel would.
+        page.evaluate(
+            "document.querySelector('.dock .reason').style.paddingBottom = '40px'"
+        )
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.querySelector('.texts').scrollTop") == 0
+
+
 # Whether what has the focus is an entry of the list, in sight, that holds ``words``.
 _AT = """(words) => {
   const held = document.activeElement;
