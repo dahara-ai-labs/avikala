@@ -36,7 +36,7 @@
 
 <sub>The app reading a made-up invoice on an Apple M6; the reading is played back faster than it ran. The invoice's own total is wrong, so the mark is right. [How this was recorded](docs/assets/README.md).</sub>
 
-> **Version 0.8.0 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it.
+> **Version 0.8.1 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it. Version 0.8.0 is on GitHub alone: it was not published to PyPI.
 
 ---
 
@@ -474,12 +474,12 @@ The aim is the lowest measured cost per accurately read page among open self-hos
 ## 09 · Status
 
 > <!-- gen:status -->
-> **Where it stands, 2026-12-30.** Milestones 1 to 4, 7 to 9 and 16 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`, `v0.8.0`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), and milestone 15, Decisions (track A), are current.
+> **Where it stands, 2026-12-30.** Milestones 1 to 4, 7 to 9 and 16 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`, `v0.8.1`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), and milestone 15, Decisions (track A), are current.
 > <!-- /gen:status -->
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/milestones-dark.svg">
-  <img alt="Figure 7, status by milestone as of 2026-12-30: 8 of 16 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: done (v0.8.0). Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
+  <img alt="Figure 7, status by milestone as of 2026-12-30: 8 of 16 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: done (v0.8.1). Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
 </picture>
 
 The app, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/daharalabs/avikala/milestones) are the live record.
