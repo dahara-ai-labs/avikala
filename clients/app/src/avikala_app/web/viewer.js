@@ -4,7 +4,16 @@
 // (C321). Choosing on either side shows the other at once, and never opens anything.
 // The view keeps what is chosen and which mark is at hand, for both views.
 
-import { appCommand, ask, documentPath, fetchPicture, sameAgain } from "./api.js";
+import {
+  appCommand,
+  ask,
+  documentPath,
+  fetchPicture,
+  forgets,
+  forgotten,
+  NOT_TO_BE_SAVED,
+  sameAgain,
+} from "./api.js";
 import "./corrections/actions.js";
 import { correcting } from "./corrections/controller.js";
 import { elementChecked } from "./corrections/dealt.js";
@@ -845,11 +854,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
               <p class="lead">The app holds no such document. It may have been started again with another.</p>`
           : html`<h1>Stopped.</h1>
               <p class="lead">The app does not answer. ${
-                notSaved().length
-                  ? html`What you changed is not saved yet, and is only in this tab.
+                notSaved().length && forgets()
+                  ? NOT_TO_BE_SAVED
+                  : notSaved().length
+                    ? html`What you changed is not saved yet, and is only in this tab.
                       Start the app again with <code>${sameAgain()}</code> and paste
                       the address it prints into this tab.`
-                  : html`Run ${appCommand()} again, and open the address it prints.`
+                    : html`Run ${appCommand()} again, and open the address it prints.`
               }</p>`,
       );
       return;
@@ -992,7 +1003,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         </div>
         <div class="place" data-place="remote">${place("remote", { document: opened, engine }, given)}</div>
         <div class="place" data-place="views">${place("views", opened, given)}</div>
-        ${lost ? html`<p class="lost" role="alert">${saidLost(opened)}</p>` : nothing}
+        ${lost ? html`<p class="lost" role="alert">${saidLost()}</p>` : nothing}
         ${opened.given_again && !againClosed ? keptLine(opened) : nothing}
         ${fixes.trouble()}
         <div class="rest">
@@ -1204,19 +1215,17 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** What is said of an app that no longer answers. A start of the app has a
    * key of its own, so this page does not go on by itself; what is not saved is
-   * only in this tab, and is saved once the new address is opened in it.
-   * @param {DocumentShape} opened */
-  function saidLost(opened) {
+   * only in this tab, and is saved once the new address is opened in it. */
+  function saidLost() {
     const unsaved = fixes.unsaved();
+    if (forgets()) return forgotten(lost === "no_key", unsaved);
     if (lost === "no_key") {
       return unsaved
         ? "The app was started again, and this page's key is from before. What you changed is not saved yet, and is only in this tab: paste the address that the app printed into this tab."
         : "The app was started again, and this page's key is from before. Open the address it printed; what you see here is all this page can show.";
     }
-    const command =
-      opened.source === "opened"
-        ? `${appCommand()} DOCUMENT --result RESULT.json`
-        : appCommand();
+    // The server wrote a document that it was given into the command.
+    const command = appCommand();
     return unsaved
       ? html`The app has stopped. What you changed is not saved yet, and is only in this
           tab. To save it, start the app again in a terminal with

@@ -171,9 +171,10 @@ class Answer:
     partly: bool = False
     """It looked at some of what it should have: ``could_not_run`` says at what
     not."""
-    stated: tuple[int, int, int, int] | None = None
+    stated: tuple[int, int, int, int, int] | None = None
     """Of the check of tables: how many stated totals add up, are marked and
-    could not be judged, and how many tables hold figures. ``None``: not said."""
+    could not be judged, how many tables hold figures, and of how many of these
+    no total was recognised. ``None``: not said."""
 
 
 @dataclass(frozen=True)
@@ -831,7 +832,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     found: list[Found] = []
     unread = read = 0
     totals: Counter[TotalAnswer] = Counter()
-    figured = 0
+    figured = unsummed = 0
     with_rows: set[tuple[int, str]] = set()
     for grid in subject.tables:
         checked = None
@@ -852,7 +853,11 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
             continue
         read += 1
         totals.update(total.answer for total in checked.totals)
-        figured += _holds_figures(grid.table)
+        figures = _figures_by_column(grid.table)
+        figured += bool(figures)
+        # Beside tables that are summed, only one with figures under one another
+        # is said to have been left: a single figure has no sum.
+        unsummed += not checked.totals and max(figures.values(), default=0) > 1
         found += _of_shape(grid, checked)
         found += _of_totals(grid, grid.table, checked)
 
@@ -865,36 +870,46 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
         totals[TotalAnswer.DOES_NOT_HOLD],
         totals[TotalAnswer.NOT_JUDGED],
         figured,
+        unsummed,
     )
     why = " ".join(not_looked_at) or None
     return Answer(found, why, partly=read > 0, stated=stated)
 
 
-def _holds_figures(table: Table) -> bool:
-    """Whether a cell below the headings, past the first column, is a figure, in
-    the digits of any script: of a table of them, that no total was recognised
-    is to be said."""
+def _figures_by_column(table: Table) -> Counter[int]:
+    """How many cells below the headings are figures, in each column past the
+    first, in the digits of any script: of a table of them, that no total was
+    recognised is to be said."""
+    found: Counter[int] = Counter()
     for row in range(table.header_rows, table.row_count):
         for column in range(1, table.column_count):
             if (cell := table.at(row, column)) is None:
                 continue
             digits = sum(one.isdecimal() for one in cell.text)
-            if digits > sum(one.isalpha() for one in cell.text):
-                return True
-    return False
+            found[column] += digits > sum(one.isalpha() for one in cell.text)
+    return +found
 
 
 # What is said where no sums could be checked for want of a recognised total.
 _NO_TOTAL = "No stated total was recognised in its tables, so no sums were checked."
 
 
+def _unsummed(tables: int) -> str:
+    """The same where totals were recognised in other tables."""
+    theirs = "its" if tables == 1 else "their"
+    return (
+        f"In {tables:,} of its tables with figures no stated total was recognised, "
+        f"so {theirs} sums were not checked."
+    )
+
+
 # How the name of the check of tables begins where it found stated totals.
 COUNTED = "Shape of tables and their stated totals ("
 
 
-def name_by_totals(stated: tuple[int, int, int, int]) -> str:
+def name_by_totals(stated: tuple[int, int, int, int, int]) -> str:
     """The name of the check of tables, by what it did with stated totals."""
-    holds, marked, unjudged, _ = stated
+    holds, marked, unjudged, _, _ = stated
     came_to = [
         f"{count:,} {one if count == 1 else many}"
         for count, one, many in (
@@ -1142,12 +1157,14 @@ class Checker:
                 continue
             name = name_by_totals(stated)
             states[check.id] = states[check.id].model_copy(update={"name": name})
-            if not any(stated[:3]) and stated[3]:
+            figured, unsummed = stated[3:]
+            none = not any(stated[:3])
+            if figured if none else unsummed:
                 states["totals"] = CheckShape(
                     id="totals",
                     name="Sums of stated totals",
-                    state="could_not_run",
-                    why=_NO_TOTAL,
+                    state="could_not_run" if none else "incomplete",
+                    why=_NO_TOTAL if none else _unsummed(unsummed),
                 )
         at_of = {identifier: at for at, identifier in enumerate(states)}
         all_found += (

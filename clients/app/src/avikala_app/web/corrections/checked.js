@@ -62,6 +62,21 @@ export function rechecks({ send, key, id, changed }) {
   }
 
   return {
+    /** The answered marks that are no more, as the app says now; none where it
+     * cannot be asked. @returns {Promise<string[]>} */
+    async gone() {
+      try {
+        const answer = await send(path, {
+          headers: { Authorization: `Bearer ${key()}` },
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        });
+        const said = answer.status === 200 ? await answer.json() : undefined;
+        return Array.isArray(said?.gone) ? said.gone : [];
+      } catch {
+        return [];
+      }
+    },
     /** Ask, if what is saved as `stamp` is to be checked and has not been.
      * @param {Stamp} stamp @param {Entry[]} entries */
     follow(stamp, entries) {

@@ -185,6 +185,26 @@ export async function act(key, send, method, path) {
   }
 }
 
+/** Whether the app was started to keep nothing once it stops, as the server
+ * wrote it into the page. */
+export const forgets = () =>
+  globalThis.document
+    ?.querySelector('meta[name="avikala-app-keeps"]')
+    ?.getAttribute("content") === "until_stopped";
+
+/** What is said where the app cannot come back to what is not saved. */
+export const NOT_TO_BE_SAVED =
+  "The app was started with --forget, so what it held is removed with it, and what you changed cannot be saved. Copy what you need from this page before you close it.";
+
+/** What is said of such an app that no longer answers, of what this page shows.
+ * @param {boolean} another Whether it is another start that answers.
+ * @param {boolean} unsaved */
+export function forgotten(another, unsaved) {
+  if (unsaved) return NOT_TO_BE_SAVED;
+  const gone = another ? "The app was started again" : "The app has stopped";
+  return `${gone}. It was started with --forget, so what you see here is all that is left of it.`;
+}
+
 /** How to start the app again so that this tab can go on with it: on its own
  * port, which only this page's address has, and with no tab of its own, as the
  * printed address is to be pasted into this one. */

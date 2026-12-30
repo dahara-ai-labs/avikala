@@ -426,6 +426,9 @@ def _lower(name: str) -> str:
 
 
 _NO_TOTAL_AS_READ = "No stated total was recognised in its tables as they were read."
+_UNSUMMED_AS_READ = (
+    "In some of its tables no stated total was recognised as they were read."
+)
 
 
 def _missed(check: Check, *, changed: bool) -> str:
@@ -433,7 +436,10 @@ def _missed(check: Check, *, changed: bool) -> str:
     the file holds what a person changed."""
     if check.id == "totals":
         # A change may have made a total recognisable.
-        return _NO_TOTAL_AS_READ if changed else check.why or ""
+        as_read = (
+            _UNSUMMED_AS_READ if check.state == "incomplete" else _NO_TOTAL_AS_READ
+        )
+        return as_read if changed else check.why or ""
     # The check of what was read says what is so, and would read as the opposite.
     reading = check.id == "reading"
     name = "whether every part found was read" if reading else _lower(check.name)

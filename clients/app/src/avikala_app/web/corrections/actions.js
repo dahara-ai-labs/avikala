@@ -17,6 +17,7 @@ const button = (words, run, mark = nothing, look = "button") =>
 // What is said of a change just made: that it is kept only once it is.
 export const DONE = {
   kept: "The change is kept. It was not checked.",
+  back: "It is as it was read again: no change of yours is kept there.",
   checking: "The change is kept. Its table is being checked again…",
   holds: "The change is kept. Checked again: the figures add up.",
   fails:
@@ -34,7 +35,8 @@ function actions(desk) {
   if (!at) return nothing;
   if (at.editing)
     return html`${button("Save", at.save, hint(desk, "Enter"), "button main")}
-      ${button("Leave as it was", at.leave, hint(desk, "Esc"))}`;
+      ${button("Leave as it was", at.leave, hint(desk, "Esc"))}
+      ${at.lines ? html`<p class="quiet small">Shift + Enter makes a new line.</p>` : nothing}`;
   const { change, row, right, undo, redo, takeOut, putBack } = at.offers;
   const main = at.done ? "button" : "button main";
   // Below the text it is said at the panel's foot, in a place of its own.

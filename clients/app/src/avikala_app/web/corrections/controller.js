@@ -33,7 +33,16 @@ import {
   setNote,
   take,
 } from "./held.js";
-import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
+import {
+  about,
+  addRow,
+  changeRow,
+  correctionAt,
+  lookAt,
+  put,
+  removeRow,
+  touches,
+} from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
 
@@ -127,8 +136,9 @@ export function correcting({ send, key, id, host }) {
   // How many entries of the note the app had not kept, when last looked.
   let refusals = noteOf(id)?.refused.length ?? 0;
   let announced = false;
-  /** @type {{ element: string, block: number, table: boolean } | undefined} The
-   *   part that was changed last, and whether it was a cell or a row. */
+  /** @type {{ element: string, block: number, table: boolean, back?: boolean } |
+   *   undefined} The part that was changed last, whether it was a cell or a row,
+   *   and whether what was read was typed back. */
   let last;
   /** @type {WeakMap<PageShape, { entries: Entry[],
    *   again: import("../types.js").Checked | undefined, page: PageShape }>} */
@@ -283,6 +293,7 @@ export function correcting({ send, key, id, host }) {
   /** What became of the change just made, once it is kept.
    * @returns {keyof typeof DONE} */
   function outcome() {
+    if (last?.back) return "back";
     const stamp = kept?.stamp();
     if (!last?.table || !stamp) return "kept";
     const found = checkedNow();
@@ -457,7 +468,8 @@ export function correcting({ send, key, id, host }) {
     editing = null;
     const { element, block, cell, row, values, was } = made;
     let made_ = false;
-    last = { element, block, table: Boolean(row || cell) };
+    // Whether what was typed is what was read, so that nothing of it is kept.
+    let back = false;
     if (row) {
       const texts = values.map((value) => value.trim());
       if (texts.some(Boolean)) {
@@ -476,7 +488,12 @@ export function correcting({ send, key, id, host }) {
     } else if (values.join("\n") !== was) {
       const value = cell ? values[0].trim() : values[0];
       made_ = make(rewritten(made, value), { where: made.where });
+      const place = cell
+        ? { element, block, row: cell.row, column: cell.column }
+        : { element, block };
+      back = made_ && cell?.added === undefined && !correctionAt(entries(), place);
     }
+    last = { element, block, table: Boolean(row || cell), back };
     done = made_ && !quiet;
     announced = false;
     host.redraw();
@@ -585,6 +602,12 @@ export function correcting({ send, key, id, host }) {
       ? {
           offers: offered(),
           editing: editing !== null,
+          // A text is typed in a field of several lines, a cell in one line.
+          lines: Boolean(
+            editing &&
+              (editing.long?.some(Boolean) ||
+                !(editing.cell || editing.row || editing.caption)),
+          ),
           done: done ? progress() : /** @type {const} */ (false),
           change,
           addRow: addBefore,
@@ -917,15 +940,22 @@ export function correcting({ send, key, id, host }) {
       done = false;
       await kept?.retry();
       await kept?.settled();
+      // A mark that a later change took is not one that was left as read. Asked
+      // first, so that what is counted below is what stands as it is counted.
+      const answered = entries().some((one) => "finding" in one);
+      const gone = new Set(answered ? await again.gone() : []);
       const onDisk = kept ? await kept.onDisk() : [];
       const all = new Map(
         [...(onDisk ?? []), ...entries()].map((one) => [about(one), one]),
       );
-      const left = [...all.values()].filter((one) => "finding" in one).length;
+      const answers = [...all.values()].flatMap((one) =>
+        "finding" in one ? [one.finding] : [],
+      );
+      const left = answers.filter((one) => !gone.has(one)).length;
       return {
         unsaved: pending().length > 0,
         unknown: onDisk === null || kept?.state.status === "unread",
-        changes: all.size - left,
+        changes: all.size - answers.length,
         left,
       };
     },

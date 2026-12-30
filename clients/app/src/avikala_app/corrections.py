@@ -462,6 +462,19 @@ class Corrections:
 
     def __init__(self, keep: Keep) -> None:
         self._keep = keep
+        # Of each reading that was checked again, at which revision, the answered
+        # marks that are no more: known only while the app runs.
+        self._went: dict[tuple[str, str], tuple[int, frozenset[str]]] = {}
+
+    def note_gone(self, read: AsRead, revision: int, gone: frozenset[str]) -> None:
+        """Keep, for as long as the app runs, which answered marks are no more at
+        this revision of the file."""
+        self._went[read.document, read.result] = (revision, gone)
+
+    def gone(self, read: AsRead, revision: int) -> frozenset[str]:
+        """Those, where the check ran at this revision of the file."""
+        noted, gone = self._went.get((read.document, read.result), (0, frozenset()))
+        return gone if noted == revision else frozenset()
 
     def kept(self, read: AsRead) -> CorrectionsFile:
         """The file of this reading, an empty one where there is none;
@@ -889,13 +902,21 @@ def _changed_in_part(read: AsRead, entries: Sequence[Entry]) -> set[str]:
     return found
 
 
+def _of_a_table(entry: Entry) -> bool:
+    """Whether it can change what the check of a table finds."""
+    return isinstance(entry, RowAdded) or (
+        isinstance(entry, Correction) and entry.place.row is not None
+    )
+
+
 def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Listed:
     """``listed`` with what a person has changed and answered, where anything;
     where the file cannot be read, a check that says so."""
     if corrections.behind(read.document, read.result):
         listed = listed.model_copy(update={"earlier": True})
     try:
-        entries = corrections.shown(read).corrections
+        file = corrections.shown(read)
+        entries = file.corrections
     except RefusedError:
         unread = Check(
             id="corrections",
@@ -908,9 +929,15 @@ def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Liste
         return listed
     looked = [entry.finding for entry in entries if isinstance(entry, LookedAt)]
     # A mark that was answered after a part of what it names was changed is not one
-    # that was left as read.
-    in_part = _changed_in_part(read, entries)
-    left = sum(finding not in in_part for finding in looked)
+    # that was left as read, and nor is one that a later change took.
+    apart = _changed_in_part(read, entries) | corrections.gone(read, file.revision)
+    if not any(_of_a_table(entry) for entry in entries):
+        # Then the check gives no mark of its own: an answer to one is of a change
+        # that was taken back.
+        apart |= set(looked) - {
+            mark.id for page in read.pages for mark in page.findings
+        }
+    left = sum(finding not in apart for finding in looked)
     answered = Answered(changed=len(entries) - len(looked), left=left)
     return listed.model_copy(update={"corrected": answered})
 

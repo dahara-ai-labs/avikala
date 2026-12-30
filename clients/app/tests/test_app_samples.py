@@ -309,5 +309,6 @@ def test_a_sample_says_of_its_totals_what_the_app_would(folder: str) -> None:
     assert checks["tables"]["name"] == findings.name_by_totals(said.stated)
     # A made-up check of its own sums is what keeps the statement from saying
     # that none were checked.
-    unsummed = not any(said.stated[:3]) and folder != "statement"
-    assert ("totals" in checks) is bool(unsummed and said.stated[3])
+    *totals, figured, without = said.stated
+    unsummed = figured if not any(totals) else without
+    assert ("totals" in checks) is bool(unsummed and folder != "statement")

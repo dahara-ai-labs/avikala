@@ -26,6 +26,7 @@ const LIST = [
   ["Next part, part before", ["↓", "↑"]],
   ["Cell to cell in a table", ["←", "→"]],
   ["Choose", ["Enter"]],
+  ["New line while typing a text", ["⇧Enter"]],
   ["Close, or let go", ["Esc"]],
 ];
 

@@ -8,6 +8,7 @@ import {
   expectation,
   FROM_BEFORE,
   fillsPage,
+  foundIn,
   kindOf,
   NOT_CHECKED,
   REST_AS_READ,
@@ -247,7 +248,7 @@ function ofMark(told, finding) {
     ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
     ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
-    ${dealt ? html`<p class="note">That is what was found in what was read.</p>` : nothing}
+    ${dealt ? html`<p class="note">${foundIn(finding)}</p>` : nothing}
     ${notes(told)}
     ${notRun(told)}
     ${unjudgedToo(desk, "note")}

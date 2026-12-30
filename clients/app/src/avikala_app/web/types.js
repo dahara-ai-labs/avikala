@@ -247,6 +247,7 @@
  * @property {number} revision Of the corrections that were checked.
  * @property {{ element: string, block: number }[]} tables
  * @property {CheckedFinding[]} findings
+ * @property {string[]} [gone] The IDs of answered marks that a later change took.
  *
  * @typedef {object} Line One thing a file says of itself.
  * @property {"failed" | "doubtful" | "does_not_add_up" | "could_not_be_judged"

@@ -651,6 +651,8 @@ class Checked(Shape):
     """Of the corrections file that was checked."""
     tables: list[CheckedTable]
     findings: list[CheckedFinding]
+    gone: list[str] | None = None
+    """The IDs of answered marks that are no more: a later change took them."""
 
 
 class UnreadPart(Shape):

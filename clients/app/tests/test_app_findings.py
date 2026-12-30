@@ -1179,3 +1179,41 @@ def test_a_document_with_no_table_of_figures_says_nothing_of_totals(
     assert _said_of_tables(document) == [
         {"id": "tables", "name": "Shape of tables", "state": "done"}
     ]
+
+
+@pytest.mark.parametrize(
+    ("others", "said"),
+    [
+        (
+            1,
+            "In 1 of its tables with figures no stated total was recognised, so "
+            "its sums were not checked.",
+        ),
+        (
+            2,
+            "In 2 of its tables with figures no stated total was recognised, so "
+            "their sums were not checked.",
+        ),
+    ],
+)
+def test_a_table_left_unsummed_beside_one_that_is_summed_is_said(
+    tmp_path: Path, others: int, said: str
+) -> None:
+    summed = _table(*_GOODS, ("Total", "36.50"))
+    unsummed = [
+        _table(*_GOODS, ("কুল", "99.00"))
+        | {"id": f"p1-{number}", "reading_order": 1000 + number}
+        for number in range(2, 2 + others)
+    ]
+    # A single figure has no sum, and its table is not said to have been left.
+    single = _table(("Item", "Amount"), ("Due", "12.00")) | {
+        "id": "p1-9",
+        "reading_order": 1009,
+    }
+    document, _ = _findings(tmp_path, summed, *unsummed, single)
+
+    name = "Shape of tables and their stated totals (1 adds up)"
+    assert _said_of_tables(document) == [
+        {"id": "tables", "name": name, "state": "done"},
+        _SUMS | {"state": "incomplete", "why": said},
+    ]
