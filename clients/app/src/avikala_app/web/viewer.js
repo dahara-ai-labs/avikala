@@ -148,9 +148,10 @@ const counted = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
  * @param {typeof fetch} options.send
  * @param {() => void} options.noKey The key is refused.
  * @param {Asked} options.asked
+ * @param {() => void} options.reopen Open the document anew, the page staying.
  * @returns {{ leave: () => void, show: (asked: Asked) => void }}
  */
-export function openViewer({ container, id, key, send, noKey, asked }) {
+export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   const leaving = new AbortController();
   const listen = { signal: leaving.signal };
   /** @type {DocumentShape | undefined} */
@@ -303,6 +304,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         turn += 1;
       },
       going: () => going,
+      reopen,
     },
   });
 

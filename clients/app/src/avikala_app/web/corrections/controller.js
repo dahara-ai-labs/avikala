@@ -97,6 +97,7 @@ const madeAt = new WeakMap();
  * @property {() => void} stay Drop a move that was asked for and has not arrived.
  * @property {() => Promise<boolean> | null} going The move that is under way, which
  *   resolves to whether the window got there; `null` where it is where it shows.
+ * @property {() => void} reopen Open the document anew, the page staying.
  */
 
 /** @param {Element | undefined} element @param {number | undefined} block */
@@ -913,7 +914,12 @@ export function correcting({ send, key, id, host }) {
     if (state.status === "stale")
       return said(
         html`${message} ${lines()}`,
-        button("Load again", () => location.reload()),
+        // What is not saved is noted, as where the app says it was read anew, and
+        // the page stays, so that the note does.
+        button("Load again", () => {
+          reset();
+          host.reopen();
+        }),
       );
     // Not where it was this window that deleted it.
     if (state.status === "deleted" && !isOrdered(id))
