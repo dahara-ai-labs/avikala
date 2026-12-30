@@ -48,8 +48,10 @@ def local(served: FileServer, tmp_path: Path) -> Generator[Local]:
 
 
 @pytest.fixture
-def engines(local: Local, monkeypatch: pytest.MonkeyPatch) -> Generator[Engines]:
-    """The engines that are started, of which a test may leave none."""
+def stand_ins(local: Local, monkeypatch: pytest.MonkeyPatch) -> Generator[Engines]:
+    """The stand-ins in place of this computer's engine and layout model, and the
+    engines that are started, of which a test may leave none. A test that starts
+    none can ask for these on Windows too."""
     watched = Engines(local)
     monkeypatch.setattr(_engine, "installed", lambda: (local, everywhere()))
     monkeypatch.setattr(engine, "running", watched.running)
@@ -57,3 +59,13 @@ def engines(local: Local, monkeypatch: pytest.MonkeyPatch) -> Generator[Engines]
         monkeypatch.delenv(name, raising=False)
     yield watched
     within(30, watched.assert_none_left)
+
+
+@pytest.fixture
+def engines(stand_ins: Engines) -> Engines:
+    """``stand_ins``, for a test that starts the stand-in engine or has the loader
+    take this computer for one that could."""
+    if sys.platform == "win32":
+        # The pipeline asks such a computer for its memory as POSIX tells it.
+        pytest.skip("there is no local engine for Windows, nor a stand-in for it")
+    return stand_ins

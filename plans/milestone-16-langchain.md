@@ -143,7 +143,7 @@ A table on page 7 that may have lost a column, in element mode:
 
 **No amendment of [ADR 0005](../docs/adr/0005-licence-and-terms-constraints.md) is needed.** Its first amendment allows an unmodified dependency under the MPL-2.0, which `meteorjson` is; `NOTICE` records it.
 
-**CI gets no new job.** The tests run in the `python` job's shard `rest`, on Linux, those of the engine's ends also in the MCP tool's job on macOS, where alone the local engine runs, and the wheel in the job `packages`. Changes to `uv.lock` and to the workflow run every job once: they go in one push each. Windows is not covered, and the documentation says so.
+**CI gets no new job.** The tests run in the `python` job's shard `rest`, on Linux, those of the engine's ends also in the MCP tool's job on macOS, where alone the local engine runs, and the wheel in the job `packages`. Added on 2026-12-30: on Windows the tests that need no local engine run in the MCP tool's job; `contract-api` reads through the API and the worker, with the simulator as the recogniser; and `kubernetes-gateway` reads through the gateway over TLS with an API key. Changes to `uv.lock` and to the workflow run every job once: they go in one push each. Not covered, as the documentation says: a server on Modal, and reading on Windows itself, which is not there yet.
 
 ## 16.2 The package, its pieces, and reading on this computer
 
