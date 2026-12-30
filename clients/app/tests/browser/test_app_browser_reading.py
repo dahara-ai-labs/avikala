@@ -1880,3 +1880,56 @@ def test_one_document_of_one_s_own_stands_under_its_heading(
             words = page.evaluate(_AT, "main.cover h1")
             assert above["left"] >= words["right"] or above["top"] >= words["bottom"]
     assert tab.errors == []
+
+
+_PLAIN_TO_SEE = """(node) => {
+  let seen = 1;
+  for (let at = node; at; at = at.parentElement)
+    seen *= Number(getComputedStyle(at).opacity);
+  const { width, height } = node.getBoundingClientRect();
+  return { seen, width, height };
+}"""
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_delete_is_always_to_be_seen_at_each_document(
+    open_tab: Open, width: int
+) -> None:
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with() as app:
+        _own(app, 3)
+        page = home(tab, app)
+        shelf = page.get_by_role("region", name="Your documents")
+        page.mouse.move(2, 2)
+        for at in range(3):
+            button = shelf.get_by_role("button", name=f"Delete own-{at}.pdf")
+            expect(button).to_have_count(1)
+            found = button.evaluate(_PLAIN_TO_SEE)
+            assert found["seen"] == 1
+            least = 44 if width == 390 else 28
+            assert min(found["width"], found["height"]) >= least
+            # Beside its document's name, and not over it.
+            name = (
+                shelf.locator("li").filter(has_text=f"own-{at}.pdf").locator("strong")
+            )
+            apart = button.evaluate(
+                """(button, name) => {
+              const range = document.createRange();
+              range.selectNodeContents(name);
+              const sign = button.querySelector("svg").getBoundingClientRect();
+              return [...range.getClientRects()].every(
+                (one) => one.right <= sign.left || one.bottom <= sign.top);
+            }""",
+                name.element_handle(),
+            )
+            assert apart
+        samples = page.get_by_role("region", name="Samples")
+        expect(samples.get_by_role("button")).to_have_count(0)
+        assert_no_finding_of_axe(tab)
+        shelf.get_by_role("button", name="Delete own-1.pdf").click()
+        page.get_by_role("dialog").get_by_role(
+            "button", name="Delete", exact=True
+        ).click()
+        expect(shelf.get_by_role("link")).to_have_count(2)
+        expect(shelf.get_by_role("link", name="own-1.pdf")).to_have_count(0)
+    assert tab.errors == []

@@ -433,7 +433,7 @@ svg.icon {
 
   .issues li.next {
     grid-column: -3 / -1;
-    grid-row: 1 / span 5;
+    grid-row: 1 / span 4;
 
     .front {
       grid-row: 1 / span 3;
@@ -442,12 +442,9 @@ svg.icon {
       max-height: var(--page-high);
     }
 
-    .what {
+    .what,
+    .bin {
       grid-row: 4;
-    }
-
-    .below {
-      grid-row: 5;
     }
 
     strong {
@@ -524,13 +521,13 @@ svg.icon {
     display: contents;
   }
 
-  /* Its picture, its words and its button are rows of the shelf's own, so that the
-     words of all begin on one line. */
+  /* Its picture and its words are rows of the shelf's own, so that the words of all
+     begin on one line. */
   li,
   a {
     display: grid;
     grid-template: subgrid / minmax(0, 1fr);
-    grid-row: span 3;
+    grid-row: span 2;
     min-width: 0;
   }
 
@@ -613,27 +610,22 @@ svg.icon {
     background: var(--paper-button);
   }
 
-  .below {
-    grid-area: 3 / 1;
-    display: grid;
-    justify-items: start;
-    align-content: start;
-    gap: 4px;
+  /* Quiet, and always there: beside the name, which keeps clear of it. */
+  .bin {
+    grid-area: 2 / 1;
+    justify-self: end;
+    align-self: start;
     z-index: 1;
-    margin-top: 4px;
+    margin: 10px -8px 0 0;
+    color: var(--ink-3);
+
+    &:is(:hover, :focus-visible) {
+      color: var(--ink);
+    }
   }
 
-  /* A dozen of the same word is noise: it comes as its page is pointed at or gone to,
-     and is always there where nothing can point. */
-  @media (hover: hover) {
-    .bin {
-      opacity: 0;
-      transition: opacity var(--quick) var(--ease);
-    }
-
-    li:is(:hover, :focus-within) .bin {
-      opacity: 1;
-    }
+  li:has(.bin) strong {
+    padding-inline-end: 30px;
   }
 
   li {
@@ -705,7 +697,7 @@ svg.icon {
 
     .issues li.next {
       grid-column: 1 / -1;
-      grid-row: span 3;
+      grid-row: span 2;
 
       .front {
         grid-row: 1;
@@ -713,12 +705,9 @@ svg.icon {
         max-height: 60dvh;
       }
 
-      .what {
+      .what,
+      .bin {
         grid-row: 2;
-      }
-
-      .below {
-        grid-row: 3;
       }
     }
   }

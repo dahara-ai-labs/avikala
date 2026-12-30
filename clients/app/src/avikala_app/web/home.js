@@ -269,14 +269,13 @@ export function openHome({ container, key, send, give, given }) {
           ${large && sample ? html`<span class="button open">Open this sample</span>` : nothing}
         </span>
       </a>
-      <div class="below">
-        ${
-          listed.source === "library"
-            ? html`<button class="link bin" type="button"
-                aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}>Delete</button>`
-            : nothing
-        }
-      </div>
+      ${
+        listed.source === "library"
+          ? html`<button class="button plain icon bin" type="button" title="Delete"
+              aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}
+              >${icon("bin")}</button>`
+          : nothing
+      }
     </li>`;
   }
 
