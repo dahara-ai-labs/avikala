@@ -1663,7 +1663,7 @@ def test_a_press_is_not_lost_as_the_address_is_written(
             .find((one) => (one.getAttribute("aria-label") ?? one.textContent)
               .trim() === name);
           if (way === "the key") document.body.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "v", bubbles: true, cancelable: true }));
+            new KeyboardEvent("keydown", { key: "v", bubbles: true }));
           else link(way === "the link" ? "One at a time" : "Documents").click();
           for (const run of window.__off) run();
         }""",

@@ -78,7 +78,7 @@ Both are under the SIL Open Font License 1.1 ([ADR 0005](../../docs/adr/0005-lic
 - **Two things to choose between are one shape:** the two views, and which files to take.
 - The key of a button stands beside its words without a frame, for who looks for it.
 - On a phone what is pressed is at least 44 px high.
-- **Motion** answers a press, in under 200 ms: a button gives, the room steps back. Two things move by themselves: text appears as it is read, and the start page's headline comes into focus once, out of letters that cannot be made out, in 1.2 seconds. With `prefers-reduced-motion` nothing moves, and the headline stands clean.
+- **Motion** answers a press, in under 200 ms: a button pales, the room steps back. Two things move by themselves: text appears as it is read, and the start page's headline comes into focus once, out of letters that cannot be made out, in 1.2 seconds. With `prefers-reduced-motion` nothing moves, and the headline stands clean.
 
 ## The start page
 

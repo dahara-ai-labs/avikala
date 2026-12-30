@@ -90,14 +90,16 @@ input {
   cursor: pointer;
   transition:
     background var(--quick) var(--ease),
-    scale 120ms var(--ease);
+    opacity 120ms var(--ease);
 
   &:hover {
     background: var(--quiet-over);
   }
 
+  /* It pales and keeps its size: one that drew back from under the pointer would lose
+     a press at its rim. */
   &:active {
-    scale: 0.96;
+    opacity: 0.7;
   }
 
   &.plain {
@@ -127,7 +129,7 @@ input {
     background: transparent;
     color: var(--ink-3);
     cursor: default;
-    scale: 1;
+    opacity: 1;
   }
 }
 

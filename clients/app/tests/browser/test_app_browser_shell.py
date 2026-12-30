@@ -400,3 +400,21 @@ def test_every_stop_of_the_start_page_is_one_to_do_something_at(
         expect(last).to_be_focused()
         expect(last).to_be_in_viewport()
     assert tab.errors == []
+
+
+def test_a_button_pressed_at_its_rim_is_pressed(open_tab: Open) -> None:
+    """One that drew back from under the pointer while it is held would lose it."""
+    tab = open_tab()
+    with listening(200) as engine, running(EngineAddress(engine.url)) as app:
+        _open(tab, app)
+        page = tab.page
+        choose = page.get_by_role("button", name="Dark")
+        box = choose.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + 0.4, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.wait_for_timeout(250)
+        assert choose.bounding_box() == box
+        page.mouse.up()
+        expect(page.get_by_role("button", name="Light")).to_be_visible()
+    assert tab.errors == []

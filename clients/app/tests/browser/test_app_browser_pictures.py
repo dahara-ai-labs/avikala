@@ -188,6 +188,57 @@ def test_a_picture_with_a_mark_is_taken_one_at_a_time(
     assert tab.violations() == []
 
 
+def test_one_at_a_time_a_picture_s_buttons_stand_still_and_keep_its_own_word(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    found = parts()
+    error = {"message": "the engine did not answer in time"}
+    for at in (2, 4):
+        found[at].pop("text")
+        found[at].update(status="failed", error=error)
+    held: list[Route] = []
+    with running(opened=files(tmp_path, document(), found, "certificate.pdf")) as app:
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        page.route("**/pictures/p1-3", lambda route: held.append(route))
+        _open(tab, app, "&view=one")
+        line = page.locator(".stage .label").first
+        copy = line.locator(".ways button", has_text="(picture 2 of page 1)").last
+
+        def places() -> list[list[float]]:
+            return line.evaluate(
+                """(line) => [...line.querySelectorAll("button")].map((button) => {
+              const at = button.getBoundingClientRect();
+              return [at.left, at.top, at.width, at.height];
+            })"""
+            )
+
+        expect(copy).to_be_visible()
+        before = places()
+        copy.click()
+        expect(copy).to_contain_text("Making it…")
+        assert places() == before
+        held.pop().continue_()
+        expect(copy).to_contain_text("Copied")
+        assert places() == before
+
+        copy.click()
+        expect(copy).to_contain_text("Making it…")
+        held.pop().fulfill(status=500, json={"error": "Not this one."})
+        said = line.locator(".said")
+        expect(said).to_have_text("Not this one.")
+        # It stays at that picture, and is not at the next one.
+        page.keyboard.press("j")
+        expect(line).to_contain_text("(picture 3 of page 1)")
+        expect(said).to_have_text("")
+        page.keyboard.press("k")
+        expect(line).to_contain_text("(picture 2 of page 1)")
+        expect(said).to_have_text("Not this one.")
+    del tab.errors[:]  # The browser's own word of the failed call.
+    assert tab.violations() == []
+
+
 def test_a_sample_offers_no_picture_to_take(open_tab: Open) -> None:
     tab = open_tab()
     with running() as app:
