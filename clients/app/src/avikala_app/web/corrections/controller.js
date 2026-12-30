@@ -526,12 +526,15 @@ export function correcting({ send, key, id, host }) {
     return changeRow(entries(), added, texts, now());
   }
 
+  /** What was asked for and not yet done is taken back. */
+  function unwish() {
+    if (!wished) return;
+    wished = null;
+    host.redraw();
+  }
+
   function leave() {
-    // What was asked for and not yet done is taken back.
-    if (wished) {
-      wished = null;
-      host.redraw();
-    }
+    unwish();
     if (!editing) return;
     editing = null;
     host.redraw();
@@ -971,6 +974,7 @@ export function correcting({ send, key, id, host }) {
         left,
       };
     },
+    unwish,
     /** The document is deleted: nothing of it is held any more. */
     forget() {
       unsay();

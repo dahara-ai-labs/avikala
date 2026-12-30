@@ -2,12 +2,18 @@
 original typed back, of a new line, and of an app that keeps nothing or was given
 a document."""
 
+import re
+import sys
 from pathlib import Path
 
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
+from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.viewer_support import typefaces_in
+from document_support import STANDIN_READING, a_page, scripted
+from engine_support import standin_engine
+from library_support import post, read, taken
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, running
 
@@ -85,13 +91,13 @@ def test_the_original_typed_back_is_not_said_to_be_a_change_that_is_kept(
 ) -> None:
     with running(opened=_given(tmp_path)) as app:
         page = _open(open_tab(), app)
-        for at, other, read in (
+        for at, other, first in (
             (_text(page), "Rent for Mrach", "Rent for March"),
             (_figure(page), "11.00", "10.00"),
         ):
             _type(page, at, other)
             expect(page.locator("body")).to_contain_text("The change is kept.")
-            _type(page, at, read)
+            _type(page, at, first)
 
             expect(page.locator(".done").first).to_have_text(
                 "It is as it was read again: no change of yours is kept there."
@@ -174,3 +180,60 @@ def test_a_check_that_ran_on_part_of_the_changes_is_said_to_have(
 
         found = page.get_by_role("region", name="What was found")
         expect(found).to_contain_text("did not run on all of what you changed.")
+
+
+def test_a_key_that_still_waits_is_taken_back_by_download(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    held: list[Route] = []
+    with running(opened=_given(tmp_path)) as app:
+        page = tab.page
+        # What was changed before is long in coming.
+        late = re.compile(r".*/corrections$")
+        waiting = [True]
+        page.route(
+            late,
+            lambda route: held.append(route) if waiting[0] else route.continue_(),
+        )
+        _open(tab, app)
+        _figure(page).click()
+        page.keyboard.press("e")
+        page.get_by_role("button", name="Download").first.click()
+        waiting[0] = False
+        for route in held:
+            route.continue_()
+        dialog = page.get_by_role("dialog")
+        expect(dialog.get_by_role("button", name="Download").first).to_be_visible()
+
+        expect(page.locator(".edit")).to_have_count(0)
+        assert tab.errors == []
+
+
+def test_the_files_of_a_document_that_was_deleted_say_that_it_was(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    said = "It was deleted in another window."
+    tab = open_tab()
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=tmp_path,
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+        document = taken(app, content)
+        read(app, document)
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
+        take = page.get_by_role("button", name="Download").first
+        take.click()
+        dialog = page.get_by_role("dialog")
+        markdown = dialog.locator('li[data-format="markdown"] .button.main')
+        expect(markdown).to_be_visible()
+
+        assert post(app, f"/api/documents/{document}", "DELETE").status == 204
+        markdown.click()
+        expect(dialog.get_by_role("alert")).to_contain_text(said)

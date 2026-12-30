@@ -775,6 +775,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
    * what still is not is said there. */
   async function download() {
     if (document.querySelector("dialog.take")) return;
+    // A field that a key still waits for would open behind the screen.
+    fixes.unwish();
     await fixes.settled();
     if (leaving.signal.aborted || !shown) return;
     openDownloads({
