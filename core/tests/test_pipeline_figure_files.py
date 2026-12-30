@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Generator, Sequence
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import IO, cast
 from urllib.parse import unquote
 
@@ -106,6 +107,14 @@ def picture() -> bytes:
     page = Image.new("RGB", (200, 200), "white")
     ImageDraw.Draw(page).rectangle((20, 40, 99, 119), fill=RED)
     return png(page)
+
+
+def picture_pdf(pages: int) -> bytes:
+    """``picture`` as a PDF of so many pages."""
+    page = Image.open(BytesIO(picture()))
+    out = BytesIO()
+    page.save(out, format="PDF", save_all=True, append_images=[page] * (pages - 1))
+    return out.getvalue()
 
 
 def all_red(path: Path) -> bool:
@@ -475,6 +484,126 @@ def test_the_pictures_of_a_document_take_at_most_so_many_bytes(
         "p1-1.png",
         "p1-2.png",
     ]
+
+
+# What ``save_figures`` wrote of this before it took limits: without them, and so
+# for ``avikala parse --figures``, it is the same to the byte.
+_LISTED = """{
+  "figures": [
+    {
+      "file": "p1-1.png",
+      "element_id": "p1-1",
+      "page": 1,
+      "bounding_box": [
+        0.1,
+        0.2,
+        0.5,
+        0.6
+      ],
+      "kind": "figure",
+      "caption_element_id": null,
+      "width": 80,
+      "height": 80,
+      "scaled_down": false
+    },
+    {
+      "file": "p1-2.png",
+      "element_id": "p1-2",
+      "page": 1,
+      "bounding_box": [
+        0.1,
+        0.2,
+        0.5,
+        0.6
+      ],
+      "kind": "figure",
+      "caption_element_id": null,
+      "width": 80,
+      "height": 80,
+      "scaled_down": false
+    }
+  ],
+  "not_saved": []
+}
+"""
+
+
+def test_without_limits_what_is_written_is_as_it_was(tmp_path: Path) -> None:
+    elements = [element(), element(position=2, failed=True)]
+
+    save_figures(picture(), result(elements), tmp_path / "f")
+
+    assert (tmp_path / "f" / MANIFEST).read_text() == _LISTED
+
+
+def test_a_caller_can_hold_the_pictures_to_fewer_bytes(tmp_path: Path) -> None:
+    save_figures(picture(), result([element()]), tmp_path / "one")
+    size = (tmp_path / "one" / "p1-1.png").stat().st_size
+    elements = [element(position=place) for place in (1, 2, 3, 4)]
+
+    saved = save_figures(
+        picture(), result(elements), tmp_path / "f", max_bytes=3 * size
+    )
+
+    assert [one.element_id for one in saved.figures] == ["p1-1", "p1-2", "p1-3"]
+    reason = f"the document's pictures would be over {3 * size:,} bytes"
+    assert [(one.element_id, one.reason) for one in saved.not_saved] == [
+        ("p1-4", reason)
+    ]
+
+
+def a_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The time as ``figure_files`` reads it, which the test moves."""
+    now = [100.0]
+    clock = SimpleNamespace(monotonic=lambda: now[0])
+    monkeypatch.setattr("avikala.pipeline.figure_files.time", clock)
+    return now
+
+
+_NO_TIME = "there was not the time for it"
+
+
+def test_what_there_is_no_time_for_is_listed_with_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = a_clock(monkeypatch)
+    cut = figure_files._cut  # pyright: ignore[reportPrivateUsage]
+
+    def slow(page: Image.Image, found: Element) -> tuple[Image.Image, bool]:
+        now[0] += 4
+        return cut(page, found)
+
+    monkeypatch.setattr(figure_files, "_cut", slow)
+    elements = [element(position=place) for place in (1, 2, 3)]
+    elements += [element(page=2, position=1)]
+
+    saved = save_figures(
+        picture_pdf(2), result(elements, pages=2), tmp_path / "f", max_seconds=5
+    )
+
+    assert [one.element_id for one in saved.figures] == ["p1-1", "p1-2"]
+    assert [(one.element_id, one.reason) for one in saved.not_saved] == [
+        ("p1-3", _NO_TIME),
+        ("p2-1", _NO_TIME),
+    ]
+    listed = json.loads((tmp_path / "f" / MANIFEST).read_text())
+    assert [one["element_id"] for one in listed["not_saved"]] == ["p1-3", "p2-1"]
+
+
+def test_no_page_is_drawn_once_the_time_is_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a_clock(monkeypatch)
+
+    def never(*_: object) -> None:
+        raise AssertionError("a page was drawn")
+
+    monkeypatch.setattr(Document, "render", never)
+
+    saved = save_figures(picture(), result([element()]), tmp_path / "f", max_seconds=0)
+
+    assert saved.figures == ()
+    assert [one.reason for one in saved.not_saved] == [_NO_TIME]
 
 
 def test_the_limits_are_as_documented() -> None:
