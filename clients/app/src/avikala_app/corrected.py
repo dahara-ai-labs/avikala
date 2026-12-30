@@ -364,11 +364,12 @@ def _settled(one: ChangedTable, pair: checking.Found, still: set[str]) -> bool:
     was itself changed, and the check could judge it as it judged it before."""
     if pair.rule == "cut_off":
         # Rows may be missing: they were added below, and nothing looks cut off.
+        # A row with nothing in it is none of them.
         below = (
             at > one.rows.index(row)
             for row in pair.rows
             for at, name in enumerate(one.rows)
-            if isinstance(name, str)
+            if isinstance(name, str) and _holds_text(one.table, at)
         )
         return pair.rule not in still and any(below)
     if pair.rule != "two_numbers":
@@ -391,6 +392,11 @@ def _settled(one: ChangedTable, pair: checking.Found, still: set[str]) -> bool:
         each.reason.value == pair.rule and set(each.rows) & set(pair.rows)
         for each in alone.findings
     )
+
+
+def _holds_text(table: Table, row: int) -> bool:
+    cells = (table.at(row, column) for column in range(table.column_count))
+    return any(cell is not None and cell.text.strip() for cell in cells)
 
 
 def _judged(
