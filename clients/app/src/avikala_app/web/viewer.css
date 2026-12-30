@@ -376,6 +376,35 @@
   row-gap: 8px;
 }
 
+.app .masthead:has(.again) {
+  flex-wrap: wrap;
+  padding-top: 12px;
+  row-gap: 8px;
+}
+
+/* That what is shown is a reading kept from before: a line of its own, under
+   the masthead's other things. */
+.app .again {
+  order: 8;
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+
+  p {
+    margin: 0;
+    margin-inline-end: auto;
+    font-weight: 400;
+  }
+
+  p[role="alert"] {
+    flex-basis: 100%;
+  }
+}
+
 .app .lost {
   order: 9;
   flex-basis: calc(100% + 24px);

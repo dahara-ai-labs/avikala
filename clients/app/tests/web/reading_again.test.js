@@ -10,7 +10,9 @@ globalThis.document = /** @type {Document} */ (
     createComment: () => ({}),
   })
 );
-const { beforeReading } = await import("../../src/avikala_app/web/reading/acts.js");
+const { beforeReading, whyNot } = await import(
+  "../../src/avikala_app/web/reading/acts.js"
+);
 const { listedWords } = await import("../../src/avikala_app/web/state.js");
 
 const found = (more) => ({
@@ -93,4 +95,22 @@ test("the list calls no document clean while earlier changes are not shown", () 
     listedWords({ ...listed, earlier: true }),
     "Changes of an earlier reading are not on this one",
   );
+});
+
+test("one who asked from a reading that was replaced is told so", () => {
+  assert.equal(
+    whyNot({ kind: "stale" }),
+    "It was read anew meanwhile: what stands now is shown.",
+  );
+});
+
+test("what is not saved is not said to come back with the same reading", () => {
+  const said = beforeReading({ changes: 1, left: 0, unsaved: true }, "whole");
+  const short = beforeReading({ changes: 1, left: 0, unsaved: true });
+
+  assert.match(
+    said,
+    /Not all of this is saved.*not put back even where it reads the same/,
+  );
+  assert.doesNotMatch(short, /reads the same/);
 });

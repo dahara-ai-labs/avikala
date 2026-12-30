@@ -142,6 +142,7 @@ DATA = {
             "web/page/pictures.js",
             "web/page/ribbon.js",
             "web/places.js",
+            "web/press.js",
             "web/reading/acts.js",
             "web/reading/announce.js",
             "web/reading/confirm.js",

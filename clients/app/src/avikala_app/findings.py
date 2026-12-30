@@ -32,6 +32,7 @@ import json
 import logging
 import re
 import sys
+import unicodedata
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -171,9 +172,10 @@ class Answer:
     partly: bool = False
     """It looked at some of what it should have: ``could_not_run`` says at what
     not."""
-    stated: tuple[int, int, int, int] | None = None
+    stated: tuple[int, int, int, int, int] | None = None
     """Of the check of tables: how many stated totals add up, are marked and
-    could not be judged, and how many tables hold figures. ``None``: not said."""
+    could not be judged, how many tables hold figures, and of how many of these
+    no total was recognised. ``None``: not said."""
 
 
 @dataclass(frozen=True)
@@ -831,7 +833,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     found: list[Found] = []
     unread = read = 0
     totals: Counter[TotalAnswer] = Counter()
-    figured = 0
+    figured = unsummed = 0
     with_rows: set[tuple[int, str]] = set()
     for grid in subject.tables:
         checked = None
@@ -853,6 +855,10 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
         read += 1
         totals.update(total.answer for total in checked.totals)
         figured += _holds_figures(grid.table)
+        # Beside tables that are summed, only one with amounts under one another
+        # is said to have been left: numbers, dates and codes are not to be added,
+        # and a single amount has no sum.
+        unsummed += not checked.totals and _holds_amounts(grid.table)
         found += _of_shape(grid, checked)
         found += _of_totals(grid, grid.table, checked)
 
@@ -865,36 +871,87 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
         totals[TotalAnswer.DOES_NOT_HOLD],
         totals[TotalAnswer.NOT_JUDGED],
         figured,
+        unsummed,
     )
     why = " ".join(not_looked_at) or None
     return Answer(found, why, partly=read > 0, stated=stated)
 
 
-def _holds_figures(table: Table) -> bool:
-    """Whether a cell below the headings, past the first column, is a figure, in
-    the digits of any script: of a table of them, that no total was recognised
-    is to be said."""
+def _cells_past_the_first(table: Table) -> Iterator[tuple[int, str]]:
+    """The text of each cell below the headings, past the first column, with its
+    column."""
     for row in range(table.header_rows, table.row_count):
         for column in range(1, table.column_count):
-            if (cell := table.at(row, column)) is None:
-                continue
-            digits = sum(one.isdecimal() for one in cell.text)
-            if digits > sum(one.isalpha() for one in cell.text):
+            if (cell := table.at(row, column)) is not None:
+                yield column, cell.text
+
+
+def _holds_figures(table: Table) -> bool:
+    """Whether such a cell is a figure, in the digits of any script: of a table of
+    them, that no total was recognised is to be said."""
+    return any(
+        sum(one.isdecimal() for one in text) > sum(one.isalpha() for one in text)
+        for _, text in _cells_past_the_first(table)
+    )
+
+
+def _holds_amounts(table: Table) -> bool:
+    """Whether a column has two amounts or more."""
+    found: set[int] = set()
+    for column, text in _cells_past_the_first(table):
+        if _is_amount(text):
+            if column in found:
                 return True
+            found.add(column)
     return False
+
+
+# What is written beside an amount that says it is money, but for a currency sign,
+# and what says to which side of an account it goes.
+_CURRENCY_WORDS = r"(?:rs\.?|inr|tk\.?|usd|eur|gbp|रुपये|रु\.?|টাকা)"
+_CURRENCY = re.compile(
+    rf"^{_CURRENCY_WORDS} *|(?: *{_CURRENCY_WORDS}|/-)$", re.IGNORECASE
+)
+_SIDE = re.compile(r" *(?:cr|dr)\.?$", re.IGNORECASE)
+_NUMBER = re.compile(r"\d(?:[\d.,' \u00a0]*\d)?")
+_DECIMALS = re.compile(r"([.,])\d{1,2}$")
+
+
+def _is_amount(text: str) -> bool:
+    """A figure with decimals, or one with a currency sign. Not a percentage, a
+    date or a code."""
+    rest, named = _CURRENCY.subn("", _SIDE.sub("", text.strip()))
+    signs = {one for one in rest if unicodedata.category(one) == "Sc"}
+    rest = "".join(one for one in rest if one not in signs).strip(" ()+-\u2212")
+    if not _NUMBER.fullmatch(rest):
+        return False
+    if named or signs:
+        return True
+    # Decimals, and not one of several parts, as the year of a date is.
+    decimals = _DECIMALS.search(rest)
+    return decimals is not None and decimals[1] not in rest[: decimals.start()]
 
 
 # What is said where no sums could be checked for want of a recognised total.
 _NO_TOTAL = "No stated total was recognised in its tables, so no sums were checked."
 
 
+def _unsummed(tables: int) -> str:
+    """The same where totals were recognised in other tables."""
+    theirs = "its" if tables == 1 else "their"
+    return (
+        f"In {tables:,} of its tables with figures no stated total was recognised, "
+        f"so {theirs} sums were not checked."
+    )
+
+
 # How the name of the check of tables begins where it found stated totals.
 COUNTED = "Shape of tables and their stated totals ("
 
 
-def name_by_totals(stated: tuple[int, int, int, int]) -> str:
+def name_by_totals(stated: tuple[int, int, int, int, int]) -> str:
     """The name of the check of tables, by what it did with stated totals."""
-    holds, marked, unjudged, _ = stated
+    holds, marked, unjudged, _, _ = stated
     came_to = [
         f"{count:,} {one if count == 1 else many}"
         for count, one, many in (
@@ -1142,12 +1199,14 @@ class Checker:
                 continue
             name = name_by_totals(stated)
             states[check.id] = states[check.id].model_copy(update={"name": name})
-            if not any(stated[:3]) and stated[3]:
+            figured, unsummed = stated[3:]
+            none = not any(stated[:3])
+            if figured if none else unsummed:
                 states["totals"] = CheckShape(
                     id="totals",
                     name="Sums of stated totals",
-                    state="could_not_run",
-                    why=_NO_TOTAL,
+                    state="could_not_run" if none else "incomplete",
+                    why=_NO_TOTAL if none else _unsummed(unsummed),
                 )
         at_of = {identifier: at for at, identifier in enumerate(states)}
         all_found += (

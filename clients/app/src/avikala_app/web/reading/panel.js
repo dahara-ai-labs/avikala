@@ -125,7 +125,11 @@ provide("remote", (context) => {
   // Said all the time while its regions can be sent.
   if (goes) {
     const before = went ? html`; before, they went to ${named(went)}` : nothing;
-    return html`<p class="sent">Pictures of its parts go to ${named(goes)}${before}</p>`;
+    // Beside one that is not being read, they are sent only if it is read again.
+    const words = live(document.state)
+      ? "Pictures of its parts go to"
+      : "If it is read again, pictures of its parts go to";
+    return html`<p class="sent">${words} ${named(goes)}${before}</p>`;
   }
   if (went)
     return html`<p class="sent">Pictures of its parts went to ${named(went)}</p>`;

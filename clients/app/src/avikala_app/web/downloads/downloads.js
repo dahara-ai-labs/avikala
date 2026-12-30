@@ -29,6 +29,7 @@ async function refusal(answer) {
 }
 
 const SILENT = "The app does not answer.";
+const DELETED = "It was deleted in another window.";
 
 /** @param {Line} line */
 const said = ({ kind, text }) =>
@@ -69,12 +70,23 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     referrerPolicy: /** @type {const} */ ("no-referrer"),
   });
 
+  /** Why a file or what there is of them was refused: that the document is not
+   * there may be that it was deleted, which the list of documents says.
+   * @param {Response} answer */
+  async function whyRefused(answer) {
+    if (answer.status !== 404) return refusal(answer);
+    const listed = await send("/api/documents", asking())
+      .then((found) => found.json())
+      .catch(() => ({}));
+    return listed.deleted?.includes(id) ? DELETED : refusal(answer);
+  }
+
   async function load() {
     try {
       const how = { asRead: false, unsaved: unsaved() };
       const answer = await send(addressOf(id, undefined, how), asking());
       if (answer.ok) offer = await answer.json();
-      else trouble = await refusal(answer);
+      else trouble = await whyRefused(answer);
     } catch {
       trouble = SILENT;
     }
@@ -92,7 +104,7 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     try {
       const address = addressOf(id, kind, { asRead, unsaved: unsaved() });
       const answer = await send(address, asking());
-      if (!answer.ok) words = await refusal(answer);
+      if (!answer.ok) words = await whyRefused(answer);
       else {
         const file = nameOf(answer.headers.get("content-disposition"), kind);
         keep(await answer.blob(), file);

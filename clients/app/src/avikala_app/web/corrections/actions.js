@@ -17,6 +17,7 @@ const button = (words, run, mark = nothing, look = "button") =>
 // What is said of a change just made: that it is kept only once it is.
 export const DONE = {
   kept: "The change is kept. It was not checked.",
+  back: "Back to what was read: no change of yours is kept there.",
   checking: "The change is kept. Its table is being checked again…",
   holds: "The change is kept. Checked again: the figures add up.",
   fails:
@@ -34,8 +35,9 @@ function actions(desk) {
   if (!at) return nothing;
   if (at.editing)
     return html`${button("Save", at.save, hint(desk, "Enter"), "button main")}
-      ${button("Leave as it was", at.leave, hint(desk, "Esc"))}`;
-  const { change, row, right, undo, redo, takeOut, putBack } = at.offers;
+      ${button("Leave as it was", at.leave, hint(desk, "Esc"))}
+      ${at.lines ? html`<p class="quiet small">Shift + Enter makes a new line.</p>` : nothing}`;
+  const { change, row, below, right, undo, redo, takeOut, putBack } = at.offers;
   const main = at.done ? "button" : "button main";
   // Below the text it is said at the panel's foot, in a place of its own.
   return html`${
@@ -55,6 +57,7 @@ function actions(desk) {
   }
   ${right ? button(right, at.right, hint(desk, "A")) : nothing}
   ${row && !row.missing ? button(row.label, at.addRow, nothing, "button plain") : nothing}
+  ${below ? button(below.label, at.addBelow, nothing, "button plain") : nothing}
   ${takeOut ? button("Take the row out", at.takeOut, nothing, "button plain") : nothing}
   ${putBack ? button("Put back what was read", at.putBack, nothing, "button plain") : nothing}
   ${

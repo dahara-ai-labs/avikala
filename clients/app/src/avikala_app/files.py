@@ -426,6 +426,9 @@ def _lower(name: str) -> str:
 
 
 _NO_TOTAL_AS_READ = "No stated total was recognised in its tables as they were read."
+_UNSUMMED_AS_READ = (
+    "In some of its tables no stated total was recognised as they were read."
+)
 
 
 def _missed(check: Check, *, changed: bool) -> str:
@@ -433,7 +436,10 @@ def _missed(check: Check, *, changed: bool) -> str:
     the file holds what a person changed."""
     if check.id == "totals":
         # A change may have made a total recognisable.
-        return _NO_TOTAL_AS_READ if changed else check.why or ""
+        as_read = (
+            _UNSUMMED_AS_READ if check.state == "incomplete" else _NO_TOTAL_AS_READ
+        )
+        return as_read if changed else check.why or ""
     # The check of what was read says what is so, and would read as the opposite.
     reading = check.id == "reading"
     name = "whether every part found was read" if reading else _lower(check.name)
@@ -528,7 +534,13 @@ def _answered(taken: Taken, *, as_read: bool) -> list[Line]:
     for states, one_word, more, said in (
         (("looked_at",), "marked place", "marked places", " that you left as read"),
         (("changed",), "marked place", "marked places", " that you changed"),
-        (("holds", "gone"), "mark", "marks", ": no longer found with your change"),
+        (
+            ("holds",),
+            "sum that now adds up",
+            "sums that now add up",
+            " with your change",
+        ),
+        (("gone",), "mark", "marks", ": no longer found with your change"),
     ):
         if found := [each.finding for each in done if each.state in states]:
             what = _count(len(found), one_word, more)

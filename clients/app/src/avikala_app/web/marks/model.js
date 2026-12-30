@@ -94,6 +94,14 @@ export function sinceWords(finding) {
     : "";
 }
 
+/** Said under a finding that was answered: what it was found in. One that the
+ * check gave with what was changed in it was not found in what was read.
+ * @param {Finding & { again?: boolean }} finding */
+export const foundIn = ({ again }) =>
+  again
+    ? "That is what was found with your changes in it."
+    : "That is what was found in what was read.";
+
 /**
  * What a finding is drawn and told as: its kind, one of ours whatever the string,
  * or what a person has answered it with.

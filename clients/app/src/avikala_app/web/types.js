@@ -78,6 +78,10 @@
  *   not yet there.
  * @property {true} [kept_whole] A new reading did not come to its end, and what is
  *   shown is still the whole result of the one before.
+ * @property {string} [reading] Names the reading shown, of one of the app's own: a
+ *   call to read it again sends it back.
+ * @property {true} [given_again] The file was given again and the kept reading was
+ *   opened.
  * @property {number} [parts_not_read] Parts found and not read, as the reading
  *   ended.
  * @property {DocumentPage[]} pages
@@ -243,6 +247,7 @@
  * @property {number} revision Of the corrections that were checked.
  * @property {{ element: string, block: number }[]} tables
  * @property {CheckedFinding[]} findings
+ * @property {string[]} [gone] The IDs of answered marks that a later change took.
  *
  * @typedef {object} Line One thing a file says of itself.
  * @property {"failed" | "doubtful" | "does_not_add_up" | "could_not_be_judged"

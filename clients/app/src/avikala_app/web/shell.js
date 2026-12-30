@@ -117,6 +117,13 @@ function leaveAll() {
 const openIt = (holds) =>
   openHome({ container, key: holds, send, give, given: taking.state });
 
+/** Open the document that is shown anew, as the app has it now. The page is not
+ * loaded again, so that what is noted here stays. */
+function reopen() {
+  leaveAll();
+  route();
+}
+
 /** Show the view the address names. */
 function route() {
   const { id, view, at } = wanted();
@@ -127,7 +134,15 @@ function route() {
     taking.clear();
     open = id;
     const asked = { view, at };
-    viewer = openViewer({ container, id, key, send, noKey: showNoKey, asked });
+    viewer = openViewer({
+      container,
+      id,
+      key,
+      send,
+      noKey: showNoKey,
+      asked,
+      reopen,
+    });
     return;
   }
   home = openIt(key);

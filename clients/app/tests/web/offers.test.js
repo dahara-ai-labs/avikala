@@ -179,7 +179,7 @@ test("an added row is changed or taken out", () => {
     now: "0.50",
   });
   assert.equal(found.takeOut, "a1");
-  assert.equal(found.row, null);
+  assert.equal(found.row.ahead, "a1");
 });
 
 test("the cell that says what a covered row is offers no change", () => {
@@ -250,4 +250,38 @@ test("no row is added where merged cells run through every column", () => {
   assert.equal(offered(at(table, { cell })).row.before, 2);
   const inside = { ...cell, via: { row: 3, column: 1 } };
   assert.equal(offered(at(table, { cell: inside })).row, null);
+});
+
+test("a row is added below the last row of a table, and below no other", () => {
+  const last = offered(at(TABLE, { cell: { block: 1, row: 3, column: 2 } }));
+  const other = offered(at(TABLE, { cell: { block: 1, row: 2, column: 2 } }));
+
+  assert.deepEqual(last.below, {
+    label: "Add a row below",
+    missing: false,
+    element: "t",
+    block: 1,
+    before: 4,
+    columns: 2,
+  });
+  assert.equal(other.below, null);
+});
+
+test("a row is added above or below one that was added, next to it", () => {
+  const entries = [
+    {
+      row_added: { id: "r1", element: "t", block: 1, before: 4 },
+      now: ["4 Mar", "3.00"],
+      at: AT,
+    },
+  ];
+  const chosen = at(TABLE, { cell: { block: 1, row: 4, column: 1, added: "r1" } });
+  const found = offered(chosen, undefined, entries);
+
+  const next = { missing: false, element: "t", block: 1, before: 4, columns: 2 };
+  assert.deepEqual(found.row, { label: "Add a row above", ...next, ahead: "r1" });
+  assert.deepEqual(found.below, { label: "Add a row below", ...next, behind: "r1" });
+  // One that was taken out is beside nothing.
+  assert.equal(offered(chosen).row, null);
+  assert.equal(offered(chosen).below, null);
 });

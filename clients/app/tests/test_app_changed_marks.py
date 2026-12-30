@@ -237,3 +237,91 @@ def test_what_is_wrong_as_a_whole_names_no_entry(tmp_path: Path, body: bytes) ->
     assert said["error"] == (
         "The app could not read what this page sent, so nothing of it was saved."
     )
+
+
+def _counted(app: Running) -> dict[str, int]:
+    """What the list of documents counts as changed and as left as read."""
+    documents = answered(app, "/api/documents")["documents"]
+    return next(one for one in documents if one["id"] == "opened")["corrected"]
+
+
+def test_an_answer_whose_mark_a_later_change_took_is_not_counted_as_left(
+    tmp_path: Path,
+) -> None:
+    wrong = _figure(3, 2, "12.00")
+    with running(opened=_opened(tmp_path)) as app:
+        opened_document(app)
+        _saved(app, wrong)
+        [mark] = _checked(app)
+        _saved(app, wrong, looked_at(mark["id"]))
+        assert _checked(app) != []
+        assert _counted(app) == {"changed": 1, "left": 1}
+
+        # The total is put to fit, and the mark is no more.
+        _saved(app, wrong, looked_at(mark["id"]), _figure(5, 2, "27.00"))
+        assert _checked(app) == []
+        assert _counted(app) == {"changed": 2, "left": 0}
+
+        # With every change taken back, no check runs, and the mark is no more.
+        _saved(app, looked_at(mark["id"]))
+        assert _counted(app) == {"changed": 0, "left": 0}
+
+        # Made again, it is there again, and so is what was said of it.
+        _saved(app, wrong, looked_at(mark["id"]))
+        _checked(app)
+        assert _counted(app) == {"changed": 1, "left": 1}
+
+
+def test_an_answer_to_a_mark_of_what_was_read_that_now_holds_is_not_counted(
+    tmp_path: Path,
+) -> None:
+    table = _TABLE.replace("35.00", "36.00")
+    elements = [element(1, type="table", id="t1", text=table, text_format="html")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        [mark] = answered(app, "/api/documents/opened/pages/1")["findings"]
+        _saved(app, looked_at(mark["id"]))
+        assert _counted(app) == {"changed": 0, "left": 1}
+
+        _saved(
+            app, looked_at(mark["id"]), change("t1", "36.00", "35.00", row=5, column=2)
+        )
+        answered(app, "/api/documents/opened/corrections/checked")
+
+        assert _counted(app) == {"changed": 1, "left": 0}
+        offer = answered(app, "/api/documents/opened/downloads")
+        said = [line["text"] for line in offer["changed"]]
+        assert "1 sum that now adds up with your change, on page 1." in said
+        assert not any("no longer found" in one for one in said)
+
+
+_CUT = (
+    "<table><thead><tr><th>Item</th><th>Amount</th></tr></thead>"
+    "<tr><td>Pens</td><td>10.00</td></tr><tr><td>Ink</td><td>5.00</td></tr>"
+    "<tr><td>Total</td></tr></table>"
+)
+
+
+@pytest.mark.parametrize(
+    ("typed", "outcome"),
+    [("15.00", "gone"), ("see over", "kept"), ("", "found")],
+    ids=["the total", "words", "nothing"],
+)
+def test_the_total_that_was_missing_is_typed_and_its_mark_goes(
+    tmp_path: Path, typed: str, outcome: str
+) -> None:
+    elements = [element(1, type="table", id="t1", text=_CUT, text_format="html")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        [mark] = answered(app, "/api/documents/opened/pages/1")["findings"]
+        assert "a total with no value" in mark["reason"]
+        entries = [change("t1", "", typed, row=4, column=2)] if typed else []
+        entries.append(change("t1", "Ink", "Inks", row=3, column=1))
+        _saved(app, *entries)
+
+        found = answered(app, "/api/documents/opened/corrections/checked")
+
+        [again] = [
+            one for one in found["findings"] if one.get("replaces") == mark["id"]
+        ]
+        assert again["outcome"] == outcome

@@ -382,3 +382,22 @@ def test_going_back_from_the_document_closes_its_screen(open_tab: Open) -> None:
         expect(page.locator(".home")).to_be_visible()
         expect(page.locator("dialog.take")).to_have_count(0)
     assert tab.errors == []
+
+
+def test_a_double_click_on_download_opens_one_screen(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(1), [element(0, text="Rent for April")])
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = _open(tab, app, "opened")
+        page.get_by_role("button", name="Download").dblclick()
+
+        expect(page.locator("dialog.take li").first).to_be_visible()
+        expect(page.locator("dialog.take")).to_have_count(1)
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.take")).to_have_count(0)
+        # And it opens again.
+        page.get_by_role("button", name="Download").click()
+        expect(page.locator("dialog.take")).to_have_count(1)
+        _clean(tab, app)
