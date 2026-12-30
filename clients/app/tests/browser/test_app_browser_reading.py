@@ -28,6 +28,7 @@ from browser.viewer_support import (
     COUNT_PICTURES,
     NODES,
     assert_no_finding_of_axe,
+    deleting,
     open_document,
     screenshots,
     shoot,
@@ -190,6 +191,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         assert_no_finding_of_axe(tab)
         shoot(tab, screenshots(browser_name, "read-1440-light"))
 
+        only = deleting(tab, browser_name, page.url.rsplit("doc=", 1)[1])
         page.get_by_role("link", name="Documents").click()
         shelf = page.get_by_role("region", name="Your documents")
         expect(shelf).to_contain_text("statement-march.pdf")
@@ -206,7 +208,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         shelf.get_by_role("button", name="Delete statement-march.pdf").click()
         dialog.get_by_role("button", name="Delete", exact=True).click()
         expect(shelf).to_have_count(0)
-    assert tab.errors == []
+    only()
     assert tab.violations() == []
 
 
@@ -315,7 +317,7 @@ def test_what_was_asked_for_and_not_done_is_said_in_each_view(
 
 @pytest.mark.parametrize("where", ["list", "list, all", "&view=one", ""])
 def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
-    open_tab: Open, tmp_path: Path, where: str
+    open_tab: Open, browser_name: str, tmp_path: Path, where: str
 ) -> None:
     tab = open_tab()
     held: list[Route] = []
@@ -331,6 +333,7 @@ def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
         drop(page, ("statement.pdf", replayed()))
         expect(dock_heading(page)).to_have_text(READ)
         document = page.url.rsplit("doc=", 1)[1]
+        only = deleting(tab, browser_name, document)
         page.route(re.compile(r".*/api/documents(/[0-9a-f]{64})?$"), late)
         if where.startswith("list"):
             page.get_by_role("link", name="Documents").click()
@@ -348,7 +351,7 @@ def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
             page.get_by_role("heading", name="Drop a document here.")
         ).to_be_visible()
         expect(said).to_have_count(0)
-    assert tab.errors == []
+    only()
     assert tab.violations() == []
 
 

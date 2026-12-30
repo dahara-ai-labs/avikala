@@ -5,13 +5,13 @@ import io
 import os
 import re
 import statistics
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from PIL import Image, ImageChops
-from playwright.sync_api import Page, expect
+from playwright.sync_api import ConsoleMessage, Page, Request, Response, expect
 
 from browser.conftest import RESULTS, Tab
 from webapp_support import TOKEN, Running
@@ -110,6 +110,50 @@ def shoot(tab: Tab, path: Path) -> None:
     tab.page.screenshot(path=path)
     tab.page.evaluate(f"window.__violations.length = {violations}")
     del tab.errors[errors:]
+
+
+def deleting(tab: Tab, browser_name: str, document: str) -> Callable[[], None]:
+    """Watch ``tab`` from before ``document`` is deleted. What is returned fails for
+    any error of the page but the two that deleting a document while its pictures
+    are fetched gives rise to: a 404 for a picture of that document, once its
+    delete had been asked for and if it was then done, and, in WebKit alone, its
+    word of a picture let go of while it was still being loaded."""
+    picture = re.compile(rf"/api/documents/{document}/pages/\d+/image(\?|$)")
+    asked: list[Request] = []
+    done: list[Response] = []
+    missing: list[str] = []
+
+    def sent(request: Request) -> None:
+        path = request.url.split("?")[0]
+        of_it = path.endswith(("/api/documents", f"/api/documents/{document}"))
+        if request.method == "DELETE" and of_it:
+            asked.append(request)
+
+    def answered(response: Response) -> None:
+        if response.request in asked and response.ok:
+            done.append(response)
+
+    def said(message: ConsoleMessage) -> None:
+        if (
+            asked
+            and "status of 404 (Not Found)" in message.text
+            and picture.search(message.location["url"])
+        ):
+            missing.append(message.text)
+
+    tab.page.on("request", sent)
+    tab.page.on("response", answered)
+    tab.page.on("console", said)
+
+    def only() -> None:
+        errors = list(tab.errors)
+        for one in missing if done else []:
+            errors.remove(one)
+        if browser_name == "webkit":
+            errors = [one for one in errors if "WebKitBlobResource error 1" not in one]
+        assert errors == []
+
+    return only
 
 
 def screenshots(browser_name: str, name: str) -> Path:
