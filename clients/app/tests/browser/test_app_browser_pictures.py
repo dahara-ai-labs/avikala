@@ -488,9 +488,8 @@ def test_what_was_said_at_a_picture_is_gone_with_a_new_reading(
         expect(copied).to_have_count(1)
 
         page.get_by_role("button", name="Read it again").click()
-        dialog = page.get_by_role("dialog")
-        if dialog.count():
-            dialog.get_by_role("button", name="Read it again").click()
+        asked = page.get_by_role("dialog", name="Read it again?")
+        asked.get_by_role("button", name="Read it again").click()
 
         expect(copy).to_be_visible()
         expect(copied).to_have_count(0)
