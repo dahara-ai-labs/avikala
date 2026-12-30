@@ -42,10 +42,6 @@ README = ROOT / "clients" / "langchain" / "README.md"
 EXAMPLE = ROOT / "clients" / "langchain" / "examples" / "ask_a_pdf.py"
 ADDRESS = "https://ocr.example.com"
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="there is no local engine for Windows"
-)
-
 
 def blocks(path: Path, language: str) -> list[str]:
     """The fenced blocks of ``language``, without the indentation of a list."""
@@ -81,7 +77,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Generator[Memory]:
 
 
 @pytest.fixture
-def folder(engines: Engines, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def folder(stand_ins: Engines, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A folder with the files that the pages name."""
     for name in ("report.pdf", "march.pdf", "april.pdf"):
         pdf(tmp_path, name)
@@ -94,8 +90,25 @@ def run(program: str, server: Memory, names: dict[str, Any] | None = None) -> No
     exec(code, names if names is not None else {})  # noqa: S102 - our own pages
 
 
+def _reads_here(program: str) -> bool:
+    """Whether the program makes a loader with no server, which reads with this
+    computer's engine."""
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "AvikalaLoader"
+        and not any(named.arg == "server" for named in node.keywords)
+        for node in ast.walk(ast.parse(program))
+    )
+
+
 @pytest.mark.parametrize("program", _programs())
-def test_a_python_block_runs(program: str, folder: Path, server: Memory) -> None:
+def test_a_python_block_runs(
+    program: str, folder: Path, server: Memory, request: pytest.FixtureRequest
+) -> None:
+    if _reads_here(program):
+        request.getfixturevalue("engines")
+
     run(program, server)
 
 
@@ -105,7 +118,7 @@ def _commands(path: Path) -> list[list[str]]:
 
 
 def test_the_commands_of_the_example_run(
-    folder: Path, capsys: pytest.CaptureFixture[str]
+    engines: Engines, folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     asked = [words for words in _commands(PAGE) if EXAMPLE.name in words]
     assert [words[:3] for words in asked] == [["uv", "run", "python"]]
@@ -263,7 +276,7 @@ def _storing() -> tuple[str, str]:
 
 @pytest.mark.parametrize("on_error", ["mark", "raise"])
 def test_storing_keeps_what_was_stored_of_a_document_that_cannot_be_read(
-    on_error: str, folder: Path, server: Memory
+    on_error: str, engines: Engines, folder: Path, server: Memory
 ) -> None:
     set_up, load_and_index = _storing()
     assert ', on_error="mark"' in load_and_index
@@ -290,7 +303,7 @@ def test_storing_keeps_what_was_stored_of_a_document_that_cannot_be_read(
 
 
 def test_storing_the_same_documents_again_writes_nothing(
-    folder: Path, server: Memory
+    engines: Engines, folder: Path, server: Memory
 ) -> None:
     set_up, load_and_index = _storing()
     names: dict[str, Any] = {}

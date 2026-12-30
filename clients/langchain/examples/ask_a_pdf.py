@@ -15,7 +15,9 @@ the loader's metadata, never from the model.
 """
 
 import argparse
+import io
 import re
+import sys
 import textwrap
 from collections.abc import Sequence
 
@@ -38,6 +40,14 @@ IN_DOUBT = ("failed_elements", "elements_without_text", "findings", "not_judged"
 # Control characters, and those that turn text around: with them a document
 # could hide or change what a terminal shows.
 HIDDEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def write_any_script() -> None:
+    """Redirected on Windows, the output is in the computer's code page, which
+    may have no Hindi or Bengali: write UTF-8 there, rather than fail."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and stream.encoding.lower() != "utf-8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def clean(text: str) -> str:
@@ -107,6 +117,7 @@ def answer(model: str, question: str, pages: list[Document]) -> str:
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
+    write_any_script()
     parser = argparse.ArgumentParser(description="Ask a question about a document.")
     parser.add_argument("file", help="a PDF, PNG or JPEG")
     parser.add_argument("question")

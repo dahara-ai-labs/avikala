@@ -38,7 +38,7 @@ from langchain_support import MODES, Engines, broken_pdf, pdf
 from local_engine_support import READ
 from pipeline_support import StandInLayout, small_pdf
 
-pytestmark = pytest.mark.skipif(
+NOT_ON_WINDOWS = pytest.mark.skipif(
     sys.platform == "win32", reason="there is no local engine for Windows"
 )
 
@@ -200,9 +200,15 @@ def test_a_refused_address_is_said_without_what_is_secret(
         ("\ufeff<https://SECRET@example.org>", "\ufeff<https://..."),
         # What `pathlib` makes of an address, on POSIX and on Windows.
         (Path("https://u:SECRET@example.org/a.pdf"), "https://..."),
-        (Path("http://example.org/a.pdf?token=SECRET"), "http:/example.org/a.pdf"),
+        (
+            Path("http://example.org/a.pdf?token=SECRET"),
+            str(Path("http:/example.org/a.pdf")),
+        ),
         (Path(" https://SECRET@example.org/a.pdf"), " https://..."),
-        (Path("s3://bucket/a.pdf?X-Amz-Signature=SECRET"), "s3:/bucket/a.pdf"),
+        (
+            Path("s3://bucket/a.pdf?X-Amz-Signature=SECRET"),
+            str(Path("s3:/bucket/a.pdf")),
+        ),
         ("https:\\u:SECRET@example.org\\a.pdf", "https://..."),
     ],
     ids=[
@@ -364,6 +370,38 @@ def test_a_file_that_cannot_be_taken_has_a_marked_piece_in_its_place(
     if opened:
         assert failed.metadata["document_sha256"] == sha_of(bad)
     assert not set(failed.metadata) & {"failed_elements", "findings", "checks"}
+
+
+def a_device(folder: Path) -> str:
+    return os.devnull
+
+
+@pytest.mark.parametrize(
+    ("make", "code"),
+    [
+        (missing, "cannot_open"),
+        (a_folder, "cannot_open"),
+        pytest.param(
+            a_pipe,
+            "cannot_open",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="no mkfifo"),
+        ),
+        (a_device, "cannot_open"),
+        (not_a_path, "cannot_open"),
+        (too_large, "document_too_large"),
+        (text_file, "unsupported_document_type"),
+    ],
+)
+def test_a_load_through_a_server_looks_at_the_file_first(
+    tmp_path: Path, make: Callable[[Path], str], code: str
+) -> None:
+    """On every system: Windows has no other way to read. Nothing listens at the
+    address, so that a file that were sent would end the load."""
+    nobody = "http://127.0.0.1:9"
+
+    (piece,) = load(make(tmp_path), server=nobody, auth="none", on_error="mark")
+
+    assert piece.metadata["error"] == code
 
 
 def test_a_blob_that_cannot_be_taken_is_said_too(engines: Engines) -> None:
@@ -562,10 +600,13 @@ def another_platform(local: Local) -> Local:
 
 @pytest.mark.parametrize(
     ("spoil", "says"),
-    [(not_set_up, "avikala setup"), (another_platform, "Plan9")],
+    [
+        pytest.param(not_set_up, "avikala setup", marks=NOT_ON_WINDOWS),
+        (another_platform, "Plan9"),
+    ],
 )
 def test_without_a_reader_on_this_computer_every_load_raises(
-    engines: Engines,
+    stand_ins: Engines,
     local: Local,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -578,12 +619,12 @@ def test_without_a_reader_on_this_computer_every_load_raises(
     with pytest.raises(LoaderSetupError, match=says):
         load(pdf(tmp_path, "a.pdf"), on_error="mark")
 
-    assert not engines.started
+    assert not stand_ins.started
 
 
 @pytest.mark.parametrize("on_error", ["raise", "mark"])
 def test_where_the_local_engine_does_not_run_a_load_is_refused_before_any_file(
-    engines: Engines,
+    stand_ins: Engines,
     local: Local,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -598,7 +639,23 @@ def test_where_the_local_engine_does_not_run_a_load_is_refused_before_any_file(
     with pytest.raises(LoaderSetupError):
         asyncio.run(loader.aload())
 
-    assert not engines.started
+    assert not stand_ins.started
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac may run the engine")
+@pytest.mark.parametrize("how", ["load", "aload"])
+def test_on_this_computer_a_load_says_to_name_a_server(
+    tmp_path: Path, how: str
+) -> None:
+    """With nothing stood in: what somebody on Windows or Linux is told."""
+    loader = AvikalaLoader(pdf(tmp_path, "a.pdf"), on_error="mark")
+
+    with pytest.raises(LoaderSetupError) as raised:
+        loader.load() if how == "load" else asyncio.run(loader.aload())
+
+    said = str(raised.value)
+    assert "there is a local engine for an Apple-silicon Mac only" in said
+    assert "name it with server= (and auth=)" in said
 
 
 def test_without_the_layout_model_every_load_raises(

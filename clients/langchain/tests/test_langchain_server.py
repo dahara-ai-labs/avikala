@@ -1490,6 +1490,12 @@ def test_a_server_that_never_answered_and_cannot_be_reached_ends_the_load(
     connecting: float,
     timeout: float | None,
 ) -> None:
+    if sys.platform == "win32":
+        # It takes about 2 s to refuse a connection to this computer: one try
+        # that has 8 s, and no time for another after its pause.
+        connecting = 8.0 if timeout is None else connecting
+        timeout = None if timeout is None else 8.0
+        monkeypatch.setattr(_server, "PACING", _server.Pacing(first=10.0))
     monkeypatch.setattr(_server, "CONNECTING", connecting)
     url = nobody()
     paths = [pdf(tmp_path, "a.pdf"), pdf(tmp_path, "b.pdf")]
