@@ -175,7 +175,9 @@ export function documentActs(options) {
       read: async (finished) => {
         // What was changed stays with the reading that goes: it is asked about.
         const found = await options.settled();
-        const ended = finished?.findings.failed ? "in_part" : "whole";
+        // A whole result that a later reading left in place counts as whole.
+        const ended =
+          finished?.findings.failed && !finished.kept_whole ? "in_part" : "whole";
         const asked = beforeReading(found, finished && ended);
         if (asked && !(await confirmReadAgain(asked))) return;
         const answer = await act(key, send, "POST", `${documentPath(id)}/read`);

@@ -1583,3 +1583,61 @@ def test_a_sample_and_a_result_that_was_opened_are_not_offered_to_be_read(
             expect(page.locator(".dock h2")).to_be_visible()
             expect(page.get_by_role("button", name="Read it again")).to_have_count(0)
     assert tab.errors == []
+
+
+@pytest.mark.parametrize("view", ["", "&view=one"])
+def test_a_whole_result_that_a_new_reading_left_is_asked_about_again(
+    open_tab: Open, tmp_path: Path, view: str
+) -> None:
+    gate = tmp_path / "go"
+    gate.touch()
+    content = scripted(
+        [{"open": True}, {"gate": str(gate)}, *a_page(1), {"finish": True}]
+    )
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("letter.pdf", content))
+        expect(dock_heading(page)).to_have_text(SOUND)
+        document = page.url.rsplit("doc=", 1)[1]
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
+        again = page.get_by_role("button", name="Read it again", exact=True)
+        dialog = page.get_by_role("dialog")
+
+        # Read again, and stopped before anything of it was told.
+        gate.unlink()
+        again.click()
+        dialog.get_by_role("button", name="Read it again").click()
+        page.get_by_role("button", name="Stop").first.click()
+        heading = page.get_by_role("heading", name="You stopped the reading")
+        expect(heading).to_be_visible()
+
+        # What is shown is the whole result still, and it is asked about.
+        again.click()
+        expect(dialog.locator("p")).to_have_text(_WHOLE)
+        dialog.get_by_role("button", name="Keep it").click()
+        expect(dialog).to_have_count(0)
+        assert len(_posted(tab)) == 1
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+@pytest.mark.parametrize(
+    ("name", "action"), [("Read it again", "Read it again"), ("Delete", "Delete")]
+)
+def test_a_button_pressed_twice_asks_once(
+    open_tab: Open, name: str, action: str
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        page = _read_whole(tab, app)
+        page.get_by_role("button", name=name, exact=True).evaluate(
+            "button => { button.click(); button.click(); }"
+        )
+        dialog = page.get_by_role("dialog")
+        expect(dialog.get_by_role("button", name=action, exact=True)).to_be_visible()
+        dialog.get_by_role("button", name="Keep it").click()
+        expect(page.locator("dialog.ask")).to_have_count(0)
+        assert _posted(tab) == []
+    assert tab.errors == []
+    assert tab.violations() == []
