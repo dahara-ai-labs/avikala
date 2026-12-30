@@ -1,6 +1,7 @@
 """The pictures of a document (#372): those of a header or footer shown as those
 of the body are, one saved or copied by itself, and all of them taken away."""
 
+import sys
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -12,9 +13,13 @@ from playwright.sync_api import Locator, Page, expect
 from avikala.pipeline.figure_files import save_figures
 from avikala.result import Result
 from avikala_app import downloads
+from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
+from browser.test_app_browser_reading import drop
 from browser.viewer_support import typefaces_in
-from certificate import EMBLEM, LOGO, PHOTO, certificate
+from certificate import EMBLEM, LOGO, PHOTO, certificate, document, parts
+from document_support import STANDIN_READING, scripted
+from engine_support import standin_engine
 from webapp_support import TOKEN, Running, running
 
 
@@ -243,3 +248,81 @@ def test_of_a_sample_the_download_screen_says_why_there_are_no_pictures(
         screen = page.get_by_role("dialog")
         expect(screen).to_contain_text("A sample holds only pictures of its pages.")
         expect(screen.locator('li[data-format="pictures"]')).to_have_count(0)
+
+
+def test_a_certificate_is_read_its_pictures_taken_and_its_words_put_right(
+    open_tab: Open, tmp_path: Path, browser_name: str
+) -> None:
+    pytest.importorskip("termios", reason="documents are read in POSIX processes")
+    steps = [{"open": True}, {"elements": parts()}, {"done": 1}, {"finish": True}]
+    content = scripted(steps, document())
+    tab = open_tab()
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=tmp_path / "kept",
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        drop(page, ("certificate.pdf", content))
+        typefaces_in(page)
+        emblem = page.get_by_role("button", name="Save as PNG (picture 3 of page 1)")
+        with page.expect_download() as taken:
+            emblem.click()
+        assert taken.value.suggested_filename == "certificate (page 1, picture 3).png"
+        picture = Path(taken.value.path()).read_bytes()
+
+        copy = page.get_by_role("button", name="Copy (picture 1 of page 1)")
+        copy.click()
+        expect(
+            page.get_by_role("button", name="Copied (picture 1 of page 1)")
+        ).to_be_visible()
+
+        # A word is put right, and the pictures' Markdown holds it.
+        sentence = page.locator('.texts .part[data-page="1"]').nth(3)
+        sentence.focus()
+        page.keyboard.press("Enter")
+        page.keyboard.press("e")
+        field = page.locator(".edit:visible")
+        expect(field).to_be_focused()
+        field.fill("Awarded to you.")
+        page.keyboard.press("Enter")
+        expect(sentence).to_contain_text("Awarded to you.")
+
+        page.get_by_role("button", name="Download", exact=True).click()
+        screen = page.get_by_role("dialog")
+        name = "Download Markdown with pictures"
+        with page.expect_download() as taken:
+            screen.get_by_role("button", name=name, exact=True).click()
+        with zipfile.ZipFile(taken.value.path()) as held:
+            assert "Awarded to you." in held.read("certificate.md").decode()
+            assert held.read("figures/p1-5.png") == picture
+        screen.get_by_role("button", name="As read").click()
+        with page.expect_download() as taken:
+            screen.get_by_role("button", name=name, exact=True).click()
+        assert taken.value.suggested_filename == (
+            "certificate (as read) (with pictures).zip"
+        )
+        with zipfile.ZipFile(taken.value.path()) as held:
+            text = held.read("certificate (as read).md").decode()
+            assert "Awarded to nobody at all." in text
+        screen.get_by_role("button", name="Close").click()
+
+        # Come back to later: the pictures are there, and can still be taken.
+        page.get_by_role("link", name="Documents").click()
+        page.get_by_role("link", name="certificate.pdf").first.click()
+        with page.expect_download() as taken:
+            emblem.click()
+        assert Path(taken.value.path()).read_bytes() == picture
+        elsewhere = [
+            request.url
+            for request in tab.requests
+            if not request.url.startswith((app.origin, "blob:", "data:"))
+        ]
+        assert elsewhere == []
+        assert tab.errors == []
+        assert tab.violations() == []
