@@ -29,10 +29,13 @@ def test_every_page_of_the_text_is_printed_by_day_and_nothing_else(
     ]
     tab = open_tab(color_scheme="dark")
     with running(samples=recording(tmp_path, pages)) as app:
-        page = open_document(tab, app, f"written{rest}")
+        page = open_document(tab, app, "written")
+        if rest:
+            page.keyboard.press("v")
+            expect(page.locator(".stage h2")).to_be_visible()
         parts = page.locator(".read .part")
         expect(parts.first).to_be_attached()
-        expect(page.locator(".strip .signs svg")).to_have_count(1)
+        page.wait_for_load_state("networkidle")
         before = parts.count()
         assert before < _PAGES
 

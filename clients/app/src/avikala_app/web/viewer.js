@@ -481,8 +481,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       location.hash = "";
     },
     draw: () => {
-      // The line on a kept reading says it too, where no panel does.
-      if (shown?.given_again) draw();
+      // The masthead says it of a whole reading, where no panel does.
+      if (shown) draw();
       drawDock();
       drawOne();
     },

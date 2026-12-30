@@ -11,39 +11,33 @@
     background: none;
   }
 
-  .app,
-  .app .desk,
-  .app .textpane,
-  .app .scroll.texts {
-    display: block;
-    height: auto;
-    overflow: visible;
-    visibility: visible;
-    background: none;
-    box-shadow: none;
-  }
+  /* Named by the root as well, so that they weigh more than what they undo. */
+  :root:root {
+    .app,
+    .app .desk,
+    .app .textpane,
+    .app .scroll.texts {
+      display: block;
+      height: auto;
+      overflow: visible;
+      visibility: visible;
+      padding: 0;
+      background: none;
+      box-shadow: none;
+    }
 
-  .app > *,
-  .app .desk > *,
-  .app .masthead > * {
-    display: none;
-  }
+    .app > :not(.masthead, .desk),
+    .app .desk > :not(.textpane),
+    .app .masthead > :not(.name) {
+      display: none;
+    }
 
-  .app > .masthead,
-  .app > .desk,
-  .app .desk > .textpane,
-  .app .masthead > .name {
-    display: block;
-  }
-
-  .app > .masthead {
-    min-height: 0;
-    padding: 0 0 12px;
-    background: none;
-  }
-
-  .app .scroll.texts {
-    padding: 0;
+    .app .masthead {
+      display: block;
+      min-height: 0;
+      padding: 0 0 12px;
+      background: none;
+    }
   }
 
   /* The field of a mark is what it says, so it is printed as it is. */
@@ -66,7 +60,7 @@
     break-inside: avoid;
   }
 
-  .read :is(.title, .heading) {
+  .read :is(.folio, .title, .heading) {
     break-after: avoid;
   }
 }
