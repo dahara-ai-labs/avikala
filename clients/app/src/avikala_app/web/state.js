@@ -431,6 +431,8 @@ export function sinceChanged(checks, again = false, partly = false) {
   const ran = said.filter(
     (check) =>
       check.state !== "could_not_run" &&
+      // What it says of the sums is of the check of tables, not a check by itself.
+      check.id !== "totals" &&
       !(again && ["tables", "reading"].includes(check.id)),
   );
   if (again && !ran.length) return said;

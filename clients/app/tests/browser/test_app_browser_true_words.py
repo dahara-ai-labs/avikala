@@ -237,3 +237,41 @@ def test_the_files_of_a_document_that_was_deleted_say_that_it_was(
         assert post(app, f"/api/documents/{document}", "DELETE").status == 204
         markdown.click()
         expect(dialog.get_by_role("alert")).to_contain_text(said)
+
+
+def test_a_total_put_right_beside_a_table_left_unsummed_runs_nothing_short(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    # An invoice with its details, a table of amounts with no total, and the one
+    # with the total, which was misread.
+    head = "<tr><th>{}</th><th>{}</th></tr>"
+    row = "<tr><td>{}</td><td>{}</td></tr>"
+    made = [
+        [("Charge", "Amount"), ("Freight", "5.00"), ("Packing", "2.50")],
+        [("Item", "Amount"), ("Rice", "10.00"), ("Oil", "20.00"), ("Total", "31.00")],
+    ]
+    elements = [
+        element(
+            at,
+            type="table",
+            id=f"t{at}",
+            text="<table>"
+            + head.format(*rows[0])
+            + "".join(row.format(*each) for each in rows[1:])
+            + "</table>",
+            text_format="html",
+        )
+        for at, rows in enumerate(made, 1)
+    ]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        page = _open(open_tab(), app)
+        total = page.locator('.texts table [data-row="4"][data-column="2"]').first
+        _type(page, total, "30.00")
+
+        expect(page.locator(".done").first).to_contain_text("the figures add up")
+        expect(page.locator("body")).to_contain_text("no stated total was recognised")
+        expect(page.locator("body")).not_to_contain_text("did not run again")
+        page.reload()
+        dock = page.locator(".dock")
+        expect(dock).to_contain_text("no stated total was recognised")
+        expect(page.locator("body")).not_to_contain_text("did not run again")

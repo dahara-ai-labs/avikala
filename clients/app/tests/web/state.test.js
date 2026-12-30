@@ -826,3 +826,19 @@ test("a table left unsummed is said once, and not as of every table", () => {
     );
   }
 });
+
+test("the sums of stated totals are never a check that did not run again", () => {
+  const counted = {
+    ...SHAPE,
+    name: "Shape of tables and their stated totals (1 is marked)",
+  };
+  for (const [again, partly] of [
+    [true, false],
+    [false, true],
+    [false, false],
+  ]) {
+    const said = sinceChanged([READ, counted, SOME_UNSUMMED], again, partly);
+    const changed = said.find((check) => check.id === "changed")?.why ?? "";
+    assert.doesNotMatch(changed, /Sums of stated totals/);
+  }
+});
