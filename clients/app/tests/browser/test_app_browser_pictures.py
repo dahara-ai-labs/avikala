@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Download, Locator, Page, expect
+from playwright.sync_api import Download, Locator, Page, Route, expect
 
 from avikala.pipeline.figure_files import save_figures
 from avikala.result import Result
@@ -486,6 +486,13 @@ def test_what_was_said_at_a_picture_is_gone_with_a_new_reading(
         copy.click()
         copied = page.locator(".texts .ways button", has_text="Copied")
         expect(copied).to_have_count(1)
+        page.route(
+            "**/pictures/p1-3",
+            lambda route: route.fulfill(status=500, json={"error": "Not this one."}),
+        )
+        page.get_by_role("button", name="Save as PNG (picture 2 of page 1)").click()
+        why = page.locator(".texts .ways .said", has_text="Not this one.")
+        expect(why).to_have_count(1)
 
         page.get_by_role("button", name="Read it again").click()
         asked = page.get_by_role("dialog", name="Read it again?")
@@ -493,6 +500,7 @@ def test_what_was_said_at_a_picture_is_gone_with_a_new_reading(
 
         expect(copy).to_be_visible()
         expect(copied).to_have_count(0)
+        expect(why).to_have_count(0)
 
 
 def test_a_picture_of_a_document_deleted_elsewhere_says_so(
@@ -527,3 +535,70 @@ def test_a_picture_of_a_document_deleted_elsewhere_says_so(
         expect(first.get_by_role("status")).to_have_text(
             "It was deleted in another window."
         )
+
+
+def test_an_answer_that_arrives_under_a_press_on_the_next_button_loses_it_not(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if held:
+            route.continue_()
+        else:
+            held.append(route)
+
+    with running(opened=certificate(tmp_path)) as app:
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        _open(tab, app)
+        page.route("**/pictures/p1-1", hold)
+        first = page.locator('.texts .part[data-page="1"]').first
+        save, copy = first.locator(".ways button").all()
+        at_first = copy.bounding_box()
+        assert at_first
+
+        save.click()
+        expect(save).to_have_attribute("aria-disabled", "true")
+        # A button keeps its room whatever it says.
+        assert copy.bounding_box() == at_first
+
+        page.mouse.move(at_first["x"] + 8, at_first["y"] + at_first["height"] / 2)
+        page.mouse.down()
+        with page.expect_download():
+            held[0].continue_()
+        page.wait_for_timeout(200)
+        assert copy.bounding_box() == at_first
+        page.mouse.up()
+
+        expect(first.locator(".ways button", has_text="Copied")).to_have_count(1)
+
+
+def test_why_a_picture_was_not_had_stays_until_it_is_tried_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(opened=certificate(tmp_path)) as app:
+        page = tab.page
+        _open(tab, app)
+        page.route(
+            "**/pictures/p1-1",
+            lambda route: route.fulfill(status=500, json={"error": "Not this one."}),
+        )
+        parts_ = page.locator('.texts .part[data-page="1"]')
+        first, second = parts_.nth(0), parts_.nth(2)
+        first.locator(".ways button", has_text="Save").click()
+        expect(first.get_by_role("status")).to_have_text("Not this one.")
+
+        with page.expect_download():
+            second.locator(".ways button", has_text="Save").click()
+        expect(second.get_by_role("status")).to_contain_text("Downloaded")
+        expect(first.get_by_role("status")).to_have_text("Not this one.")
+
+        page.unroute("**/pictures/p1-1")
+        with page.expect_download():
+            first.locator(".ways button", has_text="Save").click()
+        expect(first.get_by_role("status")).to_contain_text("Downloaded")
+        # One word of what was had, at the picture it is of.
+        expect(second.get_by_role("status")).to_have_text("")

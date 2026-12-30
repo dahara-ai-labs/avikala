@@ -33,6 +33,27 @@
     padding: 0 10px;
   }
 
+  /* All that a button may say lies in one place, of which one is seen. */
+  .word {
+    display: inline-grid;
+
+    > span,
+    &::before,
+    &::after {
+      grid-area: 1 / 1;
+    }
+
+    &::before {
+      content: attr(data-also);
+      visibility: hidden;
+    }
+
+    &::after {
+      content: attr(data-making);
+      visibility: hidden;
+    }
+  }
+
   /* Why it was not taken. */
   .said.trouble {
     flex-basis: 100%;
