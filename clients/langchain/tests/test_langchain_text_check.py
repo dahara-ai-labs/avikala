@@ -9,7 +9,8 @@ from langchain_core.documents import Document
 
 from avikala.result import Result
 from langchain_avikala._pieces import Mode, pieces
-from langchain_support import MODES, assert_the_text_is_the_result_s, element, result_of
+from langchain_support import MODES, element, result_of
+from langchain_text_check import assert_the_text_is_the_result_s
 
 ROOT = Path(__file__).resolve().parents[3]
 RESULTS = [

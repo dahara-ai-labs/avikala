@@ -33,7 +33,7 @@ from kind_jobs import (
 from kind_support import scale, unfinished, wait_until
 from langchain_avikala import AvikalaLoader, LoaderSetupError, _server
 from langchain_avikala._pieces import pieces
-from langchain_support import assert_the_text_is_the_result_s
+from langchain_text_check import assert_the_text_is_the_result_s
 
 pytestmark = pytest.mark.kubernetes
 

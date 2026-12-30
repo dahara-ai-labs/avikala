@@ -40,7 +40,8 @@ from prometheus_client.openmetrics.parser import (
 from avikala.result import Result
 from langchain_avikala import AvikalaLoader, DocumentNotReadError, _server
 from langchain_avikala._pieces import Mode, pieces
-from langchain_support import assert_the_text_is_the_result_s, pdf
+from langchain_support import pdf
+from langchain_text_check import assert_the_text_is_the_result_s
 
 _NAMES = ("SUCCEEDED", "PARTIAL", "FAILED", "METRICS")
 _GIVEN = {name: os.environ.get(f"AVIKALA_TEST_SERVER_{name}", "") for name in _NAMES}

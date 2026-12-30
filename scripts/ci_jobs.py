@@ -134,6 +134,7 @@ EVERY_JOB = (
     "core/tests/local_engine_support.py",
     "core/tests/xlsx_reader.py",
     "benchmarks/tests/hub_support.py",
+    "clients/langchain/tests/langchain_text_check.py",
     "clients/mcp/tests/mcp_calls.py",
     "clients/mcp/tests/mcp_perimeter.py",
     "clients/mcp/tests/mcp_targets.py",
