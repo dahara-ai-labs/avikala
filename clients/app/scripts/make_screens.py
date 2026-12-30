@@ -61,7 +61,7 @@ def corrected(*first: str) -> Do:
 def row_added(page: Page) -> None:
     """The row that was not read, typed from the page's picture."""
     keys("j", "j", "e")(page)
-    row = {"Date": "17 Mar", "Details": "Paper bags, Wick Packaging"}
+    row = {"Date": "18 Mar", "Details": "Paper bags, Wick Packaging"}
     for name, words in {**row, "Paid out": "96.35", "Balance": "5,528.88"}.items():
         page.get_by_role("textbox", name=f"Missing row, {name}").fill(words)
     page.keyboard.press("Enter")
