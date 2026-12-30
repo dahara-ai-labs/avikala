@@ -417,7 +417,7 @@ export function correcting({ send, key, id, host }) {
       : cell
         ? cell.added === undefined
           ? `row ${cell.row}, column ${cell.column}`
-          : `${yours(found.element, what.block, cell)}, column ${cell.column}`
+          : `a row you added ${standsAt(tableOf(found.element, what.block), cell.row)}, column ${cell.column}`
         : caption
           ? "a caption"
           : nameOf(found.element).toLowerCase();
@@ -737,17 +737,6 @@ export function correcting({ send, key, id, host }) {
         ? [entry.row_added.id]
         : [],
     );
-  }
-
-  /** An added row that is typed in, in words.
-   * @param {Element} element @param {number | undefined} block
-   * @param {{ row: number, added?: string }} cell */
-  function yours(element, block, { row, added }) {
-    const table = tableOf(element, block);
-    const last = table && row > table.rows ? addedLast(element, block) : [];
-    return last.length > 1
-      ? `row ${last.indexOf(added ?? "") + 1} of the ${last.length} you added after the last row`
-      : `a row you added ${standsAt(table, row)}`;
   }
 
   /** What is typed, changed or taken back here and is not saved. */
