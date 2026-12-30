@@ -398,6 +398,25 @@ def test_a_header_above_an_unfinished_sentence_stays_where_it_is() -> None:
     ]
 
 
+def _made(label: str, text: str, *, page: int, position: int) -> Element:
+    if label == "header":
+        return header(text, page=page, position=position)
+    if label == "footer":
+        return footer(text, page=page, position=position)
+    if label == "text":
+        return paragraph(text, page=page, position=position)
+    if label == "footnote":
+        return footnote(text, page=page, position=position)
+    return element(
+        ElementType.PAGE_FOOTER,
+        text,
+        label="footer_image",
+        y=_FOOT,
+        page=page,
+        position=position,
+    )
+
+
 def _made_up_document(seed: int) -> list[Element]:
     chance = random.Random(seed)  # noqa: S311 - not for secrets
     elements: list[Element] = []
@@ -415,16 +434,7 @@ def _made_up_document(seed: int) -> list[Element]:
         if chance.random() < 0.7:
             found.append(("footer", chance.choice(["Mill Lane", f"Foot {page}"])))
         for position, (label, text) in enumerate(found, start=1):
-            made = {
-                "header": lambda t, **at: header(t, **at),
-                "footer": lambda t, **at: footer(t, **at),
-                "text": lambda t, **at: paragraph(t, **at),
-                "footnote": lambda t, **at: footnote(t, **at),
-                "footer_image": lambda t, **at: element(
-                    ElementType.PAGE_FOOTER, t, label="footer_image", y=_FOOT, **at
-                ),
-            }[label]
-            elements.append(made(text, page=page, position=position))
+            elements.append(_made(label, text, page=page, position=position))
     return elements
 
 
@@ -445,9 +455,10 @@ def test_made_up_documents_lose_no_words_and_gain_lines_alone(seed: int) -> None
     # None stands inside a sentence that runs over to a later page.
     body = [e for e in elements if e.layout_label == "text"]
     for before, after in itertools.pairwise(body):
-        if before.page < after.page and before.text.endswith(" and the"):
-            start = written.index(before.text)
-            end = written.index(after.text)
+        first, second = before.text or "", after.text or ""
+        if before.page < after.page and first.endswith(" and the"):
+            start = written.index(first)
+            end = written.index(second)
             assert not lines & set(written[start:end])
 
 

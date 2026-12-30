@@ -328,8 +328,8 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
         sentence = False  # Whether one runs on from this page.
         if prose:
             later = islice(pages, number + 1, None)
-            following = next((one for one, _ in later if _has_prose(one)), [])
-            sentence = _runs_on(body, following)
+            following = next((one for one, _ in later if _has_prose(one)), None)
+            sentence = _runs_on(body, following or [])
         # The notes wait for a paragraph of the very next page only.
         runs_on = sentence and _has_prose(pages[number + 1][0])
         if unfinished and prose:
