@@ -1641,3 +1641,39 @@ def test_a_button_pressed_twice_asks_once(
         assert _posted(tab) == []
     assert tab.errors == []
     assert tab.violations() == []
+
+
+def test_a_second_press_that_is_answered_late_asks_nothing_more(open_tab: Open) -> None:
+    """What was changed is asked for at each press: the second answer comes only
+    after the question of the first was answered."""
+    tab = open_tab()
+    with app_with() as app:
+        page = _read_whole(tab, app)
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)
+            if len(held) == 1:
+                route.continue_()
+
+        counted = re.compile(r"/corrections\?count$")
+        page.route(counted, hold)
+        again = page.get_by_role("button", name="Read it again", exact=True)
+        again.evaluate("button => { button.click(); button.click(); }")
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Keep it").click()
+        assert held
+        for late in held[1:]:
+            late.continue_()
+        page.wait_for_timeout(300)
+        expect(page.locator("dialog.ask")).to_have_count(0)
+        assert _posted(tab) == []
+
+        # Another press asks again.
+        page.unroute(counted)
+        again.click()
+        expect(dialog.get_by_role("button", name="Keep it")).to_be_visible()
+        dialog.get_by_role("button", name="Keep it").click()
+        expect(page.locator("dialog.ask")).to_have_count(0)
+    assert tab.errors == []
+    assert tab.violations() == []
