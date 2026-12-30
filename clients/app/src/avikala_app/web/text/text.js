@@ -4,7 +4,7 @@
 import { elementChecked } from "../corrections/dealt.js";
 import { area, changed } from "../corrections/editor.js";
 import { figureView } from "../figure/figure.js";
-import { kindWord } from "../figure/words.js";
+import { isPicture, kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
 import { MOST_LATEX } from "../formula/rules.js";
 import { kindOf, places, sinceWords, wordOf, worst } from "../marks/model.js";
@@ -139,6 +139,8 @@ function runs(block, spent) {
 /**
  * @typedef {object} Drawing What the blocks of one element are drawn with.
  * @property {Element} element
+ * @property {number} [picture] Which of its page's pictures it is, from 1.
+ * @property {boolean} [reached] Whether Tab reaches its part.
  * @property {Budget} spent
  * @property {Mark[]} marks Those of the element.
  * @property {(finding: Finding) => void} open A mark's name is pressed.
@@ -362,7 +364,10 @@ function held(drawing, page, pictured, only, live) {
       : html`<p class="ended">${icon("minus")} Not read: the reading ended before
           this part.</p>`;
   }
-  const figure = element.type === "figure" ? figureView(element, page, pictured) : null;
+  const { picture, reached = false } = drawing;
+  const figure = isPicture(element)
+    ? figureView(element, page, pictured, picture ? { picture, reached } : undefined)
+    : null;
   /** @param {unknown} said */
   const withPicture = (said) => (figure ? [said, figure] : said);
   if (element.status === "failed") {
@@ -442,8 +447,9 @@ function bulleted(element) {
  * @param {Element} element
  * @param {Choosing} choosing
  * @param {Budget} spent
+ * @param {number} [picture] Which of the page's pictures it is, from 1.
  */
-function part(page, at, element, choosing, spent) {
+function part(page, at, element, choosing, spent, picture) {
   // What a part is, is known once it is read: until then only its place is.
   const waiting = element.status === "waiting";
   const type = waiting ? undefined : kindOfType(element);
@@ -483,6 +489,8 @@ function part(page, at, element, choosing, spent) {
   /** @type {Drawing} */
   const drawing = {
     element,
+    picture,
+    reached: choosing.stop === at,
     spent,
     marks,
     current: choosing.current,
@@ -647,6 +655,7 @@ export function pageText(number, total, data, choosing) {
   }
   const whole = data.elements.some((element) => element.whole_page);
   const spent = budget();
+  let pictures = 0;
   return html`${folio}
     ${pageNames(choosing)}
     ${
@@ -664,7 +673,9 @@ export function pageText(number, total, data, choosing) {
     }
     ${data.elements
       .slice(0, LIMITS.parts)
-      .map((element, at) => part(number, at, element, choosing, spent))}
+      .map((element, at) =>
+        part(number, at, element, choosing, spent, isPicture(element) ? ++pictures : 0),
+      )}
     ${
       spent.undrawn
         ? html`<p class="cut-note">${told(spent.undrawn)} formulas of this page are

@@ -119,6 +119,7 @@ DATA = {
             "web/favicon.svg",
             "web/figure/figure.css",
             "web/figure/figure.js",
+            "web/figure/take.js",
             "web/figure/words.js",
             "web/formula/formula.css",
             "web/formula/formula.js",

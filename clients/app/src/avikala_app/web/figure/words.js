@@ -5,6 +5,20 @@
 /** @typedef {[number, number, number, number]} Box */
 /** @typedef {{ width: number, height: number, unit: "point" | "pixel" }} Sized */
 
+// The pictures of a header or footer, such as a logo or an emblem, by their
+// layout labels: core types them as the header or footer that they stand in.
+const OF_FURNITURE = new Set(["header_image", "footer_image"]);
+const FURNITURE = new Set(["page_header", "page_footer"]);
+
+/**
+ * Whether a part is a picture: a figure of the body, or the picture of a header or
+ * footer, as core's `has_figure_line` takes it.
+ *
+ * @param {Element} element
+ */
+export const isPicture = ({ type, label }) =>
+  type === "figure" || (FURNITURE.has(type) && OF_FURNITURE.has(label ?? ""));
+
 /**
  * The kind of a figure, by its layout label: one of ours whatever the string.
  *

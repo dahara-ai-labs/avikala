@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   addressOf,
   formats,
+  leftOut,
   nameOf,
   offerable,
 } from "../../src/avikala_app/web/downloads/model.js";
@@ -85,4 +86,41 @@ test("a file that cannot hold the tables is not offered", () => {
 
   assert.deepEqual(kinds(found), ["csv", "markdown", "json"]);
   assert.deepEqual(kinds({ ...found, no_csv: "too many" }), ["markdown", "json"]);
+});
+
+test("the pictures are offered only where there are some, with how many", () => {
+  const found = { ...offer(0, 0, 0), pictures: 5 };
+  assert.deepEqual(kinds(found), ["markdown", "markdown_pictures", "pictures", "json"]);
+  assert.deepEqual(kinds({ ...offer(0, 0, 0), pictures: 0 }), ["markdown", "json"]);
+  const of = (count) =>
+    formats({ ...found, pictures: count }, false).find(
+      (one) => one.kind === "pictures",
+    );
+  assert.equal(of(5).words, "All 5 pictures, cut from the pages, in one zip.");
+  assert.equal(of(1).words, "The one picture, cut from its page, in one zip.");
+  assert.equal(of(1200).words, "All 1,200 pictures, cut from the pages, in one zip.");
+});
+
+test("what a zip of pictures leaves out is said with why", () => {
+  assert.equal(leftOut(null), "");
+  assert.equal(leftOut("saved=3; of=3"), "");
+  assert.equal(
+    leftOut("saved=120; of=640; why=size"),
+    "120 of 640 pictures; the rest would make the file too large.",
+  );
+  assert.equal(
+    leftOut("saved=8; of=900; why=time"),
+    "8 of 900 pictures; the rest would take too long.",
+  );
+  assert.equal(
+    leftOut("saved=2; of=3; why=other"),
+    "2 of 3 pictures; the rest could not be cut.",
+  );
+});
+
+test("a zip of pictures is asked for as read where that is chosen", () => {
+  assert.equal(
+    addressOf("x", "markdown_pictures", { asRead: true, unsaved: false }),
+    "/api/documents/x/downloads/markdown_pictures?as_read=1",
+  );
 });

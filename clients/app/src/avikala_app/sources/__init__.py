@@ -59,6 +59,9 @@ class Held:
     made_up: bool = False
     gaps: Gaps = field(default_factory=Gaps)
     """What a reading that ended early left unread."""
+    document: Path | None = None
+    """The document's own file, from which its pictures are cut; ``None`` where
+    there is none, as of a sample, which holds pictures of its pages."""
 
 
 class Source(Protocol):

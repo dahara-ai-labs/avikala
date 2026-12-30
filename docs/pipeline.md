@@ -602,7 +602,7 @@ links = figure_links(figures, Path("pictures"), Path("result.md"))
 Path("result.md").write_text(to_markdown(result.elements, links), encoding="utf-8")
 ```
 
-`save_figures` takes the parse's `DocumentConfig` if it was not the default. The job API, stored jobs, and limits on size and age there are not covered: the pictures are of the library and the command only.
+`save_figures` takes the parse's `DocumentConfig` if it was not the default. A caller with less room or less time can hold it to `max_bytes` together and to `max_seconds`, as the app does for its downloads: once the time is up no page is drawn and no picture cut, and what either limit leaves out is in `not_saved` with why. The command takes no such limits. The job API, stored jobs, and limits on size and age there are not covered: the pictures are of the library and the command only.
 
 ## The parse report
 

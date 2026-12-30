@@ -227,6 +227,8 @@ def create_app(
         sources,
         changes,
         say=say,
+        document_bytes=max_bytes,
+        pages=max_pages,
         time_limit=files_time_limit,
         command=files_command,
     )

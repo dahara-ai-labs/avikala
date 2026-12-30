@@ -13,7 +13,7 @@ import re
 import tempfile
 import unicodedata
 import urllib.parse
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,12 @@ TIME_LIMIT = 120.0
 CHECK_TIME_LIMIT = 30.0
 # The most a file may be: more than the largest result that is kept.
 MAX_FILE = 320 * 1024**2
+# Of that, and of the time, what the pictures of one zip may take, which leaves
+# room for the rest of it: what goes past either is named in the zip and said.
+PICTURE_BYTES = MAX_FILE - 20 * 1024**2
+PICTURE_TIME = 0.75
+# How many of a zip's pictures it holds, and why not all, as the screen says it.
+PICTURES_HEADER = "Avikala-Pictures"
 # Of a file's name before its ending, in bytes: every system takes it, with what
 # is added to it.
 MAX_STEM = 150
@@ -53,6 +59,8 @@ _TYPES: Mapping[DownloadKind, str] = {
     "csv": "application/zip",
     "json": "application/json",
     "corrections": "application/json",
+    "pictures": "application/zip",
+    "markdown_pictures": "application/zip",
 }
 _ENDINGS: Mapping[DownloadKind, str] = {
     "markdown": ".md",
@@ -60,6 +68,8 @@ _ENDINGS: Mapping[DownloadKind, str] = {
     "csv": " (CSV).zip",
     "json": ".json",
     "corrections": " corrections.json",
+    "pictures": " (pictures).zip",
+    "markdown_pictures": " (with pictures).zip",
 }
 _OF_DOCUMENTS = ("pdf", "png", "jpg", "jpeg")
 # Names that Windows keeps for itself, with or without an ending.
@@ -152,6 +162,8 @@ class Downloads:
         corrections: Corrections,
         *,
         say: Callable[[str], None] = lambda line: None,
+        document_bytes: int,
+        pages: int,
         time_limit: float = TIME_LIMIT,
         check_time_limit: float = CHECK_TIME_LIMIT,
         command: tuple[str, ...] = files.COMMAND,
@@ -159,14 +171,40 @@ class Downloads:
         self._sources = sources
         self._corrections = corrections
         self._say = say
+        self._limits = {
+            "max_document_bytes": document_bytes,
+            "max_pages": pages,
+            "max_seconds": time_limit * PICTURE_TIME,
+        }
         self._files = DocumentProcess(
             command, time_limit=time_limit, max_answer=MAX_FILE
         )
         self._checks = DocumentProcess(command, time_limit=check_time_limit)
+        self._cut: tempfile.TemporaryDirectory[str] | None = None
 
     async def close(self) -> None:
         await self._files.close()
         await self._checks.close()
+        if self._cut is not None:
+            self._cut.cleanup()
+
+    @contextlib.contextmanager
+    def _cutting(self, wanted: _Wanted) -> Generator[dict[str, Any]]:
+        """What the process is told of the pictures for one request: with a
+        folder of its own to cut them into, which is removed however the process
+        ends, as what it holds is the person's."""
+        pictures = wanted.asked.get("pictures")
+        if pictures is None:
+            yield {}
+            return
+        if self._cut is None:
+            self._cut = tempfile.TemporaryDirectory(
+                prefix="avikala-pictures-", ignore_cleanup_errors=True
+            )
+        with tempfile.TemporaryDirectory(
+            dir=self._cut.name, ignore_cleanup_errors=True
+        ) as folder:
+            yield {"pictures": {**pictures, "folder": folder}}
 
     async def _wanted(self, request: Request) -> _Wanted:
         source = self._sources.get(request.path_params["document"])
@@ -211,6 +249,13 @@ class Downloads:
             "earlier": earlier,
             "unreadable": kept is None,
         }
+        if held.document is not None:
+            asked["pictures"] = {
+                **self._limits,
+                "path": str(held.document),
+                "sha256": read.document.removeprefix("sha256:"),
+                "max_bytes": PICTURE_BYTES,
+            }
         return _Wanted(read, held, kept, asked)
 
     @contextlib.asynccontextmanager
@@ -235,16 +280,18 @@ class Downloads:
     ) -> Answer:
         try:
             async with self._result(wanted.held) as (path, size):
-                answer = await process.ask(
-                    {
-                        **wanted.asked,
-                        "result": path,
-                        "sha256": wanted.held.sha256,
-                        "size": size,
-                        **more,
-                    },
-                    document=path,
-                )
+                with self._cutting(wanted) as pictures:
+                    answer = await process.ask(
+                        {
+                            **wanted.asked,
+                            **pictures,
+                            "result": path,
+                            "sha256": wanted.held.sha256,
+                            "size": size,
+                            **more,
+                        },
+                        document=path,
+                    )
         except DocumentProcessError as error:
             # It holds nothing of the document.
             self._say(f"avikala app: the files were not made: {error}")
@@ -271,6 +318,8 @@ class Downloads:
         if kind not in _TYPES:
             raise _RefusedError(404, "there is no such thing here")
         wanted = await self._wanted(request)
+        if kind in ("pictures", "markdown_pictures") and wanted.held.document is None:
+            raise _RefusedError(404, "there is no such thing here")
         if kind == "corrections" and wanted.kept is None:
             raise _RefusedError(409, "The file of your changes cannot be read.")
         # As read differs only where something was changed; JSON is always so.
@@ -281,25 +330,56 @@ class Downloads:
         )
         gaps = wanted.held.gaps
         partly = bool(gaps.parts or gaps.pages or gaps.in_part)
+
+        def named(as_kind: DownloadKind) -> str:
+            return file_name(
+                wanted.held.name,
+                as_kind,
+                as_read=as_read,
+                partly=partly,
+                unsaved=wanted.asked["unsaved"],
+            )
+
+        headers = {"Content-Disposition": disposition(named(kind))}
         # Of a reading that ended early the JSON says what was not read, which
         # the file makes; else it is the file as it is.
         if kind == "json" and not (gaps.parts or gaps.pages):
             content = await self._plain(wanted)
         else:
             answer = await self._ask(
-                self._files, wanted, do="file", kind=kind, as_read=as_read
+                self._files,
+                wanted,
+                do="file",
+                kind=kind,
+                as_read=as_read,
+                markdown_name=named("markdown"),
             )
             content = answer.body
-        name = file_name(
-            wanted.held.name,
-            kind,
-            as_read=as_read,
-            partly=partly,
-            unsaved=wanted.asked["unsaved"],
+            if told := answer.data.get("pictures"):
+                headers[PICTURES_HEADER] = "; ".join(
+                    f"{key}={value}" for key, value in told.items() if value is not None
+                )
+        return Response(content, media_type=_TYPES[kind], headers=headers)
+
+    async def picture(self, request: Request) -> Response:
+        """One picture of a document, as a PNG (#372)."""
+        wanted = await self._wanted(request)
+        nothing = _RefusedError(404, "there is no such thing here")
+        if wanted.held.document is None:
+            raise nothing
+        answer = await self._ask(
+            self._files,
+            wanted,
+            do="picture",
+            element=request.path_params["element"],
         )
+        if answer.data.get("missing"):
+            raise nothing
+        place = f"page {answer.data['page']}, picture {answer.data['number']}"
+        name = f"{stem_of(wanted.held.name)} ({place}).png"
         return Response(
-            content,
-            media_type=_TYPES[kind],
+            answer.body,
+            media_type="image/png",
             headers={"Content-Disposition": disposition(name)},
         )
 
@@ -401,4 +481,5 @@ def routes(downloads: Downloads) -> list[Route]:
         Route(one + "/downloads", answering(downloads.offer)),
         Route(one + "/downloads/{kind}", answering(downloads.download)),
         Route(one + "/corrections/checked", answering(downloads.checked)),
+        Route(one + "/pictures/{element}", answering(downloads.picture)),
     ]

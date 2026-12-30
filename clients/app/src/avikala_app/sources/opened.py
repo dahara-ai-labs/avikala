@@ -322,6 +322,7 @@ class Opened:
             self._files.result,
             found.result.removeprefix("sha256:"),
             _name(self._files.document),
+            document=self._files.document,
         )
 
     async def picture(
