@@ -549,6 +549,77 @@ def test_on_a_phone_the_half_of_a_wide_table_with_the_named_cell_is_shown(
     _clean(tab)
 
 
+# Of each half of the enlarged picture that is shown: whether the line of ``row`` (of
+# ``rows``) is in it and above the buttons, and how far its two sides are from those
+# of the picture.
+_HALVES = """([row, rows]) => {
+  const foot = document.querySelector(".dock .foot").getBoundingClientRect().top;
+  return [...document.querySelectorAll(".dock .peek .half")]
+    .filter((half) => half.getBoundingClientRect().height > 0)
+    .map((half) => {
+      const held = half.getBoundingClientRect();
+      const crop = half.querySelector(".crop").getBoundingClientRect();
+      const line = crop.height / rows;
+      const top = crop.top + (row - 1) * line;
+      return {
+        seen: top >= held.top - 1 && top + line <= Math.min(held.bottom, foot) + 1,
+        left: Math.abs(crop.left - held.left), right: Math.abs(crop.right - held.right),
+      };
+    });
+}"""
+
+
+def _both_halves(page: Page, row: int, rows: int) -> None:
+    """The row's line is seen from its name to its last figure."""
+    _until(
+        page,
+        f"(at) => {{ const halves = ({_HALVES})(at); return halves.length === 2"
+        " && halves.every((one) => one.seen) && halves[0].left < 20"
+        " && halves[1].right < 20; }",
+        [row, rows],
+    )
+
+
+# A low phone has no room for the picture until something is typed from it.
+@pytest.mark.parametrize(("height", "before"), [(844, 1), (667, 0)])
+def test_on_a_phone_all_of_the_row_is_shown_while_it_is_typed_or_is_missing(
+    open_tab: Open, height: int, before: int
+) -> None:
+    """A row is typed from the picture: its date and its words too."""
+    tab = open_tab(width=390, height=height)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement")
+        expect(page.locator(".dock h2")).to_contain_text("need a look")
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
+        halves = page.locator(".dock .peek .half:visible")
+        expect(halves).to_have_count(before)
+
+        # A cell is typed in.
+        page.keyboard.press("e")
+        expect(halves).to_have_count(2)
+        page.keyboard.press("Escape")
+        expect(halves).to_have_count(before)
+
+        # The mark of a row that is missing, and the row that is typed for it.
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _both_halves(page, 7, 22)
+        page.keyboard.press("e")
+        expect(page.get_by_role("textbox").first).to_be_focused()
+        _both_halves(page, 7, 22)
+        _until(
+            page,
+            """() => {
+          const field = document.activeElement.getBoundingClientRect();
+          const pane = document.querySelector(".texts").getBoundingClientRect();
+          return field.top >= pane.top && field.bottom <= pane.bottom;
+        }""",
+        )
+    _clean(tab)
+
+
 # Whether what has the focus is an entry of the list, in sight, that holds ``words``.
 _AT = """(words) => {
   const held = document.activeElement;

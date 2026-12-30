@@ -2871,7 +2871,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       // A table's picture is cut to whole rows, by its box as it is.
       const tabled = element.blocks.some((one) => one.kind === "table");
       const box = tabled ? element.box : padded(element.box, frame);
-      // Before they are measured, as only one half is shown.
+      // Before they are measured, as one half alone may be shown.
       if (block?.kind === "table" && current)
         namedHalf(node, block.table, changedColumn(element) ?? current.columns?.[0]);
       // The pictures are measured without their heights, and the panel, which is
@@ -2992,8 +2992,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
 
   /**
    * On a phone one half of a wide table's picture is shown, twice as large: the one
-   * that holds the cell that is named, or else the figures, which are what a person
-   * came for. The row's name is in the panel's own words.
+   * that holds the cell that is named, or else the figures. Both are shown while a
+   * person types, and at a row that is missing: the panel's words name the row, and
+   * what else is in it is on the page alone.
    *
    * @param {HTMLElement} node The panel.
    * @param {import("./types.js").Table} table
@@ -3006,7 +3007,10 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       column === undefined
         ? figured.size > 0
         : figured.has(column) || column - 1 >= table.columns / 2;
-    node.querySelector(".peek.broad")?.classList.toggle("right-first", right);
+    const both = Boolean(current?.missing_above) || fixes.typing();
+    const look = node.querySelector(".peek.broad");
+    look?.classList.toggle("both", both);
+    look?.classList.toggle("right-first", right && !both);
   }
 
   /** Fit the whole of a part that was not read into the panel's picture, and say

@@ -492,9 +492,17 @@
 }
 
 /* The text needs the room, in a low window and a page at 200 %; "Show larger" has
-   the picture there. */
+   the picture there. A phone that is no lower than common keeps it where a row is
+   typed from it. */
+@media (min-width: 900px) and (max-height: 699px), (max-height: 599px) {
+  .dock .peek.both {
+    /* biome-ignore lint/complexity/noImportantStyles: over the phone's two halves. */
+    display: none !important;
+  }
+}
+
 @media (max-height: 699px) {
-  .dock .peek,
+  .dock .peek:not(.both),
   .dock .peek-cut {
     /* biome-ignore lint/complexity/noImportantStyles: over the phone's one half. */
     display: none !important;
@@ -765,6 +773,16 @@
       width: 190%;
     }
 
+    /* Both, where all of the row is asked for (viewer.js), the names above. */
+    .peek.broad.both .half.right {
+      display: block;
+      border-top: 1px solid var(--line-strong);
+
+      .crop {
+        margin-left: -90%;
+      }
+    }
+
     /* The half that holds the cell that is named (viewer.js). */
     .peek.broad.right-first {
       .half.left {
@@ -789,6 +807,10 @@
     .toggle {
       font-size: var(--text-s);
     }
+  }
+
+  .dock:has(.peek.both) {
+    max-height: 60dvh;
   }
 
   .app[data-view="page"] .dock .peek {
