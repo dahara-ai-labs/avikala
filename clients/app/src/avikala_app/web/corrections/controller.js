@@ -17,6 +17,7 @@ import {
   changesOf,
   dealt,
   openCounts,
+  placeCounts,
   someChecked,
 } from "./dealt.js";
 import { earlier } from "./earlier.js";
@@ -973,6 +974,9 @@ export function correcting({ send, key, id, host }) {
       }
       return found.page;
     },
+    /** The counts of the places there are to step through, those found since
+     * with them. @param {DocumentShape["findings"]} read */
+    places: (read) => placeCounts(read, checkedNow()),
     /** The document with what still needs a look, what was answered, and what no
      * check has run on.
      * @param {DocumentShape} document @param {Finding[]} findings */

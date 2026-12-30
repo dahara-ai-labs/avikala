@@ -198,6 +198,39 @@ export function openCounts(counts, told, again) {
   return { counts: open, ...done };
 }
 
+/**
+ * The counts of the places there are to step through: those of the result as
+ * read, with what the check found again. What was answered, or now holds, is
+ * among them still; of what could not be judged nothing was claimed, and where
+ * it holds it is gone.
+ *
+ * @param {Counts} counts Of the result as read.
+ * @param {Checked} [again]
+ * @returns {Counts}
+ */
+export function placeCounts(counts, again) {
+  const all = { ...counts };
+  const add = (
+    /** @type {Exclude<keyof Counts, "gathered">} */ kind,
+    /** @type {number} */ by,
+  ) => {
+    if (Object.hasOwn(all, kind)) all[kind] = Math.max(0, all[kind] + by);
+  };
+  for (const { replaces, was, finding, outcome } of again?.findings ?? []) {
+    if (!replaces && finding) add(finding.kind, 1);
+    else if (
+      was === "could_not_be_judged" &&
+      (outcome === "holds" || outcome === "gone")
+    )
+      add(was, -1);
+    else if (was && finding && was !== finding.kind) {
+      add(was, -1);
+      add(finding.kind, 1);
+    }
+  }
+  return all;
+}
+
 /** @template T @param {Map<number, T>} map @param {number} block
  * @param {() => T} made */
 function at(map, block, made) {

@@ -1409,6 +1409,13 @@ async function run(seed) {
       if (one.element !== "t" || one.added || states[one.id] === "changed") continue;
       assert.equal(Boolean(one.since), inTable, told(`${one.id} since the change`));
     }
+    // There are as many places to step through as the page has marks.
+    const places = window.fixes.places(DOCUMENT.findings);
+    assert.equal(
+      places.doubtful + places.does_not_add_up,
+      page.findings.filter((one) => one.kind !== "could_not_be_judged").length,
+      told("the places"),
+    );
     const answer = verdict(window.fixes.document(DOCUMENT, page.findings));
     const words = `${answer.head}. ${answer.text}`;
     const open = Object.values(states).filter((one) => one === "open").length;

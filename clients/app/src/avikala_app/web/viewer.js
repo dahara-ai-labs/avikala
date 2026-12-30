@@ -585,7 +585,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** How many places are stepped through. */
   function total() {
-    const counts = shown?.findings;
+    // What the check found on the corrected figures is stepped through as well.
+    const counts = shown && fixes.places(shown.findings);
     // While it is read no page has a mark yet: the parts that have failed are
     // counted, and there is nothing to step to or to list.
     if (!counts || (shown && live(shown.state))) return 0;
@@ -1819,7 +1820,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const number = frame.number;
     steady(() => {
       render(
-        pageText(number, frames.length, data.get(number), {
+        pageText(number, frames.length, fixes.page(data.get(number)), {
           chosen: (at) => same(chosen, { page: number, at }),
           hovered: (at) => same(hovered, { page: number, at }),
           stop: chosen ? (chosen.page === number ? chosen.at : null) : 0,

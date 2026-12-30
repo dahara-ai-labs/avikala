@@ -158,3 +158,47 @@ def test_a_text_too_long_to_be_kept_is_said_and_the_rest_is_saved(
         # The one refused save is all that the browser has to say.
         (error,) = tab.errors
         assert "422" in error
+
+
+def test_the_numbers_agree_as_a_change_gives_a_mark_and_marks_are_settled(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    elements = [
+        element(1, status="failed"),
+        element(2, type="table", id="t1", text=_TABLE, text_format="html"),
+    ]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        tab = open_tab()
+        page = _open(tab, app)
+        heading = page.locator(".texts .folio")
+        walk = page.locator(".dock .walk .at")
+        header = page.locator(".masthead .status")
+        expect(heading).to_contain_text("1 to look at")
+
+        _put(page, _cell(page, 3, 2), "12.00")
+        expect(heading).to_contain_text("2 to look at")
+        expect(header).to_contain_text("2 places need a look")
+        page.keyboard.press("Escape")
+        page.keyboard.press("j")
+        page.keyboard.press("j")
+        expect(walk).to_have_text("2 of 2")
+        # One answered, then the other: none is left to say.
+        page.keyboard.press("a")
+        expect(heading).to_contain_text("1 to look at")
+        expect(header).to_contain_text("1 place was not read")
+        page.keyboard.press("k")
+        expect(walk).to_have_text("1 of 2")
+        page.keyboard.press("a")
+        expect(heading).not_to_contain_text("to look at")
+        expect(header).to_contain_text("Every mark is dealt with")
+        page.keyboard.press("u")
+        expect(heading).to_contain_text("1 to look at")
+        # The mark of the change goes with it.
+        page.keyboard.press("u")
+        page.keyboard.press("u")
+        expect(heading).to_contain_text("1 to look at")
+        expect(header).to_contain_text("1 place was not read")
+        page.keyboard.press("Escape")
+        page.keyboard.press("j")
+        expect(walk).to_have_text("1 of 1")
+        assert tab.errors == []
