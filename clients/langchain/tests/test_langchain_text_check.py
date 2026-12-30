@@ -2,6 +2,7 @@
 every valid example and golden result, and fails a text that is not there."""
 
 import json
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -66,3 +67,54 @@ def test_two_pages_exchanged_fail(mode: Mode) -> None:
 
     with pytest.raises(AssertionError):
         assert_the_text_is_the_result_s(found, result.model_dump(mode="json"), mode)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_text_that_is_there_twice_fails(mode: Mode) -> None:
+    result = two_pages()
+    found = [
+        Document(
+            page_content=f"{p.page_content}\n\n{p.page_content}", metadata=p.metadata
+        )
+        for p in read(result, mode)
+    ]
+
+    with pytest.raises(AssertionError, match="more than its own"):
+        assert_the_text_is_the_result_s(found, result.model_dump(mode="json"), mode)
+
+
+@pytest.mark.parametrize("mode", ["page", "element"])
+def test_the_text_of_another_piece_beside_its_own_fails(mode: Mode) -> None:
+    result = two_pages()
+    first, second = read(result, mode)
+    first.page_content += f"\n\n{second.page_content}"
+
+    with pytest.raises(AssertionError, match="more than its own"):
+        assert_the_text_is_the_result_s(
+            [first, second], result.model_dump(mode="json"), mode
+        )
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_hindi_without_its_vowel_signs_fails(mode: Mode) -> None:
+    result = result_of([element(1, 1, "paragraph", "हिन्दी की किताब")])
+    [piece] = read(result, mode)
+    piece.page_content = "".join(
+        c for c in piece.page_content if not unicodedata.category(c).startswith("M")
+    )
+
+    with pytest.raises(AssertionError):
+        assert_the_text_is_the_result_s([piece], result.model_dump(mode="json"), mode)
+
+
+@pytest.mark.parametrize("kind", ["page_header", "page_footer"])
+def test_a_page_without_its_header_or_footer_fails(kind: str) -> None:
+    whole = result_of(
+        [element(1, 1, kind, "running"), element(1, 2, "paragraph", "alpha")]
+    )
+    [piece] = read(whole, "page")
+    assert "running" in piece.page_content
+    piece.page_content = "alpha\n"
+
+    with pytest.raises(AssertionError, match="not where it should be"):
+        assert_the_text_is_the_result_s([piece], whole.model_dump(mode="json"), "page")
