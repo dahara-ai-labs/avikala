@@ -101,9 +101,19 @@ export const finishedActs = (document, acts, notice, doing) =>
   <button class="button plain" type="button" @click=${acts.remove}>Delete</button>
   ${outcome(notice, doing)}`;
 
-/** A menu goes once something in it was pressed. @param {Event} event */
-export const closeMenu = (event) =>
-  /** @type {HTMLElement} */ (event.currentTarget).hidePopover();
+/** A menu goes once something in it was pressed, and before that is done: what then
+ * takes the focus, as a question does, gives it back to the menu's button. */
+export const closeMenu = {
+  /** @param {Event} event */
+  handleEvent(event) {
+    const menu = /** @type {HTMLElement} */ (event.currentTarget);
+    menu.hidePopover();
+    /** @type {HTMLElement | null | undefined} */ (
+      menu.parentElement?.querySelector(`[popovertarget="${menu.id}"]`)
+    )?.focus({ preventScroll: true });
+  },
+  capture: true,
+};
 
 /**
  * What can be done with the document as a whole, behind one button above both views:

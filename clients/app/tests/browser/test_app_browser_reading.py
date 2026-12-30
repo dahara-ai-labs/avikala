@@ -1799,3 +1799,23 @@ def test_a_file_given_again_says_that_its_kept_reading_was_opened(
         expect(line).to_have_count(0)
     assert tab.errors == []
     assert tab.violations() == []
+
+
+@pytest.mark.parametrize("name", ["Delete", "Read it again"])
+def test_a_question_from_the_menu_gives_the_focus_back_to_the_menu_s_button(
+    open_tab: Open, name: str
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        page = _read_whole(tab, app)
+        more = page.get_by_role("button", name="More", exact=True)
+        # By the keyboard alone.
+        more.focus()
+        page.keyboard.press("Enter")
+        page.locator("#about-document").get_by_role("button", name=name).focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("dialog.ask")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.ask")).to_have_count(0)
+        expect(more).to_be_focused()
+    assert tab.errors == []
