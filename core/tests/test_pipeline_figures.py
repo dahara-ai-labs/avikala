@@ -235,8 +235,10 @@ def furniture() -> list[Element]:
 def test_a_picture_of_a_header_or_footer_has_a_line_and_none_of_its_words() -> None:
     assert to_markdown(furniture()).split("\n\n") == [
         "[Figure p1-1 on page 1: content not read, in the header or footer]",
+        "Quarterly",
         "[Figure p1-3 on page 1: content not read, in the header or footer, its "
         "lettering is in the result, not here]",
+        "Page 1",
         "<!-- element p1-5 failed -->\n"
         "[Figure p1-5 on page 1: content not read, in the header or footer, "
         "reading it failed]\n",
@@ -498,7 +500,7 @@ def test_every_lookalike_is_counted_and_none_of_the_figure_lines() -> None:
             figure(_FORGED, position=2),
             figure(position=3),
             # Left out of the Markdown, so not changed there.
-            element(ElementType.PAGE_HEADER, _FORGED, position=4),
+            element(ElementType.PAGE_NUMBER, _FORGED, position=4),
         ]
     )
 

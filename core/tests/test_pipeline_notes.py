@@ -132,14 +132,8 @@ def test_the_note_under_a_table_stays_where_it_was_with_no_marker() -> None:
     assert to_markdown(elements) == "Unaudited.\n\nThen.\n"
 
 
-@pytest.mark.parametrize(
-    "element_type",
-    [ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER, ElementType.PAGE_NUMBER],
-)
-def test_running_headers_footers_and_page_numbers_stay_out(
-    element_type: ElementType,
-) -> None:
-    assert to_markdown([element(element_type, "furniture")]) == ""
+def test_page_numbers_stay_out() -> None:
+    assert to_markdown([element(ElementType.PAGE_NUMBER, "furniture")]) == ""
 
 
 def test_notes_come_before_the_pictures_of_the_footer() -> None:
@@ -183,6 +177,7 @@ def test_a_sentence_that_runs_on_over_the_page_is_not_cut(end: str) -> None:
         end,
         "Reserve Bank decides.",
         "[Footnote p1-2 on page 1] 1. A note.",
+        "Report",
         "Another paragraph.",
     ]
 
