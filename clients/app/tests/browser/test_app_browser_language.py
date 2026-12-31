@@ -427,3 +427,31 @@ def test_the_line_where_documents_are_given_stays_one_line_on_a_phone(
         assert press["height"] >= 44
         assert press["width"] >= 44
         shoot(tab, screenshots(browser_name, f"language-line-390-{code}"))
+
+
+def test_marks_that_come_after_the_document_are_taken_in(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    slow = tmp_path / "slow.py"
+    slow.write_text(
+        "import runpy, time\ntime.sleep(3)\n"
+        "runpy.run_module('avikala_app.language', run_name='__main__')\n"
+    )
+    command = (sys.executable, str(slow))
+    tab = open_tab()
+    with app_with(language_command=command, language_wait=0.1) as app:
+        id_ = a_read(app, *ONE_HINDI)
+        remember(app, "gu")
+        page = open_document(tab, app, id_)
+        change(page).click()
+        choose_by_keys(page, "bn")
+        expect(page.locator(".dock h2")).to_have_text("Checking the letters…")
+        expect(page.locator(".dock h2")).to_have_text("One place needs a look")
+        expect(page.locator(".thumb")).to_have_attribute(
+            "aria-label", "Page 1, 1 place needs a look"
+        )
+        # One not read well yet says so at the document too.
+        from_the_menu(page, "Language: Bengali")
+        choose_by_keys(page, "guj")
+        expect(line(page)).to_contain_text("Gujarati cannot be read well yet. Much of")
+    assert tab.errors == []

@@ -66,6 +66,8 @@
  *   too much.
  * @property {string} head
  * @property {string} text
+ * @property {true} [counting] The letters are still being counted: the app is
+ *   asked again.
  *
  * @typedef {object} NamedLanguage What the line of a document's language says.
  * @property {string} [code]
@@ -73,13 +75,14 @@
  * @property {string} [own] What it calls itself, where it is written otherwise.
  * @property {string} [note] What is to be known of one that cannot be read well.
  * @property {true} [several] In more than one language.
- * @property {true} [english] A remembered language was taken not to be this
+ * @property {true} [latin] A remembered language was taken not to be this
  *   document's, as nearly all of it is in Latin letters.
  *
  * @typedef {object} Question That the text is in two kinds of letters and no
  *   language is named.
  * @property {string[]} scripts The one with the most letters first.
  * @property {string[]} languages The codes of those to offer.
+ * @property {string[]} likely The first of each script.
  *
  * @typedef {object} DocumentShape `GET /api/documents/{id}`.
  * @property {string} id

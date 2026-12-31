@@ -51,6 +51,7 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {() => void} start To the first place of all.
  * @property {unknown} [reading] The panel of a document that is not read to its end.
  * @property {unknown} [after] What can be done with a whole document.
+ * @property {unknown} [language] The line of its language, where it can be named.
  */
 
 /** A headline. One that holds a figure is not set in the display face, whose 1 looks
@@ -88,7 +89,7 @@ export function walk(desk, at, total) {
 }
 
 /** @param {Told} told */
-function ofNothing({ desk, total, start, reading, after }) {
+function ofNothing({ desk, total, start, reading, after, language }) {
   const seeAll = (/** @type {string} */ words) =>
     html`<button class="button plain" type="button" @click=${() => desk.list(true)}>
       ${words}</button>`;
@@ -102,7 +103,7 @@ function ofNothing({ desk, total, start, reading, after }) {
         ? html`<div class="head">${walk(desk, undefined, total)}</div>
           <div class="acts">${toFirst}${seeAll("See them all")}</div>`
         : nothing
-    }`;
+    }${language}`;
   }
   const { head, text, first } = verdict(desk.document);
   const unjudged = desk.document.findings.could_not_be_judged;
@@ -119,6 +120,7 @@ function ofNothing({ desk, total, start, reading, after }) {
         </div>`
         : nothing
     }
+    ${language}
     ${after ? html`<div class="acts of-whole">${after}</div>` : nothing}`;
 }
 
@@ -319,7 +321,9 @@ function saidOf({ desk, marksHere, touched }, { element, page, cell }) {
   if (unjudged) return `Not marked. ${unjudged.reason}`;
   if (unchecked(desk.document.checks).length)
     return "Not marked. Not everything was checked.";
-  return desk.document.caution
+  const { caution } = desk.document;
+  if (caution?.counting) return `Not marked. ${caution.head}`;
+  return caution
     ? "Nothing was marked here. No check reads the words: compare them with the page."
     : "No problem found here.";
 }

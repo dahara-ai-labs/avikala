@@ -1,5 +1,5 @@
-// While a reading may change what is shown, the page asks every half second for what
-// changed since the revision it has (C304); it stops when the reading ends.
+// While a reading may change what is shown, or its letters are still being counted,
+// the page asks every half second for what changed since the revision it has (C304).
 
 import { ask, documentPath } from "../api.js";
 import { live } from "./words.js";
@@ -42,7 +42,8 @@ export function follow({ key, send, id, shown, changed, failed }) {
   function later() {
     clearTimeout(next);
     const have = shown();
-    if (!stopped && have && live(have.state)) next = setTimeout(now, EVERY);
+    if (!stopped && have && (live(have.state) || have.caution?.counting))
+      next = setTimeout(now, EVERY);
   }
 
   return {

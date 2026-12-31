@@ -904,3 +904,31 @@ test("what needs a look is said as before", () => {
   assert.deepEqual(verdict(marked), verdict(read({ doubtful: 1 })));
   assert.equal(listedWords(marked), "1 place needs a look");
 });
+
+const COUNTING = {
+  head: "Checking the letters…",
+  text: "",
+  counting: /** @type {const} */ (true),
+};
+const NOT_YET = {
+  id: "language_script",
+  name: "Whether the text is in the script of the named language",
+  state: /** @type {const} */ ("could_not_run"),
+  why: "Checking the letters…",
+};
+
+test("while the letters are counted nothing is concluded, and no check has failed", () => {
+  const given = { ...read({}, [READ, NOT_YET]), caution: COUNTING };
+  assert.equal(verdict(given).head, "Checking the letters…");
+  assert.doesNotMatch(verdict(given).text, /could not|did not run/i);
+  assert.equal(listedWords(given), "Checking the letters…");
+  assert.doesNotMatch(`${verdict(given).head} ${listedWords(given)}`, CLEAN);
+});
+
+test("once counted, a count that did not run is said as any check that did not", () => {
+  const given = {
+    ...read({}, [READ, { ...NOT_YET, why: "It could not be run." }]),
+    caution: CAUTION,
+  };
+  assert.match(listedWords(given), /Not everything was checked/);
+});

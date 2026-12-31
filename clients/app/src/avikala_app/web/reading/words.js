@@ -250,7 +250,10 @@ export function announcement(before, after) {
   if (after.state !== before.state || (began && after.state === "reading")) {
     if (after.state === "reading")
       return `Reading ${after.name}, ${total} ${total === 1 ? "page" : "pages"}.`;
-    if (after.state === "finished") return `Read to the end. ${verdict(after).head}.`;
+    if (after.state === "finished") {
+      const { head } = verdict(after);
+      return `Read to the end. ${head.endsWith("…") ? head : `${head}.`}`;
+    }
     const said = panel(after);
     return said ? `${said.head}.` : null;
   }

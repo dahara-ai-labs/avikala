@@ -5,10 +5,10 @@ import { marked } from "../text/marked.js";
 import { html, render } from "../vendor/lit-html/lit-html.js";
 
 /**
- * @param {{ head: string, text: string, action: string }} question
+ * @param {{ head: string, text: string, action: string, keep?: string }} question
  * @returns {Promise<boolean>} Whether it is to be done.
  */
-export function confirm({ head, text, action }) {
+export function confirm({ head, text, action, keep = "Keep it" }) {
   // A second press before the question was there asks nothing more.
   if (document.querySelector("dialog.ask[open]")) return Promise.resolve(false);
   const dialog = document.createElement("dialog");
@@ -19,7 +19,7 @@ export function confirm({ head, text, action }) {
       <p>${text}</p>
       <div class="acts">
         <button class="button" type="button" autofocus
-          @click=${() => dialog.close()}>Keep it</button>
+          @click=${() => dialog.close()}>${keep}</button>
         <button class="button main" type="button"
           @click=${() => dialog.close("yes")}>${action}</button>
       </div>`,

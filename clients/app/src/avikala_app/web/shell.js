@@ -6,6 +6,7 @@
 import { appCommand, askState, takeKey } from "./api.js";
 import { anyNote, notSaved } from "./corrections/held.js";
 import { openHome } from "./home.js";
+import { chosenLanguage } from "./language/chosen.js";
 import { askAgain } from "./reading/acts.js";
 import { intake } from "./reading/intake.js";
 import "./reading/panel.js";
@@ -52,7 +53,10 @@ function wanted() {
   return { id: said.get("doc"), view, at: said.get("at") };
 }
 
+const language = chosenLanguage({ key: () => key, send });
+
 const taking = intake({
+  language: () => language.take(),
   key: () => key,
   send,
   limit: async () => {
@@ -115,7 +119,7 @@ function leaveAll() {
 
 /** @param {string | null} holds The key the page asks with. */
 const openIt = (holds) =>
-  openHome({ container, key: holds, send, give, given: taking.state });
+  openHome({ container, key: holds, send, give, given: taking.state, language });
 
 /** Open the document that is shown anew, as the app has it now. The page is not
  * loaded again, so that what is noted here stays. */
@@ -142,6 +146,7 @@ function route() {
       noKey: showNoKey,
       asked,
       reopen,
+      language,
     });
     return;
   }

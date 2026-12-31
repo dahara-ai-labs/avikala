@@ -955,6 +955,13 @@ export function correcting({ send, key, id, host }) {
   }
 
   return {
+    /** Another language is named: the marks are others, and what was found again
+     * on the corrected figures is asked for anew. */
+    named() {
+      if (!kept) return;
+      again.forget();
+      changed();
+    },
     /** Fetch what is kept, once the document is read; or take up what was not
      * saved when the document was left. */
     load() {

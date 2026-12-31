@@ -5,6 +5,7 @@
 // The view keeps what is chosen and which mark is at hand, for both views.
 
 import {
+  act,
   appCommand,
   ask,
   documentPath,
@@ -26,6 +27,7 @@ import { figures } from "./figure/figure.js";
 import { pictureTaking } from "./figure/take.js";
 import { isPicture, pictureWidth, shownWidth } from "./figure/words.js";
 import { drawFormulas } from "./formula/formula.js";
+import { chooseLanguage, languageLine, question } from "./language/language.js";
 import { keepLetters, keyList, lettersOn } from "./marks/keys.js";
 import {
   announcement,
@@ -50,8 +52,9 @@ import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
 import { afterPress } from "./press.js";
-import { documentActs } from "./reading/acts.js";
+import { documentActs, whyNot } from "./reading/acts.js";
 import { announce as say } from "./reading/announce.js";
+import { confirm } from "./reading/confirm.js";
 import { follow as followReading } from "./reading/follow.js";
 import { aboutDocument, finishedActs, readingPanel } from "./reading/panel.js";
 import {
@@ -161,9 +164,20 @@ const counted = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
  * @param {() => void} options.noKey The key is refused.
  * @param {Asked} options.asked
  * @param {() => void} options.reopen Open the document anew, the page staying.
+ * @param {ReturnType<typeof import("./language/chosen.js").chosenLanguage>}
+ *   options.language The languages there are.
  * @returns {{ leave: () => void, show: (asked: Asked) => void }}
  */
-export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
+export function openViewer({
+  container,
+  id,
+  key,
+  send,
+  noKey,
+  asked,
+  reopen,
+  language,
+}) {
   const leaving = new AbortController();
   const listen = { signal: leaving.signal };
   /** @type {DocumentShape | undefined} */
@@ -528,6 +542,74 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     forget: () => fixes.forget(),
   });
 
+  // --- The language ---
+
+  // Whether the list is open, or a choice is on its way.
+  let naming = false;
+  // Why the last choice was not kept.
+  let unnamed = "";
+
+  /**
+   * Name the document's language: `chosen`, or else what is chosen from the list.
+   * What is typed is kept first, so that nothing of it is lost as the marks
+   * change.
+   *
+   * @param {import("./language/model.js").Chosen} [chosen]
+   */
+  async function nameLanguage(chosen) {
+    if (naming || !shown?.language) return;
+    naming = true;
+    try {
+      fixes.unwish();
+      const picked = chosen ?? (await chooseHereLanguage(shown));
+      if (!picked || leaving.signal.aborted) return;
+      const found = await fixes.settled();
+      if (leaving.signal.aborted) return;
+      if (
+        found.unsaved &&
+        !(await confirm({
+          head: "Change the language?",
+          text: "Not all of what you typed is saved yet. It is held in this tab until it is.",
+          action: "Change it anyway",
+          keep: "Not yet",
+        }))
+      )
+        return;
+      const path = `${documentPath(id)}/language`;
+      const answer = await act(key, send, "PUT", path, picked);
+      if (leaving.signal.aborted) return;
+      unnamed = answer.kind === "ok" ? "" : (whyNot(answer) ?? "");
+      if (answer.kind === "ok") fixes.named();
+      draw();
+      follower.now();
+    } finally {
+      naming = false;
+    }
+  }
+
+  /** @param {DocumentShape} opened */
+  async function chooseHereLanguage(opened) {
+    if (!(await language.load())) {
+      unnamed = "The app does not answer.";
+      draw();
+      return null;
+    }
+    const { code, several } = opened.language ?? {};
+    return chooseLanguage({
+      languages: language.languages,
+      current: several ? { several } : code ? { language: code } : {},
+      last: language.last?.language,
+      offered: opened.asks?.languages,
+      text: "Which language is this document in? Parts that came back in other letters are then marked. It is not read again.",
+    });
+  }
+
+  /** The line of the language, for the panels. */
+  const languageNow = () =>
+    shown?.language
+      ? languageLine(shown.language, () => void nameLanguage())
+      : undefined;
+
   /** Whether no reading of the document is under way. */
   const ended = () => Boolean(shown && !live(shown.state));
 
@@ -825,6 +907,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       },
       drawn: lists.drawn,
       look: () => draw(),
+      nameLanguage: shown?.language ? () => void nameLanguage() : undefined,
       showKeys: () => {
         const dialog = /** @type {HTMLDialogElement} */ (one("dialog.keys"));
         if (!dialog.open) dialog.showModal();
@@ -958,6 +1041,12 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     shown = found.value;
     titled();
     draw();
+    // For the question, whose buttons are the names of languages.
+    if (shown.language) {
+      language.load().then((got) => {
+        if (got && !leaving.signal.aborted && shown?.asks) draw();
+      });
+    }
     if (shown.state === "opening") again = setTimeout(load, STILL_OPENING);
     else if (!refused(shown)) {
       begin();
@@ -1091,6 +1180,17 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         <div class="place" data-place="views">${place("views", opened, given)}</div>
         ${lost ? html`<p class="lost" role="alert">${saidLost()}</p>` : nothing}
         ${keptOf === opened.reading && keptOf && !againClosed ? keptLine(opened) : nothing}
+        ${
+          opened.asks && !live(opened.state)
+            ? question({
+                asks: opened.asks,
+                languages: language.languages,
+                choose: (chosen) => void nameLanguage(chosen),
+                other: () => void nameLanguage(),
+              })
+            : nothing
+        }
+        ${unnamed ? html`<p class="lost" role="alert">${unnamed}</p>` : nothing}
         ${fixes.trouble()}
         <div class="rest">
           ${fixes.saving()}
@@ -1111,6 +1211,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
           <div class="place" data-place="keys">${place("keys", opened, given)}</div>
           ${themeButton(refresh)}
           ${aboutDocument({
+            named: opened.language,
+            name: () => void nameLanguage(),
             document: readHere(opened) ? opened : undefined,
             acts: own.acts,
             // Said once: the panel says it where it has the same buttons.
@@ -1229,6 +1331,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       problem: why,
       reading: readingNow(),
       after: actsNow(),
+      language: languageNow(),
       start,
       rests: rests || shown?.state !== "finished",
     };
@@ -2930,6 +3033,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
             start,
             reading: readingNow(),
             after: actsNow(),
+            language: languageNow(),
           }),
       node,
     );

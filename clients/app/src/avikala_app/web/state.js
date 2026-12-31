@@ -466,7 +466,7 @@ export function sinceChanged(checks, again = false, partly = false) {
  */
 export function verdict({ state, findings, checks, dealt, caution }) {
   const count = places(findings);
-  const missed = unchecked(checks);
+  const missed = unchecked(checks).filter((check) => !stillCounted(check, caution));
   const unjudged = findings.could_not_be_judged;
   const judged = unjudged
     ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged.`
@@ -492,6 +492,9 @@ export function verdict({ state, findings, checks, dealt, caution }) {
       first: true,
     };
   }
+  // Until the letters are counted nothing is concluded: more may yet be marked.
+  if (caution?.counting && !missed.length)
+    return { head: caution.head, text: join(short, done, unseen), first: false };
   const ran = checks.filter((check) => check.state === "done");
   const looked = ran.length
     ? `What was checked: ${ran.map((check) => lower(check.name)).join("; ")}.`
@@ -554,6 +557,11 @@ export function verdict({ state, findings, checks, dealt, caution }) {
   };
 }
 
+/** Whether it is the check of the language, which is only not done yet.
+ * @param {Check} check @param {import("./types.js").Caution | undefined} caution */
+const stillCounted = (check, caution) =>
+  Boolean(caution?.counting) && check.id === "language_script";
+
 /** What a person has answered, in words.
  * @param {Dealt | undefined} dealt */
 function answered(dealt) {
@@ -613,7 +621,9 @@ export function listedWords(listed) {
     came,
     // Which of the marks are answered is not known here.
     !count ? "" : changed || left ? marked : needing(count, listed.findings.failed),
-    unchecked(listed.checks).length ? "Not everything was checked" : "",
+    unchecked(listed.checks).some((check) => !stillCounted(check, listed.caution))
+      ? "Not everything was checked"
+      : "",
     unjudged
       ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
       : "",

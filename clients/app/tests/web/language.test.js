@@ -3,7 +3,12 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { found, given, ordered } from "../../src/avikala_app/web/language/model.js";
+import {
+  found,
+  given,
+  lineOf,
+  ordered,
+} from "../../src/avikala_app/web/language/model.js";
 
 /** @returns {import("../../src/avikala_app/web/language/model.js").Entry} */
 const entry = (code, name, own = [], also = [], codes = [code]) => ({
@@ -83,4 +88,21 @@ test("what is said of a document given is its code, several or none", () => {
   assert.equal(given({ several: true }), "several");
   assert.equal(given({}), "none");
   assert.equal(given(undefined), "none");
+});
+
+test("the line of a choice says its names and what is not read well", () => {
+  const listed = [{ ...ALL[3], note: "Gujarati cannot be read well yet." }, ALL[2]];
+  assert.deepEqual(lineOf({ language: "gu" }, listed), {
+    code: "gu",
+    name: "Gujarati",
+    own: "ગુજરાતી",
+    note: "Gujarati cannot be read well yet.",
+  });
+  assert.deepEqual(lineOf({ language: "en" }, listed), {
+    code: "en",
+    name: "English",
+  });
+  assert.deepEqual(lineOf({ several: true }, listed), { several: true });
+  assert.deepEqual(lineOf({}, listed), {});
+  assert.deepEqual(lineOf(undefined, listed), {});
 });
