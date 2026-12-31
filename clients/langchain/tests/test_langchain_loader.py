@@ -76,19 +76,19 @@ def test_a_document_is_read_page_by_page_by_default(
         "not_judged": 0,
         "checks": "done",
         "checks_named": "lost_column",
-        "dates": 0,
-        "dates_unsure": 0,
-        "dates_open": 0,
-        "script": "Latin",
-        "scripts": "Latin",
+        "words": len(READ.split()),
+        "characters": len(READ),
         "tables": 0,
         "pictures": 0,
         "charts": 0,
-        "characters": len(READ),
-        "personal_left_out": 0,
-        "document_dates": 0,
-        "document_dates_unsure": 0,
-        "document_dates_open": 0,
+        "headings": 0,
+        "formulas": 0,
+        "code_blocks": 0,
+        "pictures_not_read": 0,
+        "page_empty_percent": 0,
+        "page_pictures_percent": 0,
+        "script": "Latin",
+        "scripts": "Latin",
     }
     assert second.metadata["page"] == 2
     assert len(engines.started) == 1
@@ -492,10 +492,6 @@ def test_with_mark_the_others_are_read_and_one_piece_says_why_not(
         "status": "failed",
         "error": "unreadable_document",
         "remarks": "the PDF does not parse, or needs a password",
-        "dates": 0,
-        "dates_open": 1,
-        "document_dates": 0,
-        "document_dates_open": 1,
     }
     assert len({piece.id for piece in found}) == 3
     assert len(engines.started) == 1

@@ -96,20 +96,30 @@ class AvikalaLoader(BaseLoader):
     not finished keeps the engine: close it, for example with
     ``contextlib.closing``.
 
-    Each piece says in its metadata how many dates it and its document state,
-    and from when to when. ``date_order`` says how a date such as 03/04/2026 is
-    read, ``"dmy"`` for the day first or ``"mdy"``; without it both readings are
-    in the range, unless another date of the document shows the order.
+    Each piece says in its metadata what stands in it, counted without a search:
+    words, tables, pictures, headings and so on.
 
-    ``on_details`` is called once for each document that was read, before its
-    first piece is given, with the source, the SHA-256 of the document's bytes
-    and its ``avikala.pipeline.details.Details``. It runs in the thread that runs
-    the load, under ``aload`` in the event loop's, so it must be quick, and it is
-    no coroutine or generator function. What it raises ends the load. It is not
+    With ``dates=True`` it also says how many dates it and its document state,
+    and from when to when. **It is off by default**: a date can be somebody's
+    birth date where nothing near it says so, and then stands in the metadata.
+    It suits invoices, contracts, letters and minutes, not identity papers,
+    certificates, or forms and lists about people.
+
+    ``on_details`` is called once for each document that was read, with or
+    without ``dates``, before its first piece is given, with the source, the
+    SHA-256 of the document's bytes and its
+    ``avikala.pipeline.details.Details``. That list holds as plain dates also the
+    birth dates that nothing marks as such. It runs in the thread that runs the
+    load, under ``aload`` in the event loop's, so it must be quick, and it is no
+    coroutine or generator function. What it raises ends the load. It is not
     called for a document that was not read, or whose details could not be taken
-    out.
-    ``personal`` names the kinds of personal value that this list is to hold,
-    such as ``("email",)``; the pieces are the same with it or without.
+    out. ``personal`` names the kinds of value known to be personal that the list
+    is to hold, such as ``("email",)``; the pieces are the same with it or
+    without.
+
+    ``date_order``, for ``dates`` and for the list, says how a date such as
+    03/04/2026 is read, ``"dmy"`` for the day first or ``"mdy"``; without it both
+    readings are given, unless another date of the document shows the order.
     """
 
     def __init__(
@@ -121,6 +131,7 @@ class AvikalaLoader(BaseLoader):
         auth: Auth | None = None,
         on_error: Literal["raise", "mark"] = "raise",
         timeout: float | None = None,
+        dates: bool = False,
         date_order: DateOrder | None = None,
         personal: Collection[str] = (),
         on_details: Callable[[str, str, Details], object] | None = None,
@@ -133,6 +144,9 @@ class AvikalaLoader(BaseLoader):
             raise ValueError(f"timeout is a number of seconds above 0, not {timeout!r}")
         if server is None and auth is not None:
             raise ValueError("auth is for a server: give server= too, or leave it out")
+        # Not what is only true or false in an `if`: "no" would switch it on.
+        if not isinstance(dates, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ValueError(f"dates is True or False, not {dates!r}")
         if date_order is not None and date_order not in get_args(DateOrder):
             raise ValueError(f'date_order is "dmy" or "mdy", not {date_order!r}')
         # A str is a collection too, of its letters. What is named is not
@@ -152,6 +166,12 @@ class AvikalaLoader(BaseLoader):
             raise ValueError(
                 "personal is for on_details: give on_details= too, or leave it out"
             )
+        if date_order is not None and not dates and on_details is None:
+            raise ValueError(
+                "date_order is for dates=True or on_details: give one of them too, "
+                "or leave it out"
+            )
+        self._dates = dates
         self._date_order: DateOrder | None = date_order
         self._personal = named
         self._on_details = on_details
@@ -199,7 +219,13 @@ class AvikalaLoader(BaseLoader):
     def _load(self, way: Way) -> "_Load":
         personal = None if self._on_details is None else self._personal
         return _Load(
-            self._sources, self._mode, self._mark, way, self._date_order, personal
+            self._sources,
+            self._mode,
+            self._mark,
+            way,
+            dates=self._dates,
+            date_order=self._date_order,
+            personal=personal,
         )
 
     def _tell(self, told: _Told | None) -> None:
@@ -236,6 +262,8 @@ class _Load:
         mode: Mode,
         mark: bool,
         way: Way,
+        *,
+        dates: bool,
         date_order: DateOrder | None,
         personal: tuple[str, ...] | None,
     ) -> None:
@@ -243,6 +271,7 @@ class _Load:
         self._mode: Mode = mode
         self._mark = mark
         self._way = way
+        self._dates = dates
         self._date_order: DateOrder | None = date_order
         # The personal values of the list for `on_details`; `None` with none to
         # make, as there is no `on_details`.
@@ -298,7 +327,12 @@ class _Load:
         finished = all(why is not None for why in refused[index + 1 :])
         if not isinstance(outcome, NotRead):
             assert sha is not None  # noqa: S101 - what was read has its hash
-            stated = Stated(outcome, source=source.name, date_order=self._date_order)
+            stated = Stated(
+                outcome,
+                source=source.name,
+                dates=self._dates,
+                date_order=self._date_order,
+            )
             found = pieces(
                 outcome, source=source.name, sha=sha, mode=self._mode, stated=stated
             )
@@ -321,6 +355,7 @@ class _Load:
             mode=self._mode,
             code=outcome.code,
             reason=outcome.reason,
+            dates=self._dates,
         )
         return [piece], finished, None
 

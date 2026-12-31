@@ -229,18 +229,17 @@ def test_the_metadata_of_an_element_is_as_the_breakdown_says() -> None:
         ("findings", 0),
         ("not_judged", 0),
         ("checks", "unknown"),
-        ("dates", 0),
-        ("dates_unsure", 0),
-        ("dates_open", 0),
+        ("words", 1),
+        ("characters", 1),
         ("tables", 1),
         ("pictures", 0),
         ("charts", 0),
-        ("characters", 1),
-        ("personal_left_out", 0),
-        ("document_dates", 0),
-        ("document_dates_unsure", 0),
-        # A part of another page was not read.
-        ("document_dates_open", 1),
+        ("headings", 0),
+        ("formulas", 0),
+        ("code_blocks", 0),
+        ("pictures_not_read", 0),
+        ("page_empty_percent", 73),
+        ("page_pictures_percent", 27),
     ]
     assert table.page_content == "<table><tr><td>1</td></tr></table>\n"
 

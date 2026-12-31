@@ -99,6 +99,8 @@ Every piece of a document that was read has the first group. Coordinates are tho
 
 A piece for a document that was not read has `source`, `mode`, `status`, `error` and `remarks`, and `document_sha256` if the file could be opened. It has no counts, which would read as nothing found.
 
+Since version 0.9.0 the pieces also have counts of what stands in them, and with `dates=True` keys on dates, the unread one too ([milestone 18](milestone-18-details.md), task 18.2). [The loader's page](../docs/langchain.md#the-metadata) lists every key.
+
 A table on page 7 that may have lost a column, in element mode:
 
 ```json

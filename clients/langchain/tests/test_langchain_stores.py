@@ -20,6 +20,7 @@ from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.vectorstores import InMemoryVectorStore
 
 from langchain_avikala import AvikalaLoader, _details
+from langchain_avikala._details import Stated
 from langchain_avikala._pieces import Mode, pieces
 from langchain_support import MODES, element, result_of
 
@@ -126,12 +127,21 @@ START, END = 20260301, 20260331
 def _on_the_page() -> dict[str, Any]:
     page = (ROOT / "docs" / "langchain.md").read_text(encoding="utf-8")
     blocks = re.findall(r"^```python\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
-    [block] = [b for b in blocks if "perhaps_milvus" in b]
     names: dict[str, Any] = {}
-    exec(block, names)  # noqa: S102 - our own page
+    for one in ("perhaps_milvus", "has_table_milvus"):
+        [block] = [b for b in blocks if one in b]
+        exec(block, names)  # noqa: S102 - our own page
     assert (names["start"], names["end"]) == (START, END)
     return names
 
+
+# And of the filter for the pieces with a table.
+BY_COUNT = {
+    "faiss": "has_table_faiss",
+    "chroma": "has_table",
+    "milvus": "has_table_milvus",
+    "qdrant": "has_table_qdrant",
+}
 
 # The names on the page of the two filters of each store.
 BY_DATE = {
@@ -149,9 +159,17 @@ def _of_the_piece(wanted: object) -> object:
     return json.loads(json.dumps(wanted).replace("document_", ""))
 
 
-def _dated(mode: Mode, name: str, *texts: str, failed: bool = False) -> list[Document]:
+def _dated(
+    mode: Mode,
+    name: str,
+    *texts: str,
+    failed: bool = False,
+    table: bool = False,
+    dates: bool = True,
+) -> list[Document]:
     """A document called ``name`` with a page for each of ``texts``; an empty
-    text is a page with nothing on it."""
+    text is a page with nothing on it. Its pieces have the keys on dates unless
+    ``dates`` is off, as by default in the loader."""
     elements = [
         element(page, 1, "paragraph", f"Document {name}, page {page}. {text}")
         for page, text in enumerate(texts, 1)
@@ -159,8 +177,14 @@ def _dated(mode: Mode, name: str, *texts: str, failed: bool = False) -> list[Doc
     ]
     if failed:
         elements.append(element(1, 2, "paragraph", failed="processing_failed"))
+    if table:
+        cells = f"<table><tr><td>{name}</td></tr></table>"
+        elements.append(element(1, 3, "table", cells))
     read = result_of(elements, pages=len(texts))
-    return pieces(read, source=f"{name}.pdf", sha=name.ljust(64, "0"), mode=mode)
+    source = f"{name}.pdf"
+    stated = Stated(read, source=source, dates=dates)
+    sha = name.ljust(64, "0")
+    return pieces(read, source=source, sha=sha, mode=mode, stated=stated)
 
 
 # The documents by the group that the dates of the document put them in.
@@ -180,18 +204,18 @@ def dated(request: pytest.FixtureRequest) -> list[Document]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(_details, "find_details", broken)
         lost = _dated(mode, "lost", "Signed 2026-05-01.")
-    unread = AvikalaLoader("unread.pdf", mode=mode, on_error="mark").load()
+    unread = AvikalaLoader("unread.pdf", mode=mode, on_error="mark", dates=True).load()
     return [
         # Its first page has no date of its own.
         *_dated(mode, "inside", "Payment terms.", "Signed 2026-03-12."),
-        *_dated(mode, "outside", "Signed 2026-05-01."),
+        *_dated(mode, "outside", "Signed 2026-05-01.", table=True),
         *unread,
         # The third of April or the fourth of March.
         *_dated(mode, "either", "Dated 03/04/2026."),
         # May or June, either way.
         *_dated(mode, "neither", "Dated 05/06/2026."),
         # From before March to after it, with no date in it.
-        *_dated(mode, "spans", "From 2026-01-10.", "To 2026-06-10."),
+        *_dated(mode, "spans", "From 2026-01-10.", "Ends on 2026-06-10."),
         *lost,
         # A part of each was not read: one has a date outside March, one within.
         *_dated(mode, "open", "Signed 2026-05-01.", failed=True),
@@ -202,21 +226,28 @@ def dated(request: pytest.FixtureRequest) -> list[Document]:
     ]
 
 
-def _stored_earlier() -> list[Document]:
-    """The pieces of a document as version 0.8.1 stored them, with no key of a
-    date or a count."""
-    later = ("date", "document_date", "tables", "pictures", "charts", "characters")
-    later += ("script", "personal_left_out")
+def _without_keys_on_dates() -> list[Document]:
+    """The pieces of two documents with no key on dates: one loaded without the
+    switch, and one as version 0.8.1 stored it, with no count either."""
+    released = ("source", "document_sha256", "mode", "schema_version", "pages")
+    released += ("page", "page_width", "page_height", "page_unit", "status")
+    released += ("failed_elements", "elements_without_text", "findings")
+    released += ("not_judged", "checks", "remarks")
     return [
-        Document(
-            id=piece.id,
-            page_content=piece.page_content,
-            metadata={
-                k: v for k, v in piece.metadata.items() if not k.startswith(later)
-            },
-        )
-        for piece in _dated("page", "earlier", "Signed 2026-03-12.")
+        *_dated("page", "counted", "Signed 2026-03-12.", table=True, dates=False),
+        *(
+            Document(
+                id=piece.id,
+                page_content=piece.page_content,
+                metadata={k: v for k, v in piece.metadata.items() if k in released},
+            )
+            for piece in _dated("page", "earlier", "Signed 2026-03-12.", dates=False)
+        ),
     ]
+
+
+def _with_a_table(given: list[Document]) -> set[str]:
+    return {str(p.id) for p in given if int(p.metadata.get("tables", 0)) > 0}
 
 
 def _named(given: list[Document], *names: str) -> set[str]:
@@ -257,64 +288,72 @@ def _check_the_documents(
 
 
 # Milvus alone makes columns from the first piece, so it is given other orders
-# too: with the unread piece first, and with one of an earlier version first, as
-# in a collection that such a version made.
+# too: with the unread piece first, and with one with no key on dates first, as in
+# a collection made without the switch or by an earlier version.
 ORDERS = [
     *((store, "as-read") for store in BY_DATE),
     ("milvus", "unread-first"),
-    ("milvus", "earlier-first"),
+    ("milvus", "without-first"),
 ]
 
 
 @IN_STORES
 @pytest.mark.parametrize(("store", "order"), ORDERS)
-def test_the_documented_filters_by_date_give_the_two_groups(
+def test_the_documented_filters_give_the_two_groups_and_the_tables(
     store: str, order: str, dated: list[Document]
 ) -> None:
     on_page = _on_the_page()
     of_the_document = [on_page[name] for name in BY_DATE[store]]
     of_the_piece = list(map(_of_the_piece, of_the_document))
-    earlier = _stored_earlier()
-    earlier_ids = {str(p.id) for p in earlier}
-    given = [*dated, *earlier]
+    without = _without_keys_on_dates()
+    without_ids = {str(p.id) for p in without}
+    given = [*dated, *without]
     if order == "unread-first":
         given.sort(key=lambda p: p.metadata["status"] != "failed")
-    elif order == "earlier-first":
-        given.sort(key=lambda p: str(p.id) not in earlier_ids)
+    elif order == "without-first":
+        given.sort(key=lambda p: str(p.id) not in without_ids)
 
-    found = _found(store, given, *of_the_document, *of_the_piece)
+    *found, tables = _found(
+        store, given, *of_the_document, *of_the_piece, on_page[BY_COUNT[store]]
+    )
 
-    # What an earlier version stored cannot be ruled out, in any store.
+    assert tables == _with_a_table(given)
+    # What has no key on dates cannot be ruled out, in any store.
     for fits, perhaps in (found[:2], found[2:]):
-        assert not fits & earlier_ids
-        assert perhaps >= earlier_ids
-    fits, perhaps, own_fits, own_perhaps = (group - earlier_ids for group in found)
+        assert not fits & without_ids
+        assert perhaps >= without_ids
+    fits, perhaps, own_fits, own_perhaps = (group - without_ids for group in found)
     _check_the_groups(dated, "document_", fits, perhaps)
     _check_the_documents(dated, fits, perhaps)
     _check_the_groups(dated, "", own_fits, own_perhaps)
 
 
-def test_the_documented_filters_by_date_of_the_store_in_memory(
+def test_the_documented_filters_of_the_store_in_memory(
     dated: list[Document],
 ) -> None:
     on_page = _on_the_page()
-    earlier = _stored_earlier()
-    given = [*dated, *earlier]
+    without = _without_keys_on_dates()
+    given = [*dated, *without]
     store = InMemoryVectorStore.from_documents(
         given, DeterministicFakeEmbedding(size=64)
     )
 
-    fits, perhaps = (
+    fits, perhaps, tables = (
         {
             str(p.id)
             for p in store.similarity_search("question", k=len(given), filter=wanted)
         }
-        for wanted in (on_page["fits_in_memory"], on_page["perhaps_in_memory"])
+        for wanted in (
+            on_page["fits_in_memory"],
+            on_page["perhaps_in_memory"],
+            on_page["has_table_in_memory"],
+        )
     )
 
-    earlier_ids = {str(p.id) for p in earlier}
-    assert not fits & earlier_ids
-    assert perhaps >= earlier_ids
-    perhaps -= earlier_ids
+    assert tables == _with_a_table(given)
+    without_ids = {str(p.id) for p in without}
+    assert not fits & without_ids
+    assert perhaps >= without_ids
+    perhaps -= without_ids
     _check_the_groups(dated, "document_", fits, perhaps)
     _check_the_documents(dated, fits, perhaps)

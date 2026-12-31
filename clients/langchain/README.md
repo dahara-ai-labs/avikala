@@ -62,21 +62,21 @@ and `metadata` is flat, so that a vector store takes all of it:
     "checks_named": "lost_column",
     "remarks": "page 2, p2-3: not read: the response was cut off at the token limit\n"
     "page 2, p2-2: This table may have lost a column in reading: compare it with the page.",
-    "dates": 0,
-    "dates_unsure": 0,
-    "dates_open": 1,
+    "words": 5,
+    "characters": 23,
     "tables": 1,
     "pictures": 0,
     "charts": 0,
-    "characters": 23,
-    "personal_left_out": 0,
-    "document_dates": 0,
-    "document_dates_unsure": 0,
-    "document_dates_open": 1,
+    "headings": 1,
+    "formulas": 0,
+    "code_blocks": 0,
+    "pictures_not_read": 0,
+    "page_empty_percent": 73,
+    "page_pictures_percent": 0,
 }
 ```
 
-The keys from `dates` on say what the piece and its document state: here no date was read, and as a part failed, there may be one. [Filter by date](https://github.com/daharalabs/avikala/blob/main/docs/langchain.md#filter-by-date) says how to use them.
+The keys from `words` on count what stands on the page, with no search of the text. With `AvikalaLoader(…, dates=True)` a piece also says which dates it and its document state, to [filter by date](https://github.com/daharalabs/avikala/blob/main/docs/langchain.md#filter-by-date). That is off by default, as a date can be somebody's birth date.
 
 ## What sets it apart
 

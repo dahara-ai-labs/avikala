@@ -48,7 +48,7 @@ Needs 18.1.
 
 **Accept when**
 - Released metadata keys keep their names and meaning; values are flat and never empty.
-- Each piece and each document gets the counts of `count_contents` and, apart from them, the facts of `summarise_dates`; the whole list goes to a function of the caller's.
+- Each piece and each document gets the counts of `count_contents`. The facts of `summarise_dates` are apart from them, and only where the caller switches them on (`dates=True`), as a date can be somebody's birth date. The whole list goes to a function of the caller's, with or without the switch.
 - Values known to be personal are off unless asked for.
 - The piece of a document that was not read stays in sight of the filters that are recommended.
 - The filters are documented for the common stores and run in tests for those that need no server.

@@ -1,8 +1,9 @@
-"""The details of a document (#374): the flat keys of each piece's metadata, what
-``on_details`` gets, and the loader's arguments for them (C408, C446).
+"""What a piece says of what stands in it and, where asked for, of its dates
+(#374), what ``on_details`` gets, and the loader's arguments for them.
 
-What the rules take out of a text is the pipeline's own, and has its own tests:
-here the dates are plain ones, ``2026-03-12`` and ``03/04/2026``."""
+What is counted and what the rules take out of a text is the pipeline's own, and
+has its own tests: here the dates are plain ones, ``2026-03-12`` and
+``03/04/2026``."""
 
 import asyncio
 import hashlib
@@ -17,9 +18,15 @@ from typing import Any, Literal, Never
 import pytest
 from langchain_core.documents import Document
 
-from avikala.pipeline.details import Details, find_details
+from avikala.pipeline.details import (
+    Contents,
+    Details,
+    count_contents,
+    find_details,
+    summarise_dates,
+)
 from avikala.result import Result
-from langchain_avikala import AvikalaLoader, _details, _ways
+from langchain_avikala import AvikalaLoader, _details, _pieces, _ways
 from langchain_avikala._details import Stated
 from langchain_avikala._pieces import Mode, not_read, pieces
 from langchain_support import (
@@ -32,40 +39,65 @@ from langchain_support import (
     result_of,
 )
 
-# On every piece of a document that was read.
-ON_EVERY_PIECE = (
-    "dates",
-    "dates_unsure",
-    "dates_open",
-    "tables",
-    "pictures",
-    "charts",
-    "characters",
-    "personal_left_out",
-    "document_dates",
-    "document_dates_unsure",
-    "document_dates_open",
-)
-# Where there is one.
-WHERE_THERE_IS_ONE = (
-    "date_first",
-    "date_last",
-    "script",
-    "scripts",
-    "document_date_first",
-    "document_date_last",
-)
+# The released keys, in their order.
+RELEASED = [
+    "source",
+    "document_sha256",
+    "mode",
+    "schema_version",
+    "pages",
+    "page",
+    "page_width",
+    "page_height",
+    "page_unit",
+    "status",
+    "failed_elements",
+    "elements_without_text",
+    "findings",
+    "not_judged",
+    "checks",
+    "checks_named",
+    "remarks",
+]
+
+# What a piece says of dates where none could be looked for.
+UNKNOWN = {"dates": 0, "dates_open": 1, "document_dates": 0, "document_dates_open": 1}
 
 
-def of(result: Result, mode: Mode = "page", **named: Any) -> list[Document]:
-    stated = Stated(result, source="a.pdf", **named)
+def of(
+    result: Result, mode: Mode = "page", *, dates: bool = True, **named: Any
+) -> list[Document]:
+    stated = Stated(result, source="a.pdf", dates=dates, **named)
     return pieces(result, source="a.pdf", sha="0" * 64, mode=mode, stated=stated)
 
 
-def details_of(piece: Document) -> dict[str, object]:
-    """The keys of ``piece`` that this file is about."""
-    keys = ON_EVERY_PIECE + WHERE_THERE_IS_ONE
-    return {key: piece.metadata[key] for key in keys if key in piece.metadata}
+def unread(mode: Mode, *, dates: bool) -> Document:
+    return not_read(
+        source="b.pdf",
+        sha=None,
+        mode=mode,
+        code="cannot_open",
+        reason="No file.",
+        dates=dates,
+    )
+
+
+def dates_of(piece: Document) -> dict[str, object]:
+    """The keys of ``piece`` whose name holds "date"."""
+    return {key: value for key, value in piece.metadata.items() if "date" in key}
+
+
+def counts_of(piece: Document) -> dict[str, object]:
+    """The keys of ``piece`` that say what stands in it."""
+    return {
+        key: piece.metadata[key]
+        for key in Contents.model_fields
+        if key in piece.metadata
+    }
+
+
+def broken(*given: object, **named: object) -> Never:
+    raise RuntimeError("SECRET: a line of the document")
 
 
 def invoice() -> Result:
@@ -79,22 +111,165 @@ def invoice() -> Result:
     )
 
 
+def mixed() -> Result:
+    """Three pages, the last with nothing on it, with each kind that is counted."""
+    return result_of(
+        [
+            element(1, 1, "section_heading", "Method of the work"),
+            element(1, 2, "table", "<table><tr><td>400</td></tr></table>"),
+            element(1, 3, "figure", label="image"),
+            element(1, 4, "figure", label="chart"),
+            element(1, 5, "figure", "OPEN DAILY", label="image"),
+            element(2, 1, "formula", "a = b"),
+            element(2, 2, "code", "def add(a, b):\n    return a + b"),
+            element(2, 3, "paragraph"),
+        ],
+        pages=3,
+    )
+
+
+# The counts, which are always there.
+
+
+@pytest.mark.parametrize("dates", [False, True], ids=["dates-off", "dates-on"])
+def test_each_piece_says_what_stands_in_it_as_the_pipeline_counts_it(
+    dates: bool,
+) -> None:
+    result = mixed()
+
+    def counted(**named: Any) -> dict[str, object]:
+        return count_contents(result, **named).model_dump(exclude_none=True)
+
+    (whole,) = of(result, "document", dates=dates)
+    assert counts_of(whole) == counted()
+
+    by_page = of(result, "page", dates=dates)
+    assert [counts_of(p) for p in by_page] == [counted(page=n) for n in (1, 2, 3)]
+
+    by_element = of(result, "element", dates=dates)
+    assert [counts_of(p) for p in by_element] == [
+        *(counted(elements=[one]) for one in result.elements),
+        # A page with nothing on it is counted as page mode counts it.
+        counted(page=3),
+    ]
+
+
+def test_the_counts_are_the_figures_that_the_page_says_they_are() -> None:
+    first, second, third = of(mixed(), "page", dates=False)
+
+    assert (first.metadata["tables"], first.metadata["headings"]) == (1, 1)
+    assert (first.metadata["pictures"], first.metadata["charts"]) == (2, 1)
+    # A picture and a chart without text; beside them, the empty paragraph is
+    # among the elements without text.
+    assert first.metadata["pictures_not_read"] == 2
+    assert first.metadata["elements_without_text"] == 2
+    assert second.metadata["elements_without_text"] == 1
+    assert second.metadata["pictures_not_read"] == 0
+    assert (second.metadata["formulas"], second.metadata["code_blocks"]) == (1, 1)
+    assert third.metadata["page_empty_percent"] == 100
+    # A key with no value is absent, never None.
+    assert not {"script", "scripts"} & third.metadata.keys()
+
+
+def test_a_page_s_elements_are_gathered_once_and_not_for_each_of_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Gathered anew for each element, a long page would take with the square.
+    counted_on: list[Result] = []
+
+    def counted(result: Result, *given: Any, **named: Any) -> Contents:
+        counted_on.append(result)
+        return count_contents(result, *given, **named)
+
+    monkeypatch.setattr(_pieces, "count_contents", counted)
+    result = result_of(
+        [
+            element(page, n, "paragraph", "Some words.")
+            for page in (1, 2)
+            for n in range(1, 6)
+        ],
+        pages=2,
+    )
+
+    of(result, "element")
+
+    assert len(counted_on) == 10
+    assert len({id(each) for each in counted_on}) == 2
+
+
+@pytest.mark.parametrize("dates", [False, True], ids=["dates-off", "dates-on"])
+def test_the_piece_of_a_page_with_elements_does_not_count_them_again(
+    dates: bool,
+) -> None:
+    result = result_of(
+        [element(1, 1, "paragraph", "Signed 2026-03-12.")],
+        findings=[finding(1)],
+    )
+
+    _, about_the_page = of(result, "element", dates=dates)
+
+    assert about_the_page.metadata["type"] == "page"
+    assert about_the_page.metadata["characters"] == 0
+    assert about_the_page.metadata["words"] == 0
+    assert "page_empty_percent" not in about_the_page.metadata
+    if dates:
+        assert about_the_page.metadata["dates"] == 0
+        assert about_the_page.metadata["document_dates"] == 1
+
+
+@pytest.mark.parametrize("dates", [False, True], ids=["dates-off", "dates-on"])
+@pytest.mark.parametrize("mode", MODES)
+def test_the_piece_of_a_document_that_was_not_read_has_no_count(
+    mode: Mode, dates: bool
+) -> None:
+    piece = unread(mode, dates=dates)
+
+    assert piece.metadata == {
+        "source": "b.pdf",
+        "mode": mode,
+        "status": "failed",
+        "error": "cannot_open",
+        "remarks": "No file.",
+    } | (UNKNOWN if dates else {})
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_no_piece_says_that_nothing_personal_is_there(mode: Mode) -> None:
+    for piece in of(invoice(), mode):
+        assert not [key for key in piece.metadata if "personal" in key]
+
+
+def test_no_reading_is_lost_over_its_counts(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    whole = of(invoice())
+    monkeypatch.setattr(_pieces, "count_contents", broken)
+
+    found = of(invoice())
+
+    assert [p.id for p in found] == [p.id for p in whole]
+    for piece, other in zip(found, whole, strict=True):
+        kept = {k: v for k, v in other.metadata.items() if k not in counts_of(other)}
+        assert piece.metadata == kept
+    [warning] = caplog.records
+    assert warning.getMessage() == (
+        "'a.pdf': some of its details or counts could not be taken out: RuntimeError"
+    )
+    assert "SECRET" not in caplog.text
+
+
+# The dates, where they are asked for.
+
+
 def test_a_piece_has_its_own_dates_and_those_of_the_document() -> None:
     first, second = of(invoice())
 
-    assert details_of(first) == {
+    assert dates_of(first) == {
         "dates": 1,
         "dates_unsure": 0,
         "dates_open": 0,
         "date_first": 20260312,
         "date_last": 20260312,
-        "script": "Latin",
-        "scripts": "Latin",
-        "tables": 0,
-        "pictures": 0,
-        "charts": 0,
-        "characters": 40,
-        "personal_left_out": 0,
         "document_dates": 1,
         "document_dates_unsure": 0,
         "document_dates_open": 0,
@@ -102,7 +277,6 @@ def test_a_piece_has_its_own_dates_and_those_of_the_document() -> None:
         "document_date_last": 20260312,
     }
     # A key that has no value is absent, never None.
-    assert set(ON_EVERY_PIECE) <= second.metadata.keys()
     assert not {"date_first", "date_last"} & second.metadata.keys()
     assert second.metadata["dates"] == 0
     assert second.metadata["document_dates"] == 1
@@ -110,78 +284,42 @@ def test_a_piece_has_its_own_dates_and_those_of_the_document() -> None:
 
 
 @pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("fails", [None, "find_details", "summarise_details"])
-def test_every_piece_of_the_loader_has_both_counts_of_dates(
+@pytest.mark.parametrize("fails", [None, "find_details", "summarise_dates"])
+def test_with_dates_every_piece_of_the_loader_has_both_counts_of_dates(
     mode: Mode, fails: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A filter by date compares both counts, and FAISS raises at a piece without.
     if fails:
         monkeypatch.setattr(_details, fails, broken)
-    unread = not_read(
-        source="b.pdf", sha=None, mode=mode, code="cannot_open", reason="No file."
-    )
 
-    for piece in (*of(invoice(), mode), unread):
+    for piece in (*of(invoice(), mode), unread(mode, dates=True)):
         assert UNKNOWN.keys() <= piece.metadata.keys()
 
 
 @pytest.mark.parametrize("mode", MODES)
-def test_every_mode_has_the_keys_and_no_value_that_a_store_drops(mode: Mode) -> None:
-    for piece in of(invoice(), mode):
-        assert set(ON_EVERY_PIECE) <= piece.metadata.keys()
+def test_every_mode_has_no_value_that_a_store_drops(mode: Mode) -> None:
+    for piece in of(mixed(), mode):
         assert all(
             type(value) in (str, int, float) for value in piece.metadata.values()
         )
 
 
-def test_an_element_piece_has_the_details_of_its_element_alone() -> None:
+def test_an_element_piece_has_the_dates_of_its_element_alone() -> None:
     result = result_of(
         [
             element(1, 1, "paragraph", "2026-03-12"),
             element(1, 2, "paragraph", "2026-05-01"),
-            element(1, 3, "table", "<table><tr><td>400</td></tr></table>"),
         ]
     )
 
-    first, second, third = of(result, "element")
+    first, second = of(result, "element")
 
     assert (first.metadata["date_first"], first.metadata["date_last"]) == (
         20260312,
         20260312,
     )
     assert second.metadata["date_first"] == 20260501
-    assert [p.metadata["tables"] for p in (first, second, third)] == [0, 0, 1]
-    assert {p.metadata["document_dates"] for p in (first, second, third)} == {2}
-    # Too few letters for a script.
-    assert not {"script", "scripts"} & first.metadata.keys()
-
-
-def test_the_piece_of_a_page_itself_counts_nothing_of_its_elements() -> None:
-    result = result_of(
-        [element(1, 1, "paragraph", "2026-03-12")],
-        pages=2,
-    )
-
-    empty_page = of(result, "element")[-1]
-
-    assert empty_page.metadata["type"] == "page"
-    assert empty_page.metadata["dates"] == 0
-    assert empty_page.metadata["characters"] == 0
-    assert empty_page.metadata["document_dates"] == 1
-
-
-def test_the_piece_of_a_page_with_elements_does_not_count_them_again() -> None:
-    result = result_of(
-        [element(1, 1, "paragraph", "Signed 2026-03-12.")],
-        findings=[finding(1)],
-    )
-
-    _, about_the_page = of(result, "element")
-
-    assert about_the_page.metadata["type"] == "page"
-    assert about_the_page.metadata["dates"] == 0
-    assert about_the_page.metadata["characters"] == 0
-    assert about_the_page.metadata["document_dates"] == 1
+    assert {p.metadata["document_dates"] for p in (first, second)} == {2}
 
 
 def test_a_heading_can_hold_a_personal_value_and_no_key_of_a_date_or_count() -> None:
@@ -196,7 +334,8 @@ def test_a_heading_can_hold_a_personal_value_and_no_key_of_a_date_or_count() -> 
     _, under_it = of(result, "element")
 
     assert under_it.metadata["section"] == heading
-    assert not [v for v in details_of(under_it).values() if "ABCPD" in str(v)]
+    ours = (dates_of(under_it) | counts_of(under_it)).values()
+    assert not [value for value in ours if "ABCPD" in str(value)]
 
 
 def test_a_whole_document_s_own_dates_are_the_document_s() -> None:
@@ -227,93 +366,39 @@ def test_a_date_that_reads_two_ways_widens_the_range_unless_the_order_is_said(
     assert (piece.metadata["date_first"], piece.metadata["date_last"]) == (first, last)
 
 
-def test_pictures_and_charts_are_counted_apart_with_or_without_text() -> None:
-    result = result_of(
-        [
-            element(1, 1, "figure", label="image"),
-            element(1, 2, "figure", label="chart"),
-            element(1, 3, "figure", "OPEN DAILY", label="image"),
-        ]
-    )
-
-    (piece,) = of(result)
-
-    assert (piece.metadata["pictures"], piece.metadata["charts"]) == (2, 1)
-    assert piece.metadata["elements_without_text"] == 2
-
-
-RELEASED = [
-    "source",
-    "document_sha256",
-    "mode",
-    "schema_version",
-    "pages",
-    "page",
-    "page_width",
-    "page_height",
-    "page_unit",
-    "status",
-    "failed_elements",
-    "elements_without_text",
-    "findings",
-    "not_judged",
-    "checks",
-    "checks_named",
-    "remarks",
-]
-
-
-def test_the_released_keys_are_unchanged_and_come_first_in_their_order() -> None:
+@pytest.mark.parametrize("dates", [False, True], ids=["dates-off", "dates-on"])
+def test_the_released_keys_are_unchanged_and_come_first_in_their_order(
+    dates: bool,
+) -> None:
     result = result_of(
         [element(1, 1, "paragraph", failed="processing_failed")],
         checks=[{"id": "lost_column", "state": "done"}],
     )
 
-    (piece,) = of(result)
+    (piece,) = of(result, dates=dates)
 
     keys = list(piece.metadata)
     assert keys[: len(RELEASED)] == RELEASED
-    assert set(keys[len(RELEASED) :]) <= set(ON_EVERY_PIECE + WHERE_THERE_IS_ONE)
+    later = set(keys[len(RELEASED) :]) - set(Contents.model_fields)
+    assert all("date" in key for key in later)
+    assert bool(later) == dates
+    assert "characters" in keys[len(RELEASED) :]
 
 
+@pytest.mark.parametrize("dates", [False, True], ids=["dates-off", "dates-on"])
 @pytest.mark.parametrize("mode", MODES)
-def test_the_same_reading_gives_the_same_metadata_byte_for_byte(mode: Mode) -> None:
+def test_the_same_reading_gives_the_same_metadata_byte_for_byte(
+    mode: Mode, dates: bool
+) -> None:
     def written(found: Sequence[Document]) -> str:
         return repr([list(piece.metadata.items()) for piece in found])
 
-    assert written(of(invoice(), mode)) == written(of(invoice(), mode))
-
-
-@pytest.mark.parametrize("mode", MODES)
-def test_the_piece_of_a_document_that_was_not_read_stays_in_a_filter_s_sight(
-    mode: Mode,
-) -> None:
-    piece = not_read(
-        source="a.pdf", sha=None, mode=mode, code="cannot_open", reason="No file."
+    assert written(of(mixed(), mode, dates=dates)) == written(
+        of(mixed(), mode, dates=dates)
     )
 
-    assert piece.metadata == {
-        "source": "a.pdf",
-        "mode": mode,
-        "status": "failed",
-        "error": "cannot_open",
-        "remarks": "No file.",
-        "dates": 0,
-        "dates_open": 1,
-        "document_dates": 0,
-        "document_dates_open": 1,
-    }
 
-
-# What a piece says of dates where none could be looked for.
-UNKNOWN = {"dates": 0, "dates_open": 1, "document_dates": 0, "document_dates_open": 1}
-
-
-def broken(*given: object, **named: object) -> Never:
-    raise RuntimeError("SECRET: a line of the document")
-
-
-@pytest.mark.parametrize("function", ["find_details", "summarise_details"])
+@pytest.mark.parametrize("function", ["find_details", "summarise_dates"])
 def test_no_reading_is_lost_over_its_details(
     function: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -327,15 +412,156 @@ def test_no_reading_is_lost_over_its_details(
     assert [p.page_content for p in found] == [p.page_content for p in whole]
     assert [p.id for p in found] == [p.id for p in whole]
     for piece, other in zip(found, whole, strict=True):
-        released = {k: v for k, v in other.metadata.items() if k in RELEASED}
-        assert piece.metadata == released | UNKNOWN
+        kept = {k: v for k, v in other.metadata.items() if k not in dates_of(other)}
+        assert piece.metadata == kept | UNKNOWN
     # Once for the document, with the type of the fault and none of its words.
     [warning] = caplog.records
     assert warning.levelno == logging.WARNING
     assert warning.getMessage() == (
-        "'a.pdf': its details could not be taken out: RuntimeError"
+        "'a.pdf': some of its details or counts could not be taken out: RuntimeError"
     )
     assert "SECRET" not in caplog.text
+
+
+# Without the switch, no date of the document is in the metadata.
+
+# What a made document states of births: one with a label, which the rules know
+# for personal, and two that nothing marks as births, one of them in a heading.
+BIRTHS = ("1990-05-12", "1991-06-13", "1992-07-14")
+
+
+def unheard(source: str, sha: str, details: Details) -> None:
+    pass
+
+
+def born() -> Result:
+    labelled, unmarked, in_a_heading = BIRTHS
+    return result_of(
+        [
+            element(1, 1, "section_heading", f"Family of Asha, {in_a_heading}"),
+            element(1, 2, "paragraph", f"Date of birth: {labelled}"),
+            element(1, 3, "paragraph", f"Asha Sen {unmarked}"),
+        ]
+    )
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """A document with births, and one that is missing, read by a reader that
+    needs no engine."""
+    result = born()
+
+    async def answer(self: _ways.Here, *given: object) -> Result:
+        return result
+
+    async def ready(self: _ways.Here) -> None:
+        return None
+
+    monkeypatch.setattr(_ways.Here, "read", answer)
+    monkeypatch.setattr(_ways.Here, "prepare", ready)
+    return [pdf(tmp_path, "a.pdf"), str(tmp_path / "missing.pdf")]
+
+
+def loaded(loader: AvikalaLoader, *, awaited: bool) -> list[Document]:
+    return asyncio.run(loader.aload()) if awaited else loader.load()
+
+
+def births_in(piece: Document) -> list[str]:
+    """The keys of ``piece``, besides those of the file itself, whose value holds
+    a birth date of the made document, as text or as a number."""
+    written = [*BIRTHS, *(birth.replace("-", "") for birth in BIRTHS)]
+    return [
+        key
+        for key, value in piece.metadata.items()
+        if key not in ("source", "document_sha256")
+        and any(birth in str(value) for birth in written)
+    ]
+
+
+@pytest.mark.parametrize("awaited", [False, True], ids=["load", "aload"])
+@pytest.mark.parametrize("listed", [False, True], ids=["alone", "with-on-details"])
+@pytest.mark.parametrize("mode", MODES)
+def test_by_default_no_date_of_a_document_is_in_any_key_of_any_piece(
+    mode: Mode, listed: bool, awaited: bool, reads: list[str]
+) -> None:
+    on_details = unheard if listed else None
+    loader = AvikalaLoader(reads, mode=mode, on_error="mark", on_details=on_details)
+
+    found = loaded(loader, awaited=awaited)
+
+    assert [p.metadata["status"] for p in found][-1] == "failed"
+    for piece in found:
+        assert not dates_of(piece)
+        # A heading is given as it was read.
+        assert set(births_in(piece)) <= {"section"}
+    in_headings = [p for p in found if "section" in births_in(p)]
+    assert bool(in_headings) == (mode == "element")
+
+
+def test_by_default_a_document_whose_details_are_lost_has_no_date_key(
+    reads: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_details, "find_details", broken)
+
+    found = AvikalaLoader(reads, on_error="mark", on_details=print).load()
+
+    assert len(found) == 2
+    assert not [key for piece in found for key in dates_of(piece)]
+
+
+def test_with_dates_a_birth_date_that_nothing_marks_stands_in_the_range(
+    reads: list[str],
+) -> None:
+    first, unread_one = AvikalaLoader(reads, on_error="mark", dates=True).load()
+
+    # The labelled one is left out, and so the range is open.
+    assert first.metadata["document_date_first"] == 19910613
+    assert first.metadata["document_date_last"] == 19920714
+    assert first.metadata["document_dates_open"] == 1
+    assert dates_of(unread_one) == UNKNOWN
+
+
+def counting(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the searching functions, as the loader calls them."""
+    called: list[str] = []
+
+    def counted(name: str, function: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*given: Any, **named: Any) -> Any:
+            called.append(name)
+            return function(*given, **named)
+
+        return call
+
+    for function in (find_details, summarise_dates):
+        name = function.__name__
+        monkeypatch.setattr(_details, name, counted(name, function))
+    return called
+
+
+@pytest.mark.parametrize(
+    ("named", "searches", "summaries"),
+    [
+        ({}, 0, False),
+        ({"on_details": unheard}, 1, False),
+        ({"on_details": unheard, "personal": ("email",)}, 1, False),
+        ({"dates": True}, 1, True),
+        ({"dates": True, "on_details": unheard}, 1, True),
+    ],
+    ids=["defaults", "list", "list with personal", "dates", "dates and list"],
+)
+def test_a_document_is_searched_only_where_the_search_is_asked_for(
+    named: dict[str, Any],
+    searches: int,
+    summaries: bool,
+    reads: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = counting(monkeypatch)
+
+    AvikalaLoader(reads, mode="element", on_error="mark", **named).load()
+
+    assert called.count("find_details") == searches
+    assert bool(called.count("summarise_dates")) == summaries
 
 
 # The loader.
@@ -351,6 +577,9 @@ def test_no_reading_is_lost_over_its_details(
         ({"personal": ("all",)}, ValueError, "personal"),
         ({"personal": ("email", "secret@namuna.example")}, ValueError, "personal"),
         ({"on_details": 7}, TypeError, "on_details"),
+        ({"dates": "no"}, ValueError, "dates is True or False"),
+        ({"dates": 1}, ValueError, "dates is True or False"),
+        ({"dates": None}, ValueError, "dates is True or False"),
     ],
 )
 def test_a_wrong_setting_for_the_details_is_refused_at_once(
@@ -362,6 +591,23 @@ def test_a_wrong_setting_for_the_details_is_refused_at_once(
         AvikalaLoader("a.pdf", **named)
 
     assert "secret@namuna" not in str(raised.value)
+
+
+@pytest.mark.parametrize("order", ["dmy", "mdy"])
+def test_a_date_order_that_nothing_would_use_is_refused(order: str) -> None:
+    with pytest.raises(ValueError, match="date_order is for dates=True or on_details"):
+        AvikalaLoader("a.pdf", date_order=order)  # pyright: ignore[reportArgumentType]
+
+
+def test_the_order_of_dates_reaches_the_list_without_the_switch(
+    two: list[str],
+) -> None:
+    told: Told = []
+
+    found = AvikalaLoader(two, on_details=teller(told), date_order="dmy").load()
+
+    assert not dates_of(found[0])
+    assert [d.value for d in told[0][2].details if d.kind == "date"] == ["2026-04-03"]
 
 
 def test_personal_without_on_details_is_refused() -> None:
@@ -494,11 +740,12 @@ def test_on_details_gets_the_personal_kinds_that_are_named_and_no_other(
 def test_personal_changes_the_list_and_never_a_piece(two: list[str]) -> None:
     told: Told = []
 
-    plain = AvikalaLoader(two).load()
-    asked = AvikalaLoader(two, on_details=teller(told), personal=["email"]).load()
+    plain = AvikalaLoader(two, dates=True).load()
+    asked = AvikalaLoader(
+        two, dates=True, on_details=teller(told), personal=["email"]
+    ).load()
 
     assert [p.metadata for p in asked] == [p.metadata for p in plain]
-    assert plain[0].metadata["personal_left_out"] == 3
     assert "email" in kinds(told[0][2])
     assert "email" not in left_out(told[0][2])
 
@@ -507,7 +754,7 @@ def test_the_order_of_dates_reaches_the_pieces_and_the_list(two: list[str]) -> N
     told: Told = []
 
     found = AvikalaLoader(
-        two, on_details=teller(told), date_order="dmy", personal={"email"}
+        two, dates=True, on_details=teller(told), date_order="dmy", personal={"email"}
     ).load()
 
     assert found[0].metadata["date_first"] == 20260403
@@ -517,7 +764,9 @@ def test_the_order_of_dates_reaches_the_pieces_and_the_list(two: list[str]) -> N
 def test_a_loader_with_these_settings_is_pickled_and_loads_again(
     two: list[str],
 ) -> None:
-    loader = AvikalaLoader(two, on_details=print, date_order="mdy", personal=("pan",))
+    loader = AvikalaLoader(
+        two, dates=True, on_details=print, date_order="mdy", personal=("pan",)
+    )
 
     again = pickle.loads(pickle.dumps(loader))  # noqa: S301 - ours
 
@@ -577,7 +826,8 @@ def test_on_details_is_not_called_where_the_details_cannot_be_taken_out(
 
     assert (len(found), told) == (1, [])
     assert [r.getMessage() for r in caplog.records] == [
-        f"{two[0]!r}: its details could not be taken out: RuntimeError"
+        f"{two[0]!r}: some of its details or counts could not be taken out: "
+        "RuntimeError"
     ]
 
 
@@ -596,7 +846,8 @@ def test_a_list_with_personal_values_that_cannot_be_made_loses_no_piece(
 
     assert (found, told) == (plain, [])
     assert [r.getMessage() for r in caplog.records] == [
-        f"{two[0]!r}: its details could not be taken out: RuntimeError"
+        f"{two[0]!r}: some of its details or counts could not be taken out: "
+        "RuntimeError"
     ]
 
 
