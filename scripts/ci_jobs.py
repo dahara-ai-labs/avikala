@@ -133,6 +133,7 @@ EVERY_JOB = (
     "core/tests/valkey_support.py",
     "core/tests/local_engine_support.py",
     "core/tests/xlsx_reader.py",
+    "core/tests/document_export_support.py",
     "benchmarks/tests/hub_support.py",
     "clients/langchain/tests/langchain_support.py",
     "clients/langchain/tests/langchain_text_check.py",

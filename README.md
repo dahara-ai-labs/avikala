@@ -51,7 +51,7 @@
 <tr>
 <td valign="top">
 
-Reads a PDF, PNG or JPEG: text, tables, formulas, headings, in reading order. It writes **Markdown**, a **result** in JSON with each piece's type, page, place and status, and the tables as **Excel** or CSV.
+Reads a PDF, PNG or JPEG: text, tables, formulas, headings, in reading order. It writes **Markdown**, a **result** in JSON with each piece's type, page, place and status, the tables as **Excel** or CSV, and the whole document as **HTML** or **Word**.
 
 </td>
 <td valign="top">
@@ -175,13 +175,15 @@ Each option adds a file; take the ones you want.
 | `--output my.json` | Everything, with types, places and statuses. Without it the JSON goes to the terminal |
 | `--tables my.xlsx` | A sheet for each table, merged cells kept, and a list of what does not add up. `--tables-csv FOLDER` writes CSV |
 | `--figures FOLDER` | Each picture and chart as an image file, linked from the Markdown |
+| `--html my.html`, `--docx my.docx` | The whole document as one HTML file or a Word file, pictures inside, with the lines for what was not read |
 
-A script can go by the exit code: **0** nothing failed as far as Avikala can tell, **3** the reading of a part failed or a picture could not be saved, **1** no result, or the tables could not be written, **2** a mistake in the command. A picture or chart whose content is not read is named in the Markdown and does not change the code.
+A script can go by the exit code: **0** nothing failed as far as Avikala can tell, **3** the reading of a part failed or a picture could not be saved, **1** no result, or a table, HTML or Word file could not be written, **2** a mistake in the command. A picture or chart whose content is not read is named in the Markdown and does not change the code.
 
 From a result you have, without reading again:
 
 ```sh
 avikala tables my.json --tables my.xlsx    # the tables, as Excel
+avikala export my.json --docx my.docx      # the document, as Word (or --html)
 avikala check my.json                      # what does not add up, and what is in doubt
 ```
 
@@ -583,7 +585,7 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 |---|---|
 | Use the app | [The app](docs/app.md) |
 | Use the command, its options and exit codes | [The pipeline](docs/pipeline.md) |
-| Take tables to Excel or CSV, and check their sums | [Tables to Excel and CSV](docs/export.md), [checking tables](docs/table-check.md) |
+| Take a document as HTML or Word, or its tables to Excel or CSV, and check their sums | [Export](docs/export.md), [checking tables](docs/table-check.md) |
 | List the dates and the numbers with a check digit that a result states; a date can be somebody's birth date where nothing near it says so | [Details of a document](docs/details.md) (`avikala details`, from the next release) |
 | Connect an assistant | [The MCP tool](docs/mcp.md) |
 | Use it from LangChain | [The LangChain loader](docs/langchain.md) |

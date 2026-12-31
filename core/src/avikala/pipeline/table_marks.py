@@ -249,6 +249,7 @@ def parts_of(pieces: Iterable[Part]) -> tuple[Part, ...]:
     # Each run of pieces printed alike, with their texts.
     runs: list[tuple[Position | None, bool, list[str]]] = []
     for piece in pieces:
+        first = True  # Of what this piece gives.
         if (piece.position or piece.struck) and piece.text.strip():
             before = piece.text[: len(piece.text) - len(piece.text.lstrip())]
             after = piece.text[len(piece.text.rstrip()) :]
@@ -260,7 +261,17 @@ def parts_of(pieces: Iterable[Part]) -> tuple[Part, ...]:
             if not part.text:
                 continue
             last = runs[-1] if runs else None
-            if last and last[:2] == (part.position, part.struck):
+            # Two marks that the text makes apart stay apart where their digits
+            # would else be read as one number: ``x^{2}^1``, not ``x^21``.
+            apart = (
+                first
+                and last is not None
+                and part.position is not None
+                and last[2][-1][-1:].isdigit()
+                and part.text[:1].isdigit()
+            )
+            first = False
+            if last and last[:2] == (part.position, part.struck) and not apart:
                 last[2].append(part.text)
             else:
                 runs.append((part.position, part.struck, [part.text]))
