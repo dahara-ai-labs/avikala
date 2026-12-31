@@ -138,9 +138,7 @@ def test_each_piece_says_what_stands_in_it_as_the_pipeline_counts_it(
     result = mixed()
 
     def counted(**named: Any) -> dict[str, object]:
-        held_back = {"code_language", "code_languages"}
-        contents = count_contents(result, **named)
-        return contents.model_dump(exclude_none=True, exclude=held_back)
+        return count_contents(result, **named).model_dump(exclude_none=True)
 
     (whole,) = of(result, "document", dates=dates)
     assert counts_of(whole) == counted()
@@ -258,20 +256,6 @@ def test_no_reading_is_lost_over_its_counts(
         "'a.pdf': some of its details or counts could not be taken out: RuntimeError"
     )
     assert "SECRET" not in caplog.text
-
-
-@pytest.mark.parametrize("mode", MODES)
-def test_no_piece_names_a_language_of_code(mode: Mode) -> None:
-    program = (
-        "def add(a, b):\n    return a + b\n\n"
-        'if __name__ == "__main__":\n    print(add(1, 2))'
-    )
-    result = result_of([element(1, 1, "code", program)])
-
-    (piece,) = of(result, mode)
-
-    assert piece.metadata["code_blocks"] == 1
-    assert not [key for key in piece.metadata if key.startswith("code_language")]
 
 
 # The dates, where they are asked for.
