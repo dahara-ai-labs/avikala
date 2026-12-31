@@ -2,7 +2,7 @@
 
 `avikala app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/avikala/tree/main/clients/app/) (`avikala_app`) and is being built in [milestone 14](https://github.com/daharalabs/avikala/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
 
-**What it does today:** you drop a **document** on it, it reads it with your **engine**, and you watch it being read: the page on the left, what was read on the right, tables, formulas and pictures among it. It also shows a document beside a result you already have, and the samples. It checks what was read, draws each **finding** on the page and in the text, takes you through them, keeps what you [correct](#corrections), and lets you [download](#downloads) the document as Excel, CSV, Markdown or JSON.
+**What it does today:** you drop a **document** on it, it reads it with your **engine**, and you watch it being read: the page on the left, what was read on the right, tables, formulas and pictures among it. It also shows a document beside a result you already have, and the samples. It checks what was read, draws each **finding** on the page and in the text, takes you through them, keeps what you [correct](#corrections), and lets you [download](#downloads) the document as a PDF, Excel, CSV, Markdown or JSON.
 
 ## Running it
 
@@ -164,12 +164,15 @@ The check of [tables](table-check.md) runs again on a table of which you changed
 
 **Download**, in the masthead, is there once a document's reading has ended, with anything read. What you typed is saved first. The screen says, before you take anything, what the files will not hold or still hold open: parts and pages that were not read, marks that are still open and those you answered, checks that did not run or ran on only part of the document, changes that are not saved, and changes of an earlier reading. The files say the same.
 
+The files stand in three groups, to read and send, the figures, and for programs and notes, and each row has one main button; a second button beside it gives the same another way.
+
 | File | What it holds |
 | --- | --- |
+| PDF | Not a file of the app's: [your browser prints it](#printing-and-pdf). |
 | Excel | The workbook of [the export](export.md): a sheet for each table, with the figures as numbers where that is certain, and sheets that list every finding, those said under a check among them, every correction with its page and place, and each check with how far it ran. A finding that holds with your change, or that you answered, is listed with that; it marks no cell and is counted as settled, not among those to look at. Text that starts like a formula is text. Offered where a table was read and one workbook can hold them all; else the screen says why. |
-| CSV | The same tables as CSV files in one zip, with the lists beside them; the list of checks is `extra-1-checks.csv`. |
+| CSV | The second button beside Excel: the same tables as CSV files in one zip, with the lists beside them; the list of checks is `extra-1-checks.csv`. |
 | Markdown | Every page in reading order, as [the command](pipeline.md) writes it, its footnotes and its lines for a table that may have lost a column or a text in another script among them, starting with the same notes and each open finding with its place and reason, then each you answered, fifty of each and the rest counted. A part or a page that was not read says so where it stands, a part you typed says that you typed it, and a finding you answered says what you answered. Text that stands for a character that would reorder the text around it is shown as it is written. |
-| Markdown with pictures | A zip of the Markdown and a folder `figures` of its pictures, which it links, with `figures.json` that says which picture is which element: the files, names and list that [`avikala parse --figures`](pipeline.md#saving-the-pictures) writes, cut from the document's own file at the pipeline's resolution. Offered where there are pictures and the app has the document's file. |
+| Markdown with pictures | The second button beside Markdown: a zip of the Markdown and a folder `figures` of its pictures, which it links, with `figures.json` that says which picture is which element: the files, names and list that [`avikala parse --figures`](pipeline.md#saving-the-pictures) writes, cut from the document's own file at the pipeline's resolution. Offered where there are pictures and the app has the document's file. |
 | Pictures | Those pictures and `figures.json` alone, in one zip. |
 | JSON | The result as read, [`result.v1`](api.md): the file as it is, byte for byte, of a document that was read to its end. Your changes and answers are a second file, in the shape of [corrections](#corrections): what a machine read and what a person wrote are never mixed. |
 
@@ -179,7 +182,11 @@ The pictures of one zip take at most 300 MiB, and cutting them at most 90 second
 
 The files are made in a process of their own, with a limit of 120 seconds, so that a large document holds nothing else up and cannot stop the app; only the JSON of a document that was read to its end is sent as it is. A file that could not be made is said under its button or, where you have closed that screen, in a line on the page that stays until you close it and takes nothing from what you are typing.
 
-Printing a document that is open, with the browser's own command, prints what was read of every page, with its marks, in dark ink on white whatever the theme.
+### Printing and PDF
+
+**Print…**, the row "PDF", opens your browser's print window, where you choose "Save as PDF" (in Safari on a Mac, the PDF button of the system's window). Before the window opens, the app brings the text of every page, every picture and every formula, saying how far it is, with **Stop**. Where one of them cannot be had it prints nothing and says why, so that no sheet is missing without a word. The notes of the download screen stand at the top of the first sheet, and the window's title, which browsers give the file as its name, is the document's name. It prints what the screen shows, with your changes: there is none of the document as read. A table or a formula that is wider than a sheet is printed smaller, and what the screen [cuts for its size](#how-what-was-read-is-shown) is cut on paper too, and says so. The app promises no more than the print window: whether the file is saved, what it looks like beside the original and whether it is accessible are the browser's.
+
+Printing a document that is open with the browser's own command prints what was read, with its marks, in dark ink on white whatever the theme, but without that care: a page or a picture that the app has not fetched yet can be missing.
 
 ## The pictures of the pages
 
