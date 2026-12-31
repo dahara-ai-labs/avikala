@@ -815,3 +815,24 @@ def test_a_file_waits_also_for_the_count_of_a_language_named_meanwhile(
     assert "Checking the letters" not in said["md"]
     assert "Not checked: whether the text is in the script" not in said["md"]
     assert "[Print p1-1 on page 1: in another script, may be misread]" in said["md"]
+
+
+def test_word_and_the_web_page_say_which_language_was_named(tmp_path: Path) -> None:
+    def said(one: Any, id_: str) -> tuple[bytes, str]:
+        with zipfile.ZipFile(io.BytesIO(downloaded(one, id_, "docx"))) as held:
+            styles = held.read("word/styles.xml")
+            written = held.read("word/document.xml")
+        return downloaded(one, id_, "html"), (styles + written).decode()
+
+    with app(tmp_path / "kept") as one:
+        id_ = give(one, a_document(BENGALI), "bn")
+        read(one, id_)
+        page, word = said(one, id_)
+        assert choose(one, id_, language="hi") == 204
+        other, other_word = said(one, id_)
+
+    assert b'<html lang="bn">' in page
+    assert '<w:lang w:val="bn"/>' in word
+    assert 'w:bidi="bn-IN"' in word
+    assert b'<html lang="hi">' in other
+    assert '<w:lang w:val="hi"/>' in other_word
