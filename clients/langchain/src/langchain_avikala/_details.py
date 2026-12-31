@@ -35,6 +35,9 @@ DATES_NOT_READ = _NOT_LOOKED_FOR | {
     f"document_{key}": value for key, value in _NOT_LOOKED_FOR.items()
 }
 
+# Counted by the pipeline and not given in this version.
+_HELD_BACK = {"code_language", "code_languages"}
+
 # What counts what one piece holds.
 type Counting = Callable[[], Contents]
 
@@ -69,7 +72,7 @@ class Stated:
         contents = self._taken(counting)
         keys: dict[str, str | int] = {}
         if contents is not None:
-            keys = contents.model_dump(exclude_none=True)
+            keys = contents.model_dump(exclude_none=True, exclude=_HELD_BACK)
         if self._dates:
             keys |= self._dated(elements)
             keys |= {f"document_{key}": value for key, value in self._document.items()}
