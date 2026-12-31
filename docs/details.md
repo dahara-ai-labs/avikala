@@ -165,12 +165,22 @@ A date among these can be somebody's birth date where nothing near it says so: u
 | `headings` | Titles and section headings, and the headings of a page read as Markdown |
 | `formulas` | Formulas that stand alone, not those inside a sentence |
 | `code_blocks` | The parts that are code, and the fenced blocks of code in a page read as Markdown |
+| `code_language` | The programming language of its code, where exactly one [is certain](#the-language-of-code) |
+| `code_languages` | Every language that is certain, with commas, in the order of the alphabet; both are absent where none is |
 | `pictures_not_read` | The pictures and charts that came with no text |
 | `page_empty_percent` | The share of the page that no element's box covers, from 0 to 100; margins and the space between parts are most of it |
 | `page_pictures_percent` | The share of the page that the boxes of pictures and charts cover, from 0 to 100 |
 | `script`, `scripts` | The main script, and every script with commas; absent under 20 letters |
 
 The two shares are of the union of the boxes, so that boxes over one another count once. They are 0 only where there is nothing and 100 only where there is all. Of several pages each is the mean over the pages, a page with no element among them; of some elements it is that of the whole pages they are on, and absent with no element. In a page read as Markdown, its images count as pictures that were not read, and a `$$` formula as a formula; a chart there cannot be told from a picture. A fence in the middle of a part that was not read as Markdown is not looked for.
+
+## The language of code
+
+The language of each code block is told by rules of our own, from the words and signs that only one language has: Python, JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP, Ruby, SQL, HTML, CSS, Shell, JSON, YAML, R, Kotlin or Swift. A wrong name weighs more than none, so there is none where two would read the code alike (`x = x + 1`, a loop that C, C++ and Java share), for a language that is not on the list, and for pseudo-code, formulas, logs and tables. C that has nothing of C++ is called C, and JavaScript with no types JavaScript. The name after a fence, such as `python`, is not taken on trust. Code read from a picture may have lost its indents, which the rules do not need. Printed line numbers are looked past, and so are some slips of a reader: a `1` among letters for an `l`, a letter `O` among figures for a `0`, curly quotes. Other misread signs can cost it its name.
+
+Where it is not sure it gives no name, and that is often so: a filter for one language misses code; `code_blocks` counts every block.
+
+`language_of(text)` of `avikala.pipeline.code_language` gives the name of one piece of code, or `None`.
 
 ## A piece of a long table
 
