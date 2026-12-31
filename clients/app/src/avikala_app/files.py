@@ -18,11 +18,9 @@ of its own (C305).
 """
 
 import hashlib
-import html.entities
 import io
 import json
 import re
-import sys
 import unicodedata
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
@@ -308,16 +306,44 @@ _REORDERING = dict(
 )
 
 
+# The flags of England, Scotland and Wales are tags that show.
+_FLAGS = re.compile(
+    "(\U0001f3f4\U000e0067\U000e0062"
+    "(?:\U000e0065\U000e006e\U000e0067|\U000e0073\U000e0063\U000e0074"
+    "|\U000e0077\U000e006c\U000e0073)\U000e007f)"
+)
+# Characters with no width, the soft hyphen, and tags. The joiners U+200C and
+# U+200D are not among them, as words of many scripts are written with them, and
+# nor are the marks of direction, which honest Urdu and Arabic text holds. The
+# Mongolian vowel separator is one, but between two Mongolian letters.
+_NOT_SEEN = re.compile(
+    "[\u00ad\u200b\u2060-\u2064\ufeff\U000e0000-\U000e007f]"
+    "|(?<![\u1820-\u18aa\u180b-\u180d\u180f])\u180e|\u180e(?![\u1820-\u18aa])"
+)
+
+
+def _by_number(found: re.Match[str]) -> str:
+    return f"[U+{ord(found[0]):04X}]"
+
+
+def _named(one: str) -> str:
+    if one in _REORDERING:
+        return f"[{_REORDERING[one]}]"
+    if unicodedata.category(one) == "Cc" and one not in "\t\n\r":
+        return f"[U+{ord(one):04X}]"
+    return one
+
+
 def _shown(text: str) -> str:
-    """``text`` with the characters that would be acted on written out, so that a
-    file shows them: those that reorder text, and control characters."""
+    """``text`` as the screen shows it, for a table file: with the characters that
+    would be acted on or not be seen written out. A file of Markdown is left to
+    the writer of Markdown, which shows them its own way."""
     return "".join(
-        f"[{_REORDERING[one]}]"
-        if one in _REORDERING
-        else f"[U+{ord(one):04X}]"
-        if unicodedata.category(one) == "Cc" and one not in "\t\n\r"
-        else one
-        for one in text
+        run
+        if at % 2
+        # The unseen ones first, while what stands beside each is as it was.
+        else "".join(map(_named, _NOT_SEEN.sub(_by_number, run)))
+        for at, run in enumerate(_FLAGS.split(text))
     )
 
 
@@ -631,12 +657,11 @@ def offer(taken: Taken) -> Offer:
 def _notes(taken: Taken, *, as_read: bool, counted: bool = True) -> list[str]:
     """What a file says at its top. ``counted`` adds how many findings are open and
     settled, which the writers of the table files say for themselves."""
-    said = [
+    return [
         f"From {taken.asked.name}, read by Avikala.",
         *(line.text for line in lines(taken, as_read=as_read)),
         *([one.text for one in _settled(taken, as_read=as_read)] if counted else []),
     ]
-    return [_shown(one) for one in said]
 
 
 # --- Markdown ---
@@ -655,46 +680,6 @@ def _paragraph(text: str) -> str:
         text=text,
     )
     return to_markdown([element]).rstrip("\n")
-
-
-# A character reference, which a renderer of Markdown reads as its character.
-# As a browser reads them in HTML: a numbered one of any length, with its closing
-# semicolon or without, and a named one with it.
-_REFERENCE = re.compile(
-    r"&(?:(#[xX][0-9a-fA-F]+|#[0-9]+);?|([a-zA-Z][a-zA-Z0-9]{1,31});)"
-)
-# The marks of the direction of text, which the screen leaves as they are.
-_DIRECTIONS = "\u061c\u200e\u200f"
-
-
-def _referred(name: str) -> str:
-    """The character that a reference of this name stands for, or nothing."""
-    if not name.startswith("#"):
-        return html.entities.html5.get(f"{name};", "")
-    hexadecimal = name[1] in "xX"
-    digits = name[2 if hexadecimal else 1 :].lstrip("0")
-    if len(digits) > len(str(sys.maxunicode)):
-        return ""
-    number = int(digits or "0", 16 if hexadecimal else 10)
-    return chr(number) if number <= sys.maxunicode else ""
-
-
-def _unreferred(markdown: str, *, table: bool) -> str:
-    """``markdown`` with no reference to a character that reorders or controls
-    text: it is shown as the screen shows it, in a table by its name, where the
-    app reads the reference as its character, and else as it is written."""
-
-    def made(found: re.Match[str]) -> str:
-        one = _referred(found[1] or found[2])
-        written = f"&amp;{found[0][1:]}"
-        control = len(one) == 1 and unicodedata.category(one) == "Cc"
-        if one in _REORDERING or (control and one not in "\t\n\r"):
-            return _shown(one) if table else written
-        if one and one in _DIRECTIONS and not table:
-            return written
-        return found[0]
-
-    return _REFERENCE.sub(made, markdown)
 
 
 def _latin(result: Result) -> bool:
@@ -725,8 +710,6 @@ def _parts(
             findings=findings.get(element.id, []),
             checks=result.checks,
         ).rstrip("\n")
-        if element.type is not ElementType.CODE:
-            written = _unreferred(written, table=written.startswith("<table"))
         yield element, written
 
 
@@ -814,8 +797,7 @@ def _listed(
         else:
             said = _ANSWERED[one.state]
         place = _at(one.finding, elements)
-        line = _paragraph(_shown(f"{said}, {place}: {one.finding.reason}"))
-        made.append(_unreferred(line, table=False))
+        made.append(_paragraph(f"{said}, {place}: {one.finding.reason}"))
     if (rest := len(found) - _ANSWERS_WRITTEN) > 0:
         made.append(f"And {rest:,} more {more}.")
     return made
@@ -833,12 +815,7 @@ def markdown(
     answered of a finding is said at its line and at the top."""
     elements = list(taken.result.elements) if as_read else list(_written_back(taken))
     ordered = [
-        one.model_copy(
-            update={
-                "reading_order": order,
-                "text": None if one.text is None else _shown(one.text),
-            }
-        )
+        one.model_copy(update={"reading_order": order})
         for order, one in enumerate(elements)
     ]
     by_id = {one.id: one for one in ordered}
@@ -857,7 +834,6 @@ def markdown(
     body = _body(ordered, taken.result, done, typed, links)
     notes = [*_notes(taken, as_read=as_read), *filter(None, [said_of_pictures])]
     said = [_paragraph(line) for line in notes]
-    said = [_unreferred(line, table=False) for line in said]
     said += _listed(still, by_id, "places still marked")
     said += _listed(done, by_id, "places that you answered")
     head = [f"> {line}" for line in said]
@@ -1035,6 +1011,12 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
         for one in taken.asked.findings
         if one.check == COLUMN_CHECK and one.kind == "doubtful"
     }
+    # Of those, the ones that a person has said are right as read.
+    called_right = {
+        one.finding.element
+        for one in taken.standing(as_read=as_read)
+        if one.finding.check == COLUMN_CHECK and one.state == "looked_at"
+    }
     made: list[SheetTable] = []
     for element in sorted(taken.result.elements, key=lambda one: one.reading_order):
         place = (element.id, element.page, element.bounding_box)
@@ -1064,7 +1046,8 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
         if grids or not (a_table or made_of(element) == "table"):
             continue
         # Shown as text: read as the pipeline reads it, as the command does.
-        text = _shown(element.text or "")
+        # A byte order mark at its start is no part of it.
+        text = _shown((element.text or "").removeprefix("\ufeff"))
         table = read_table(text, element.text_format or TextFormat.HTML)
         why = "" if table else "not read: it is not a table that can be read"
         made.append(
@@ -1081,6 +1064,9 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
             one,
             table=None if one.table is None else _shown_table(one.table),
             not_read=_shown(one.not_read),
+            column_answer="left as read by you"
+            if one.element_id in called_right
+            else "",
         )
         for one in made
     ]
@@ -1261,7 +1247,7 @@ def _tables_of(taken: Taken, *, as_read: bool) -> dict[str, Any]:
         "findings": _sheet_findings(taken, sheets, as_read=as_read),
         "corrections": changes or None,
         "apply_corrections": not as_read,
-        "notes": _notes(taken, as_read=as_read, counted=False),
+        "notes": [_shown(one) for one in _notes(taken, as_read=as_read, counted=False)],
         "extra_sheets": [
             _checks_sheet(taken, changed=not as_read and bool(taken.values))
         ],

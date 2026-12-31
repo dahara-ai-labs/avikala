@@ -579,6 +579,10 @@ def test_what_a_person_answered_of_a_finding_is_said_and_not_dropped(
         "column in reading.\n" in markdown
     )
     assert any("Left as read by you" in row for row in workbook["Findings"].rows())
+    # The list of tables says what was found, and that it was called right.
+    listed = [str(cell) for row in workbook["Tables"].rows() for cell in row if cell]
+    assert "read; may have lost a column, left as read by you" in listed, listed
+    assert "read; may have lost a column" not in listed
 
 
 def test_text_of_a_result_is_only_text_and_its_reordering_marks_are_shown(
@@ -600,7 +604,7 @@ def test_text_of_a_result_is_only_text_and_its_reordering_marks_are_shown(
     markdown = files_["markdown"].body.decode()
     assert "\u202e" not in markdown
     assert "\x1b" not in markdown
-    assert "[RLO\\]gnp.exe[U+001B\\]" in markdown
+    assert "\u27e8U+202E\u27e9gnp.exe\u27e8U+001B\u27e9" in markdown
     assert markdown.count("<b>") == markdown.count("\\<b>")
     workbook = files_["xlsx"].body
     assert formulas(workbook) == []
@@ -652,9 +656,9 @@ def test_a_mark_that_reorders_what_was_read_is_written_out_and_still_corrected(
     assert status == 200, said
     assert "\u2067" not in read
     assert "\u202e" not in read
-    # A bracket of the text is escaped, as of any other.
-    assert "Total [RLI\\]due[PDI\\]" in read
-    assert "<td>&#91;RLO&#93;001</td>" in read
+    # The Markdown is core's writer's, which shows them by their number.
+    assert "Total \u27e8U+2067\u27e9due\u27e8U+2069\u27e9" in read
+    assert "<td>\u27e8U+202E\u27e9001</td>" in read
     assert "<td>100</td>" in made["markdown"].body.decode()
     workbook = read_xlsx(made["xlsx"].body)
     assert workbook["Table 1"].from_row(6).value("B2") == 100
@@ -961,7 +965,7 @@ def test_control_characters_of_a_table_shown_as_text_are_in_every_file(
     written = "a[U+0000]b[U+0001]c[U+000C]d"
     cells = [str(v) for s in workbook.values() for row in s.rows() for v in row]
     assert written in cells
-    assert "a&#91;U+0000&#93;b" in markdown or written in markdown
+    assert "a\u27e8U+0000\u27e9b\u27e8U+0001\u27e9c" in markdown
 
 
 def test_no_file_is_offered_that_cannot_hold_the_tables(tmp_path: Path) -> None:
@@ -1225,3 +1229,56 @@ def test_the_sheet_of_checks_does_not_contradict_the_findings(
             assert not [name for name in checks if "adds up" in name]
             assert _NO_SUMS not in str(checks)
             assert ("With your changes" in findings) is fails, findings
+
+
+_WALES = "\U0001f3f4\U000e0067\U000e0062\U000e0077\U000e006c\U000e0073\U000e007f"
+
+
+def test_what_is_not_seen_is_shown_in_each_file_and_in_one_form_each(
+    tmp_path: Path,
+) -> None:
+    joined = "\u0915\u094d\u200d\u0937 \u09b0\u200c\u09cd\u09af"
+    elements = [
+        element(1, type="paragraph", text=f"Due\u200b on\U000e0041 {joined} {_WALES}"),
+        element(
+            2,
+            type="table",
+            text="<table><tr><th>Item</th><th>Amount</th></tr>"
+            "<tr><td>Pens\u2060\ufeff</td><td>\u202e001</td></tr>"
+            "<tr><td>in\u00adk 1\u180e2</td><td>\u1820\u180e\u1820\u200f</td></tr>"
+            "</table>",
+            text_format="html",
+        ),
+    ]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        made = {kind: download(app, "opened", kind) for kind in _KINDS}
+
+    # The Markdown is the writer's own: by number, between angle brackets.
+    markdown = made["markdown"].body.decode()
+    for code in ("200B", "E0041", "2060", "FEFF", "202E"):
+        assert f"\u27e8U+{code}\u27e9" in markdown, code
+    assert "[U+" not in markdown
+    assert "[RLO" not in markdown
+    assert "RLO\\]" not in markdown
+    assert joined in markdown
+    assert _WALES in markdown
+    # The tables, as the screen shows them.
+    with zipfile.ZipFile(io.BytesIO(made["csv"].body)) as archive:
+        written = "".join(
+            archive.read(name).decode("utf-8-sig") for name in archive.namelist()
+        )
+    cells = [
+        str(value)
+        for sheet in read_xlsx(made["xlsx"].body).values()
+        for row in sheet.rows()
+        for value in row
+    ]
+    for held in (written, "\n".join(cells)):
+        assert "Pens[U+2060][U+FEFF]" in held
+        assert "[RLO]001" in held
+        assert "in[U+00AD]k 1[U+180E]2" in held
+        # Mongolian's own separator and a mark of direction are left.
+        assert "\u1820\u180e\u1820\u200f" in held
+        assert "\u2060" not in held
+        assert "\ufeff" not in held

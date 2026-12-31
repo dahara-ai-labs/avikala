@@ -3310,9 +3310,11 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     }
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     // On a button, a link and the fold, and in what scrolls inside the text, the
-    // arrows are its own.
+    // arrows are its own. Not on the button of the keys, where the focus is left
+    // once their list is closed, and where they would do nothing.
     const own = "button, a, input, [role=separator], .texts [role=region]";
-    if (!by || view === "one" || target.closest?.(own)) return;
+    const taken = target.closest?.(own) && !target.closest?.(".keys-button");
+    if (!by || view === "one" || taken) return;
     event.preventDefault();
     partBy(by);
   }

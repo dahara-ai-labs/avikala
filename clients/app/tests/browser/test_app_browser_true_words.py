@@ -78,12 +78,12 @@ def test_a_mark_of_ones_own_change_is_not_said_to_be_of_what_was_read(
 
         dock = page.locator(".dock")
         expect(dock.locator("h2")).to_have_text("Left as read")
-        expect(dock).to_contain_text("That is what was found with your changes in it.")
-        expect(dock).not_to_contain_text("found in what was read")
+        expect(dock).to_contain_text("The app found this with your changes counted in.")
+        expect(dock).not_to_contain_text("when it read the page")
         page.keyboard.press("v")
         one = page.locator(".one-view")
-        expect(one).to_contain_text("That is what was found with your changes in it.")
-        expect(one).not_to_contain_text("found in what was read")
+        expect(one).to_contain_text("The app found this with your changes counted in.")
+        expect(one).not_to_contain_text("when it read the page")
 
 
 def test_the_original_typed_back_is_not_said_to_be_a_change_that_is_kept(
@@ -150,10 +150,15 @@ def test_a_page_of_an_app_that_keeps_nothing_offers_no_way_to_save(
         expect(said).not_to_contain_text("--port")
 
     says_so(page.locator("p.lost"))
-    # No way is offered that cannot lead anywhere.
+    # No way is offered that cannot lead anywhere, and nothing is said to be on
+    # its way to being saved.
     expect(page.get_by_role("button", name="Try again")).to_have_count(0)
+    expect(page.locator(".dock")).to_contain_text("not saved, and cannot be")
+    expect(page.locator("body")).not_to_contain_text("not saved yet")
     page.get_by_role("link", name="Documents").first.click()
     says_so(page.locator(".home"))
+    expect(page.locator(".home")).to_contain_text("are not saved, and cannot be")
+    expect(page.locator("body")).not_to_contain_text("not saved yet")
 
 
 def test_a_stopped_app_that_was_given_a_document_is_started_with_it(
@@ -335,3 +340,51 @@ def test_a_press_is_answered_though_the_check_answers_while_it_is_held(
         expect(page.locator(".dock")).to_contain_text("Does not add up")
         page.locator(".masthead .status").click()
         expect(panel.locator(".unchecked")).to_have_count(0)
+
+
+def test_an_answered_mark_says_in_plain_words_what_it_was_found_in(
+    open_tab: Open,
+) -> None:
+    with running() as app:
+        page = _open(open_tab(), app, "statement")
+        page.keyboard.press("j")
+        page.keyboard.press("a")
+        page.keyboard.press("k")
+
+        dock = page.locator(".dock")
+        expect(dock.locator("h2")).to_have_text("Left as read")
+        expect(dock).to_contain_text("The app found this when it read the page.")
+
+
+def test_after_the_keys_are_closed_the_arrows_walk_the_parts_again(
+    open_tab: Open,
+) -> None:
+    with running() as app:
+        page = _open(open_tab(), app, "statement")
+        page.get_by_role("button", name="Keys").click()
+        expect(page.locator("dialog.keys")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.keys")).to_be_hidden()
+        page.keyboard.press("ArrowDown")
+
+        expect(page.locator(".part.chosen")).to_have_count(1)
+
+
+def test_a_sign_says_that_text_is_reordered_only_of_what_reorders(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    elements = [element(1, text="in\u00advoice \u200bno \u202e12")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        page = _open(open_tab(), app)
+        signs = page.locator(".texts .part .control")
+
+        expect(signs).to_have_text(["U+00AD", "U+200B", "RLO"])
+        expect(signs.nth(0)).to_have_attribute(
+            "title", "A character that is not seen, U+00AD"
+        )
+        expect(signs.nth(1)).to_have_attribute(
+            "title", "A character that is not seen, U+200B"
+        )
+        expect(signs.nth(2)).to_have_attribute(
+            "title", "An invisible character that reorders text"
+        )

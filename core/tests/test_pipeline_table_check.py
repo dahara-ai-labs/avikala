@@ -327,7 +327,11 @@ def test_a_total_at_the_top_holds_or_is_not_judged() -> None:
         (["a|$10", "b|€20", "Total|$40"], "x|y", "several currencies"),
         (["a|10.00 CR", "b|20.00 DR", "Total|10.00"], "x|y", "CR or DR"),
         (["a|10", "b|25", "c|n/a", "Total|60"], "x|y", "could not be read"),
-        (["a|10", "of which b|5", "Total|10.5"], "x|y", "not one to add"),
+        (
+            ["a|10", "of which b|5", "Total|10.5"],
+            "x|y",
+            "shows that it is not one to add",
+        ),
         (["a|10", "b|20", "Net total|25"], "x|y", "not a plain sum"),
         (["a|1.2", "b|2.3", "Total|3.6"], "x|y", "rounding"),
         (
@@ -502,7 +506,7 @@ def test_a_total_column_that_no_columns_add_up_to_is_not_judged(
         ("c|6|n/a|18", "Item|Q1|Q2|Total", "could not be read"),
         ("c|6|7|$18", "Item|Q1|Q2|Total", None),
         ("c|6|7|18%", "Item|Q1|Q2|Total", "percentages"),
-        ("Average|6|7|18", "Item|Q1|Q2|Total", "not one to add"),
+        ("Average|6|7|18", "Item|Q1|Q2|Total", "shows that it is not one to add"),
         ("c|6.4|7.5|14.0", "Item|Q1|Q2|Total", "rounding"),
         ("c|6|7|18", "Item|Hours|Extra|Total", "not for adding"),
     ],

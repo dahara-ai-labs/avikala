@@ -176,7 +176,8 @@ _WHY_NOT = {
     Why.PLACES: "the values are written to different numbers of places",
     Why.HEADING: "a heading says the values are not for adding",
     Why.TOTAL_LABEL: "the total's label says it is not a plain sum",
-    Why.ROW_LABEL: "a label says its row is not one to add",
+    Why.ROW_LABEL: "a row's name shows that it is not one to add, such as an "
+    "average or a part of another row",
     Why.SUBTOTAL: "a row above may be a subtotal without a label",
     Why.AMONG_VALUES: "it lies among the values, as an average or a rate does",
     Why.PRODUCT: "it is one value of the row times another",

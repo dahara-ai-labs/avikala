@@ -112,16 +112,22 @@ def shoot(tab: Tab, path: Path) -> None:
     del tab.errors[errors:]
 
 
+# What a browser writes of a picture that its document, going, no longer has.
+_NO_PICTURE = ("status of 404 (Not Found)", "status of 410 (Gone)")
+
+
 def deleting(tab: Tab, browser_name: str, document: str) -> Callable[[], None]:
     """Watch ``tab`` from before ``document`` is deleted. What is returned fails for
-    any error of the page but the two that deleting a document while its pictures
-    are fetched gives rise to: a 404 for a picture of that document, once its
-    delete had been asked for and if it was then done, and, in WebKit alone, its
-    word of a picture let go of while it was still being loaded."""
+    any error of the page, saying each with its address, but the two that deleting
+    a document while its pictures are fetched gives rise to: a 404, or a 410 while
+    its files are being removed, for a picture of that document, once its delete
+    had been asked for and if it was then done, and, in WebKit alone, its word of
+    a picture let go of while it was still being loaded."""
     picture = re.compile(rf"/api/documents/{document}/pages/\d+/image(\?|$)")
     asked: list[Request] = []
     done: list[Response] = []
     missing: list[str] = []
+    elsewhere: list[tuple[str, str]] = []  # Every other line, and its address.
 
     def sent(request: Request) -> None:
         path = request.url.split("?")[0]
@@ -134,12 +140,15 @@ def deleting(tab: Tab, browser_name: str, document: str) -> Callable[[], None]:
             done.append(response)
 
     def said(message: ConsoleMessage) -> None:
+        url = message.location["url"]
         if (
             asked
-            and "status of 404 (Not Found)" in message.text
-            and picture.search(message.location["url"])
+            and any(one in message.text for one in _NO_PICTURE)
+            and picture.search(url)
         ):
             missing.append(message.text)
+        else:
+            elsewhere.append((message.text, url))
 
     tab.page.on("request", sent)
     tab.page.on("response", answered)
@@ -151,7 +160,8 @@ def deleting(tab: Tab, browser_name: str, document: str) -> Callable[[], None]:
             errors.remove(one)
         if browser_name == "webkit":
             errors = [one for one in errors if "WebKitBlobResource error 1" not in one]
-        assert errors == []
+        addressed = [(one, url) for one, url in elsewhere if one in errors]
+        assert errors == [], f"left over: {errors}; with their addresses: {addressed}"
 
     return only
 
