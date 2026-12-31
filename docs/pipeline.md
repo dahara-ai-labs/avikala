@@ -645,6 +645,8 @@ invoice.json: invoice (0.97)
 letter.json: not known (0.41)
 ```
 
+A parse that fails leaves an earlier result file where it is, so look that the file you name is of this reading.
+
 It asks Kev-4B, a small **decision model**, which `setup --kind` downloads: 3.03 GB (Apache-2.0), and the engine if it is not there. Nothing of it is fetched, started or asked unless you ask for it. It runs where [the local engine does](#where-it-runs), with 8 GB of memory or more, and takes several gigabytes of memory while it runs. However many results you name, the engine is started once. The text stays on your computer: it goes to that engine alone.
 
 It does not run beside another engine that Avikala started: while a document is being read, while the app keeps the engine it has read with, or while another `avikala kind` runs, `kind` says that another engine is running and ends; and while `kind` runs, `parse` says the same. An engine you started yourself, and gave with `--engine-url`, is not counted.

@@ -165,8 +165,8 @@ A date among these can be somebody's birth date where nothing near it says so: u
 | `headings` | Titles and section headings, and the headings of a page read as Markdown |
 | `formulas` | Formulas that stand alone, not those inside a sentence |
 | `code_blocks` | The parts that are code, and the fenced blocks of code in a page read as Markdown |
-| `code_language` | The programming language of its code, where exactly one [is certain](#the-language-of-code) |
-| `code_languages` | Every language that is certain, with commas, in the order of the alphabet; both are absent where none is |
+| `code_language` | The programming language of its code, where the blocks that could be [named](#the-language-of-code) have one language; a name can be wrong |
+| `code_languages` | Every language of the blocks that could be named, with commas, in the order of the alphabet; both are absent where none could be named |
 | `pictures_not_read` | The pictures and charts that came with no text |
 | `page_empty_percent` | The share of the page that no element's box covers, from 0 to 100; margins and the space between parts are most of it |
 | `page_pictures_percent` | The share of the page that the boxes of pictures and charts cover, from 0 to 100 |
