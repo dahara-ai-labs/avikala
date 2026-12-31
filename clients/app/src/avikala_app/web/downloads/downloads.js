@@ -10,10 +10,13 @@ import { marked } from "../text/marked.js";
 import { html, nothing, render } from "../vendor/lit-html/lit-html.js";
 import { keepFailure, takeFailure } from "./failed.js";
 import { addressOf, formats, leftOut, nameOf, offerable } from "./model.js";
+import { NotPrinted } from "./paper.js";
 
 /** @typedef {import("../types.js").Offer} Offer */
 /** @typedef {import("../types.js").Line} Line */
 /** @typedef {import("./model.js").Kind} Kind */
+/** @typedef {import("./model.js").File} File */
+/** @typedef {import("./model.js").Format} Format */
 /** @typedef {import("../marks/desk.js").Desk} Desk */
 
 // How long a file that was handed to the browser is held, which it may read
@@ -47,8 +50,8 @@ export async function whyRefused(answer, id, send, asking) {
   return listed.deleted?.includes(id) ? DELETED : refusal(answer);
 }
 
-/** @param {Line} line */
-const said = ({ kind, text }) =>
+/** One line of what is said of a file. @param {Line} line */
+export const said = ({ kind, text }) =>
   html`<li>${kind === "none" ? html`<span class="sign"></span>` : sign(kind)}<span
     dir="auto">${marked(text)}</span></li>`;
 
@@ -61,9 +64,11 @@ const said = ({ kind, text }) =>
  * @param {string} options.id
  * @param {string} options.name The document's, as it is shown.
  * @param {() => boolean} options.unsaved Whether a change on screen is not saved.
+ * @param {ReturnType<typeof import("./paper.js").paper>["print"]} options.print
+ *   Bring all of the document and open the browser's print window.
  * @param {AbortSignal} options.left Aborted as the document is left.
  */
-export function openDownloads({ key, send, id, name, unsaved, left }) {
+export function openDownloads({ key, send, id, name, unsaved, print, left }) {
   const opener = /** @type {HTMLElement | null} */ (document.activeElement);
   const dialog = document.createElement("dialog");
   dialog.className = "take";
@@ -81,6 +86,10 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
   let saved = "";
   /** What the saved file leaves out. */
   let short = "";
+  /** While a PDF is made ready: what stops it. @type {AbortController | undefined} */
+  let printing;
+  /** How far it is. */
+  let got = "";
 
   const asking = () => ({
     headers: { Authorization: `Bearer ${key}` },
@@ -100,7 +109,7 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     draw();
   }
 
-  /** @param {Kind} kind */
+  /** @param {File} kind */
   async function take(kind) {
     if (making) return;
     making = kind;
@@ -132,6 +141,70 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     dialog.querySelector("li .trouble")?.scrollIntoView({ block: "nearest" });
   }
 
+  /** What stands on paper is what stands on the screen, so it says what the
+   * files with the changes say, as they would now. */
+  async function lines() {
+    const how = { asRead: false, unsaved: false };
+    const answer = await send(addressOf(id, undefined, how), asking());
+    if (!answer.ok) return whyRefused(answer, id, send, asking());
+    const found = /** @type {Offer} */ (await answer.json());
+    const changed = unsaved()
+      ? [
+          ...found.changed,
+          {
+            kind: /** @type {const} */ ("failed"),
+            text: "Changes in it that the app has not saved are in it too.",
+          },
+        ]
+      : found.changed;
+    return { ...found, changed };
+  }
+
+  /** Bring all of the document and open the print window; a press while it is
+   * brought stops it. */
+  async function toPaper() {
+    if (printing) return printing.abort();
+    if (making) return;
+    const stop = new AbortController();
+    printing = stop;
+    making = "pdf";
+    failed = undefined;
+    saved = "";
+    short = "";
+    got = "Looking at what it holds…";
+    draw();
+    let words = "";
+    try {
+      const found = await lines();
+      if (typeof found === "string") words = found;
+      else {
+        stop.signal.throwIfAborted();
+        await print({
+          signal: stop.signal,
+          told: (far) => {
+            got = far;
+            draw();
+          },
+          lines: found.changed,
+          name: found.paper ?? name,
+          changes: found.changes > 0,
+        });
+      }
+    } catch (error) {
+      if (!stop.signal.aborted)
+        words =
+          error instanceof NotPrinted
+            ? error.message
+            : "It could not be made ready for printing, so nothing was printed.";
+    }
+    printing = undefined;
+    making = undefined;
+    got = "";
+    if (words) failed = { kind: "pdf", words };
+    draw();
+    dialog.querySelector("li .trouble")?.scrollIntoView({ block: "nearest" });
+  }
+
   /** Hand a file to the browser to save. @param {Blob} content @param {string} file */
   function keep(content, file) {
     const link = document.createElement("a");
@@ -145,11 +218,43 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     setTimeout(() => URL.revokeObjectURL(link.href), HELD);
   }
 
-  /** @param {Kind} kind @param {string} words @param {string} of */
+  /** @param {File} kind @param {string} words @param {string} of */
   const button = (kind, words, of, look = "button") =>
     html`<button class=${look} type="button" data-kind-of=${kind}
       aria-disabled=${making ? "true" : nothing} @click=${() => take(kind)}>
       ${making === kind ? "Making it…" : words}<span class="away"> ${of}</span></button>`;
+
+  /** @param {Format} one */
+  const row = (one) => html`<li data-format=${one.kind}>
+    <div>
+      <h4>${one.name}</h4>
+      <p>${one.words}</p>
+    </div>
+    <div class="ways">
+      ${
+        one.press === null
+          ? nothing
+          : one.kind === "pdf"
+            ? html`<button class="button main" type="button" data-kind-of="pdf"
+              aria-disabled=${making && !printing ? "true" : nothing} @click=${toPaper}>
+              ${printing ? "Stop" : one.press}<span class="away">
+              ${printing ? "getting the PDF ready" : "to PDF"}</span></button>`
+            : button(one.kind, "Download", one.name, "button main")
+      }
+      ${one.second ? button(one.second.kind, one.second.words, one.second.of) : nothing}
+    </div>
+    ${
+      one.kind === "pdf" && printing
+        ? html`<p class="getting"><span aria-hidden="true">${got}</span><span
+          class="away" role="status">Getting the pages ready for printing.</span></p>`
+        : nothing
+    }
+    ${
+      failed && (failed.kind === one.kind || failed.kind === one.second?.kind)
+        ? troubled(failed.words)
+        : nothing
+    }
+  </li>`;
 
   /** @param {boolean} value @param {string} words */
   const version = (value, words) =>
@@ -180,23 +285,15 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
         <h3>Before you take it</h3>
         <ul>${lines.map(said)}</ul>
       </section>
-      <ul class="formats">${formats(found, asRead).map(
-        (one) => html`<li data-format=${one.kind}>
-          <div>
-            <h3>${one.name}</h3>
-            <p>${one.words}</p>
-          </div>
-          <div class="ways">
-            ${button(one.kind, "Download", one.name, "button main")}
-            ${one.second ? button(one.second.kind, one.second.words, "as JSON") : nothing}
-          </div>
-          ${
-            failed && (failed.kind === one.kind || failed.kind === one.second?.kind)
-              ? troubled(failed.words)
-              : nothing
-          }
-        </li>`,
-      )}</ul>
+      ${formats(found, asRead).map(
+        (
+          group,
+          at,
+        ) => html`<section class="group" aria-labelledby=${`take-group-${at}`}>
+          <h3 id=${`take-group-${at}`}>${group.name}</h3>
+          <ul class="formats">${group.rows.map(row)}</ul>
+        </section>`,
+      )}
       ${found.tables ? nothing : html`<p class="quiet">No table was read, so there is no Excel or CSV file.</p>`}
       ${[found.pictures_note, found.no_pictures].map((words) =>
         words ? html`<p class="quiet">${words}</p>` : nothing,
@@ -239,6 +336,8 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
   dialog.showModal();
   // Of the document's: it does not stay over another page, as after going back.
   const leave = () => dialog.close();
+  // Closed while the pages are on their way, nothing is printed.
+  dialog.addEventListener("close", () => printing?.abort());
   left.addEventListener("abort", leave);
   dialog.addEventListener("close", () => {
     left.removeEventListener("abort", leave);

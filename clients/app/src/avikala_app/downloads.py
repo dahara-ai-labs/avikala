@@ -39,6 +39,7 @@ from avikala_app.shapes import (
     CorrectionsFile,
     DownloadKind,
     Finding,
+    Gaps,
     LookedAt,
     Offer,
     RowAdded,
@@ -120,21 +121,20 @@ def stem_of(name: str) -> str:
     return held
 
 
+def _said_in_name(as_read: bool, partly: bool) -> str:
+    said = ((" (as read)", as_read), (" (partly read)", partly))
+    return "".join(words for words, holds in said if holds)
+
+
 def file_name(
     name: str, kind: DownloadKind, *, as_read: bool, partly: bool, unsaved: bool
 ) -> str:
     """What a file is called: the document's name, what a person should know of
     the file before opening it, and its kind."""
-    said = [
-        words
-        for words, holds in (
-            (" (as read)", as_read),
-            (" (partly read)", partly),
-            (" (saved changes only)", unsaved and kind == "corrections"),
-        )
-        if holds
-    ]
-    return f"{stem_of(name)}{''.join(said)}{_ENDINGS[kind]}"
+    said = _said_in_name(as_read, partly)
+    if unsaved and kind == "corrections":
+        said += " (saved changes only)"
+    return f"{stem_of(name)}{said}{_ENDINGS[kind]}"
 
 
 def disposition(name: str) -> str:
@@ -211,6 +211,10 @@ def sweep() -> None:
             continue
         if left:
             shutil.rmtree(one.path, ignore_errors=True)
+
+
+def _partly(gaps: Gaps) -> bool:
+    return bool(gaps.parts or gaps.pages or gaps.in_part)
 
 
 class _RefusedError(Exception):
@@ -403,7 +407,10 @@ class Downloads:
     async def offer(self, request: Request) -> Response:
         wanted = await self._wanted(request)
         answer = await self._ask(self._files, wanted, do="offer")
-        found = Offer.model_validate(answer.data["offer"])
+        # A browser names a PDF by the window's title, which is given this.
+        partly = _partly(wanted.held.gaps)
+        paper = stem_of(wanted.held.name) + _said_in_name(False, partly)
+        found = Offer.model_validate({**answer.data["offer"], "paper": paper})
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
 
     async def download(self, request: Request) -> Response:
@@ -422,7 +429,7 @@ class Downloads:
             and wanted.changes
         )
         gaps = wanted.held.gaps
-        partly = bool(gaps.parts or gaps.pages or gaps.in_part)
+        partly = _partly(gaps)
 
         def named(as_kind: DownloadKind) -> str:
             return file_name(

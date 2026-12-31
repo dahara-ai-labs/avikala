@@ -255,6 +255,7 @@
  * @property {string} text
  *
  * @typedef {object} Offer What there is to take away of a document.
+ * @property {string} [paper] What a PDF printed of it is called.
  * @property {number} changes
  * @property {number} left
  * @property {Line[]} changed

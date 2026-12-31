@@ -974,6 +974,9 @@ export function correcting({ send, key, id, host }) {
     },
     /** Whether what is kept has been asked for, since the last reading. */
     loaded: () => kept !== undefined,
+    /** Whether what a person changed before is on the screen, where there is any. */
+    shown: () =>
+      kept !== undefined && !["loading", "unread"].includes(kept.state.status),
     check: () => void look(),
     reset,
     /** Keep what is typed and wait for what is on its way, and count what a new

@@ -602,6 +602,8 @@ class Offer(Shape):
     """``GET /api/documents/{id}/downloads``: what there is to take away, and
     what the files of each version say of themselves."""
 
+    paper: str | None = None
+    """What a PDF printed of the document is called, without its ending."""
     changes: int
     """Places that were changed and rows that were added; where it is 0, there is
     only one version."""

@@ -81,8 +81,19 @@ dialog.take {
     }
   }
 
+  /* The files in three groups, each under a small heading. */
+  .group {
+    margin-top: var(--s5);
+
+    > h3 {
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--line-strong);
+      font-size: var(--text-s);
+      color: var(--ink-2);
+    }
+  }
+
   .formats {
-    margin-top: 12px;
     padding: 0;
 
     li {
@@ -104,6 +115,14 @@ dialog.take {
       min-width: 0;
     }
 
+    /* How far the PDF is, under its button. */
+    .getting {
+      flex-basis: 100%;
+      max-width: none;
+      margin-top: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
     /* Why this file could not be had, under its button. */
     .trouble {
       scroll-margin: var(--s2);
@@ -112,7 +131,7 @@ dialog.take {
       margin-top: 0;
     }
 
-    h3 {
+    h4 {
       font: var(--head-s) / 1.15 var(--display);
       letter-spacing: -0.012em;
     }
@@ -131,11 +150,17 @@ dialog.take {
     justify-items: stretch;
 
     /* Several files, and none before the others: quiet until pointed at. */
+    /* One button before the other in each row; the second has no ground until it
+       is pointed at. */
     .button {
       min-width: 132px;
       min-height: 40px;
-      background: var(--quiet);
+      background: transparent;
       color: var(--ink);
+
+      &.main {
+        background: var(--quiet);
+      }
 
       &:hover {
         background: var(--ink);

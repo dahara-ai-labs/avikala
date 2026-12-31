@@ -121,7 +121,7 @@ def test_the_wrong_figure_is_put_right_and_the_document_taken_away(
         assert name == "delivery-note-4471.xlsx"
         assert read_xlsx(workbook)["Table 1"].value("D9") == 48
         assert formulas(workbook) == []
-        name, zipped = _take(page, "csv")
+        name, zipped = _take(page, "xlsx", "CSV of the same tables")
         assert name == "delivery-note-4471 (CSV).zip"
         with zipfile.ZipFile(io.BytesIO(zipped)) as held:
             assert "corrections.csv" in held.namelist()
@@ -174,7 +174,8 @@ def test_a_document_with_no_table_offers_no_excel_file(
         page.get_by_role("button", name="Download").click()
         dialog = page.locator("dialog.take")
 
-        expect(dialog.locator("li[data-format]")).to_have_count(2)
+        # The PDF, the Markdown and the JSON.
+        expect(dialog.locator("li[data-format]")).to_have_count(3)
         expect(dialog).to_contain_text("No table was read")
         _clean(tab, app)
 
