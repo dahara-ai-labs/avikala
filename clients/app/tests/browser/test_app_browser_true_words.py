@@ -78,12 +78,12 @@ def test_a_mark_of_ones_own_change_is_not_said_to_be_of_what_was_read(
 
         dock = page.locator(".dock")
         expect(dock.locator("h2")).to_have_text("Left as read")
-        expect(dock).to_contain_text("That is what was found with your changes in it.")
-        expect(dock).not_to_contain_text("found in what was read")
+        expect(dock).to_contain_text("The app found this with your changes counted in.")
+        expect(dock).not_to_contain_text("when it read the page")
         page.keyboard.press("v")
         one = page.locator(".one-view")
-        expect(one).to_contain_text("That is what was found with your changes in it.")
-        expect(one).not_to_contain_text("found in what was read")
+        expect(one).to_contain_text("The app found this with your changes counted in.")
+        expect(one).not_to_contain_text("when it read the page")
 
 
 def test_the_original_typed_back_is_not_said_to_be_a_change_that_is_kept(
@@ -340,3 +340,31 @@ def test_a_press_is_answered_though_the_check_answers_while_it_is_held(
         expect(page.locator(".dock")).to_contain_text("Does not add up")
         page.locator(".masthead .status").click()
         expect(panel.locator(".unchecked")).to_have_count(0)
+
+
+def test_an_answered_mark_says_in_plain_words_what_it_was_found_in(
+    open_tab: Open,
+) -> None:
+    with running() as app:
+        page = _open(open_tab(), app, "statement")
+        page.keyboard.press("j")
+        page.keyboard.press("a")
+        page.keyboard.press("k")
+
+        dock = page.locator(".dock")
+        expect(dock.locator("h2")).to_have_text("Left as read")
+        expect(dock).to_contain_text("The app found this when it read the page.")
+
+
+def test_after_the_keys_are_closed_the_arrows_walk_the_parts_again(
+    open_tab: Open,
+) -> None:
+    with running() as app:
+        page = _open(open_tab(), app, "statement")
+        page.get_by_role("button", name="Keys").click()
+        expect(page.locator("dialog.keys")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.keys")).to_be_hidden()
+        page.keyboard.press("ArrowDown")
+
+        expect(page.locator(".part.chosen")).to_have_count(1)

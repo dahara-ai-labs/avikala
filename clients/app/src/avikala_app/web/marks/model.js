@@ -99,8 +99,8 @@ export function sinceWords(finding) {
  * @param {Finding & { again?: boolean }} finding */
 export const foundIn = ({ again }) =>
   again
-    ? "That is what was found with your changes in it."
-    : "That is what was found in what was read.";
+    ? "The app found this with your changes counted in."
+    : "The app found this when it read the page.";
 
 /**
  * What a finding is drawn and told as: its kind, one of ours whatever the string,
