@@ -578,7 +578,15 @@ class NotSaved(Shape):
 
 
 type DownloadKind = Literal[
-    "xlsx", "csv", "markdown", "json", "corrections", "pictures", "markdown_pictures"
+    "docx",
+    "html",
+    "xlsx",
+    "csv",
+    "markdown",
+    "json",
+    "corrections",
+    "pictures",
+    "markdown_pictures",
 ]
 
 
@@ -613,6 +621,9 @@ class Offer(Shape):
     """Of the files with the person's changes in them."""
     read: list[Line]
     """Of the files as the document was read."""
+    no_document: str | None = None
+    """Why the document is more than a Word file or a web page takes, where it
+    is."""
     no_excel: str | None = None
     """Why the tables are more than an Excel file takes, where they are."""
     no_csv: str | None = None

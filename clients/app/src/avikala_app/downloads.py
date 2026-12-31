@@ -49,8 +49,8 @@ from avikala_app.sources import AsRead, Held, Source
 # How long the files of one document, and one check of its tables, may take.
 TIME_LIMIT = 120.0
 CHECK_TIME_LIMIT = 30.0
-# The most a file may be: more than the largest result that is kept.
-MAX_FILE = 320 * 1024**2
+# The most a file may be.
+MAX_FILE = files.MOST_BYTES
 # Of that, and of the time, what the pictures of one zip may take, which leaves
 # room for the rest of it: what goes past either is named in the zip and said.
 PICTURE_BYTES = MAX_FILE - 20 * 1024**2
@@ -71,6 +71,8 @@ MAX_STEM = 150
 
 _TYPES: Mapping[DownloadKind, str] = {
     "markdown": "text/markdown; charset=utf-8",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "html": "text/html; charset=utf-8",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "application/zip",
     "json": "application/json",
@@ -80,6 +82,8 @@ _TYPES: Mapping[DownloadKind, str] = {
 }
 _ENDINGS: Mapping[DownloadKind, str] = {
     "markdown": ".md",
+    "docx": ".docx",
+    "html": ".html",
     "xlsx": ".xlsx",
     "csv": " (CSV).zip",
     "json": ".json",
@@ -286,6 +290,8 @@ class Downloads:
         cuts = asked.get("do") == "picture" or asked.get("kind") in (
             "pictures",
             "markdown_pictures",
+            "docx",
+            "html",
         )
         if pictures is None or not cuts:
             yield {}
