@@ -29,6 +29,7 @@ here raises for what a document holds.
 
 import logging
 import re
+import weakref
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
@@ -44,6 +45,7 @@ from avikala.pipeline import details_dates as dates
 from avikala.pipeline import details_words as words
 from avikala.pipeline.code_language import language_of
 from avikala.pipeline.details_numbers import (
+    ANY_LABEL,
     Numbered,
     find_addresses,
     find_numbers,
@@ -51,12 +53,13 @@ from avikala.pipeline.details_numbers import (
 )
 from avikala.pipeline.details_text import (
     MAX_LINE_CHARACTERS,
+    code_lines,
     fold,
     lines_of,
     searchable,
 )
 from avikala.pipeline.figure_lines import COLUMN_CHECK, LANGUAGE_CHECK
-from avikala.pipeline.page_area import Box, covered_share
+from avikala.pipeline.page_area import covered_share
 from avikala.pipeline.scripts import letters_by_script
 from avikala.pipeline.table_grid import Cell, Table
 from avikala.pipeline.tables import ElementTable, tables_in
@@ -65,6 +68,7 @@ from avikala.result import (
     Element,
     ElementStatus,
     ElementType,
+    Finding,
     Result,
     TextFormat,
 )
@@ -219,6 +223,18 @@ class Details(_Model):
         return {element: tuple(held) for element, held in found.items()}
 
     @cached_property
+    def not_searched(self) -> frozenset[str]:
+        return frozenset(self.unsearched)
+
+    @cached_property
+    def rows_passed_over(self) -> dict[str, frozenset[int]]:
+        """Of each element of ``passed_over``, its rows that are known."""
+        rows: defaultdict[str, set[int]] = defaultdict(set)
+        for one in self.passed_over_rows:
+            rows[one.element].add(one.row)
+        return {one: frozenset(rows.get(one, ())) for one in self.passed_over}
+
+    @cached_property
     def left_by_element(self) -> dict[str, tuple[LeftOut, ...]]:
         found: defaultdict[str, list[LeftOut]] = defaultdict(list)
         for left in self.left_out:
@@ -320,6 +336,8 @@ class _Line:
     column: int | None = None
     above: tuple[str, ...] = ()
     """The texts that head it: the line before, or the cells that label it."""
+    born: str | None = None
+    """The label of a birth that rules its row or column, or its block."""
 
 
 def _is_picture(element: Element) -> bool:
@@ -395,6 +413,76 @@ def _heads(table: Table, cell: Cell, texts: dict[tuple[int, int], str]) -> list[
     return found
 
 
+# A heading that gives a column or a row to another kind of date, and so ends
+# what a label of a birth says of it. A bare "date" does not: it may be the other
+# half of a heading over two rows.
+_RELABELS = re.compile(
+    "|".join(
+        (
+            *(re.escape(fold(label)) for label in words.NAMED_DATE_LABELS),
+            r"\bdate of (?!birth)\w+",
+            r"\b(?:join|joining|appointment|retirement|registration|expiry|issue)"
+            r" date\b",
+        )
+    ),
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class _Ruling:
+    """What the headings passed in a row or a column say of what follows."""
+
+    recent: tuple[str, ...] = ()
+    born: str | None = None
+    dated: bool = False
+    """Whether a heading has said what kind of date is here."""
+    number: str | None = None
+    """The heading of a number of a kind that is looked for."""
+
+    def heading(self, text: str) -> None:
+        # A heading can run over two or three cells: "Date of" and "Birth".
+        joined = " ".join((*self.recent, text))
+        self.recent = (*self.recent, text)[-2:]
+        seen = len(joined) - len(text)
+        born = _BIRTH.search(text)
+        if born is None and (born := _BIRTH.search(joined)) and born.end() <= seen:
+            born = None
+        if born is not None:
+            self.born, self.dated = born[0], True
+        elif _RELABELS.search(text):
+            self.born, self.dated = None, True
+        if ANY_LABEL.search(text):
+            self.number = text
+        elif (number := ANY_LABEL.search(joined)) and number.end() > seen:
+            self.number = joined
+
+
+def _pass_on(
+    cell: Cell,
+    text: str,
+    rows: defaultdict[int, _Ruling],
+    columns: defaultdict[int, _Ruling],
+) -> None:
+    """Give what ``cell`` heads to its rows and columns, if it is a heading."""
+    if text and _is_heading(text):
+        for row in range(cell.row, cell.row + cell.row_span):
+            rows[row].heading(text)
+        for column in range(cell.column, cell.column + cell.column_span):
+            columns[column].heading(text)
+
+
+def _rulings(
+    table: Table, texts: dict[tuple[int, int], str]
+) -> tuple[defaultdict[int, _Ruling], defaultdict[int, _Ruling]]:
+    """What the headings of each whole row and column say."""
+    rows: defaultdict[int, _Ruling] = defaultdict(_Ruling)
+    columns: defaultdict[int, _Ruling] = defaultdict(_Ruling)
+    for cell in table.cells:
+        _pass_on(cell, texts[cell.row, cell.column], rows, columns)
+    return rows, columns
+
+
 def _joined(lines: Sequence[str]) -> list[str]:
     """``lines``, those that a date in words runs over made one."""
     joined: list[str] = []
@@ -415,31 +503,80 @@ def _lines_of_table(element: Element, table: Table) -> tuple[list[_Line], bool]:
     texts: dict[tuple[int, int], str] = {}
     lines_in: dict[tuple[int, int], list[str]] = {}
     for cell in table.cells:
-        lines, cut = lines_of(_cell_text(cell))
+        lines, cut = lines_of(_cell_text(cell), markup=False)
         whole = whole and not cut
         texts[cell.row, cell.column] = " ".join(lines)
         lines_in[cell.row, cell.column] = _joined(lines)
     found: list[_Line] = []
+    # A label rules its row and its column as far as the table goes: the cells
+    # come row by row, and each passes on what it heads.
+    rows: defaultdict[int, _Ruling] = defaultdict(_Ruling)
+    columns: defaultdict[int, _Ruling] = defaultdict(_Ruling)
+    # A label can also stand after its value, or under it: what heads a row or
+    # a column anywhere holds where nothing before the value says otherwise.
+    late_rows, late_columns = _rulings(table, texts)
     for cell in table.cells:
         place = cell.row, cell.column
-        above = tuple(_heads(table, cell, texts)) if lines_in[place] else ()
-        found.extend(
-            _Line(line, element, 1, cell.row + 1, cell.column + 1, above)
-            for line in lines_in[place]
-        )
+        over, beside = columns[cell.column], rows[cell.row]
+        if lines_in[place]:
+            late = late_rows[cell.row], late_columns[cell.column]
+            born = beside.born or over.born
+            if born is None and not (beside.dated or over.dated):
+                born = late[0].born or late[1].born
+            heads = _heads(table, cell, texts)
+            heads += [
+                number
+                for before, after in zip((beside, over), late, strict=True)
+                if (number := before.number or after.number)
+            ]
+            found.extend(
+                _Line(
+                    line,
+                    element,
+                    1,
+                    cell.row + 1,
+                    cell.column + 1,
+                    tuple(dict.fromkeys(heads)),
+                    born,
+                )
+                for line in lines_in[place]
+            )
+        _pass_on(cell, texts[place], rows, columns)
     for text in (table.caption, *table.left_out):
-        lines, cut = lines_of(text)
+        lines, cut = lines_of(text, markup=True)
         whole = whole and not cut
         found.extend(_Line(line, element) for line in lines)
     return found, whole
+
+
+_MARKED_UP = frozenset({TextFormat.HTML, TextFormat.MARKDOWN})
 
 
 def _lines(held: ElementTable | None, element: Element) -> tuple[list[_Line], bool]:
     """The lines of ``element``, and whether that is all of it."""
     if held is not None and held.table is not None:
         return _lines_of_table(element, held.table)
-    lines, cut = lines_of(element.text or "")
-    return [_Line(line, element) for line in _joined(lines)], not cut
+    if element.type is ElementType.CODE:
+        lines, cut = code_lines(element.text or "")
+        return [_Line(line, element) for line in lines], not cut
+    markup = element.type is ElementType.TABLE or element.text_format in _MARKED_UP
+    lines, cut = lines_of(element.text or "", markup=markup)
+    found = [_Line(line, element) for line in _joined(lines)]
+    return (_ruled(found) if markup else found), not cut
+
+
+def _ruled(lines: list[_Line]) -> list[_Line]:
+    """In a table that was not read as one, the rows that follow a heading of a
+    birth belong to it: which column it heads is not known."""
+    born: str | None = None
+    for at, line in enumerate(lines):
+        if "|" not in line.text:
+            born = None
+        elif born is not None:
+            lines[at] = replace(line, born=born)
+        elif (label := _BIRTH.search(line.text)) is not None:
+            born = label[0]
+    return lines
 
 
 @dataclass(frozen=True)
@@ -567,14 +704,19 @@ def _label_of(one: _Date, previous_end: int, next_start: int | None) -> None:
     if birth is None and previous_end == 0:
         birth = next((m for h in line.above if (m := _BIRTH.search(h))), None)
     label = _DATE_LABEL.search(line.text, start, found.start)
+    born = birth[0] if birth is not None else line.born
     # ``Date of Birth: -   Date of issue: …``: the nearer label says what it is.
-    if birth is not None and not (
+    if born is not None and not (
         label is not None
         and label[0].lower() in _NAMED_LABELS
-        and (birth.string is not line.text or birth.end() <= label.start())
+        and (
+            birth is None
+            or birth.string is not line.text
+            or birth.end() <= label.start()
+        )
     ):
         one.birth = True
-        one.label = birth[0]
+        one.label = born
         return
     if label is None and previous_end == 0:
         label = next((m for h in line.above if (m := _DATE_LABEL.search(h))), None)
@@ -661,7 +803,10 @@ def _reach_birth(lines: Sequence[_Line], held: dict[int, list[_Date]]) -> None:
             ones[0].birth, ones[0].label = True, before.label
         if index <= reach:
             for one in ones:
-                if not one.birth and one.label is None:
+                if one.birth:  # The label has its date.
+                    reach = -1
+                    break
+                if one.label is None:
                     one.birth, one.label, reach = True, label, -1
                     break
         _share_birth(ones)
@@ -1245,37 +1390,32 @@ def summarise_dates(
     if rows:
         tables = {one.element.id: one for one in tables_in(held)}
         _check_rows(tables, ids, rows)
-    passed_rows: defaultdict[str, set[int]] = defaultdict(set)
-    for one in found.passed_over_rows:
-        passed_rows[one.element].add(one.row)
     # Of the whole document every page counts, one with no element too.
     pages = None if elements is None else {element.page for element in held}
+    index = _index(result)
     seen: dict[tuple[str, ...], bool] = {}
     open_dates = any(
         element.status is ElementStatus.FAILED or _lacks_text(element)
         for element in held
     )
-    open_dates = open_dates or any(i in ids for i in found.unsearched)
+    open_dates = open_dates or not found.not_searched.isdisjoint(ids)
     open_dates = open_dates or any(
-        any(_chosen(rows, element, row) for row in passed_rows[element] or {1})
-        for element in ids.intersection(found.passed_over)
+        _chosen(rows, element, row)
+        for element in ids
+        if (passed := found.rows_passed_over.get(element)) is not None
+        for row in passed or (1,)
     )
-    for finding in result.findings:
-        if finding.check not in _DOUBTING:
-            continue
-        if finding.element is not None:
-            # A finding of no row is of the whole table, such as a lost column.
-            open_dates = open_dates or (
-                finding.element in ids
-                and (
-                    finding.rows is None
-                    or any(_chosen(rows, finding.element, r) for r in finding.rows)
-                )
-            )
-        else:  # Of a page, or of the whole document.
-            open_dates = open_dates or (
-                pages is None or finding.page is None or finding.page in pages
-            )
+    # A finding of no row is of the whole table, such as a lost column.
+    open_dates = open_dates or any(
+        finding.rows is None or any(_chosen(rows, element, r) for r in finding.rows)
+        for element in ids
+        for finding in index.doubts.get(element, ())
+    )
+    if pages is None:
+        open_dates = open_dates or bool(index.doubted) or index.doubted_whole
+    else:
+        open_dates = open_dates or index.doubted_whole
+        open_dates = open_dates or not index.doubted.isdisjoint(pages)
     for element_id in ids:
         for one in found.left_by_element.get(element_id, ()):
             open_dates = open_dates or (
@@ -1319,23 +1459,40 @@ _UNSPACED = frozenset(
 _FENCE = re.compile(r"(?m)^ {0,3}(?P<fence>`{3,}|~{3,})")
 
 
-def _fenced_blocks(text: str) -> list[str]:
-    """What stands in each block of code that ``text`` opens with a fence; one
-    that is never closed counts too. The name after a fence is not read: it is
-    the reader's guess, not the document's."""
-    blocks: list[str] = []
-    open_with, start = "", 0
-    for found in _FENCE.finditer(text):
-        fence = found["fence"]
-        if not open_with:
-            open_with = fence
-            start = text.find("\n", found.end()) + 1 or len(text)
-        elif fence.startswith(open_with):
-            blocks.append(text[start : found.start()])
-            open_with = ""
-    if open_with:
-        blocks.append(text[start:])
-    return blocks
+# What Markdown writes around words, outside its fences.
+_IMAGE = re.compile(r"!\[[^\]\n]{0,500}\]\([^)\n]{0,2000}\)")
+_LINK = re.compile(r"\[([^\]\n]{0,500})\]\([^)\n]{0,2000}\)")
+_HEADING_MARK = re.compile(r"(?m)^ {0,3}#{1,6}(?=\s|$)")
+_DISPLAYED = re.compile(r"\$\$(.{1,2000}?)\$\$", re.DOTALL)
+_EMPHASIS = re.compile(r"\*\*|__|`")
+
+
+@dataclass
+class _Page:
+    """A part read as Markdown: what its marks say, and its words without them."""
+
+    headings: int = 0
+    pictures: int = 0
+    formulas: int = 0
+    text: str = ""
+
+
+def _read_marks(text: str) -> _Page:
+    page = _Page()
+    plain: list[str] = []
+    at = 0
+    for fence in (*_fences(text), (len(text), len(text), len(text))):
+        start, inside, end = fence
+        outside = text[at:start]
+        page.headings += len(_HEADING_MARK.findall(outside))
+        page.pictures += len(_IMAGE.findall(outside))
+        page.formulas += len(_DISPLAYED.findall(outside))
+        outside = _LINK.sub(r"\1", _IMAGE.sub("", _HEADING_MARK.sub("", outside)))
+        plain.append(_EMPHASIS.sub("", _DISPLAYED.sub(r"\1", outside)))
+        plain.append(text[inside:end])  # Code as it stands.
+        at = end if end == len(text) else text.find("\n", end) + 1 or len(text)
+    page.text = "\n".join(plain)
+    return page
 
 
 def _words(lines: Sequence[_Line], letters: Counter[str]) -> int | None:
@@ -1345,6 +1502,31 @@ def _words(lines: Sequence[_Line], letters: Counter[str]) -> int | None:
     return sum(
         any(map(str.isalnum, word)) for line in lines for word in line.text.split()
     )
+
+
+def _fences(text: str) -> list[tuple[int, int, int]]:
+    """Where each block of code that a fence opens starts, where its code does
+    and where it ends; one that is never closed ends with the text."""
+    found: list[tuple[int, int, int]] = []
+    open_with, start, inside = "", 0, 0
+    for one in _FENCE.finditer(text):
+        fence = one["fence"]
+        if not open_with:
+            open_with, start = fence, one.start()
+            inside = text.find("\n", one.end()) + 1 or len(text)
+        elif fence.startswith(open_with):
+            found.append((start, inside, one.start()))
+            open_with = ""
+    if open_with:
+        found.append((start, inside, len(text)))
+    return found
+
+
+def _fenced_blocks(text: str) -> list[str]:
+    """What stands in each block of code that ``text`` opens with a fence. The
+    name after a fence is not read: it is the reader's guess, not the
+    document's."""
+    return [text[inside:end] for _, inside, end in _fences(text)]
 
 
 def _code_blocks(element: Element) -> list[str]:
@@ -1365,20 +1547,78 @@ def _percent(share: float) -> int:
     return min(max(round(100 * share), 1), 99)
 
 
+@dataclass
+class _Index:
+    """What is asked of a result for every piece of it, gathered once."""
+
+    result: weakref.ref[Result]
+    elements: dict[int, list[Element]]
+    """By page."""
+    pages: frozenset[int]
+    shares: dict[int, tuple[float, float]]
+    """By page: what no box covers and what pictures' boxes cover."""
+
+    doubts: dict[str, list[Finding]]
+    """By element, what checks doubt of it."""
+    doubted: frozenset[int]
+    """The pages that a check doubts as a whole."""
+    doubted_whole: bool
+    """Whether a check doubts the whole document."""
+
+
+_INDEXES: dict[int, _Index] = {}
+
+
+def _index(result: Result) -> _Index:
+    key = id(result)
+    held = _INDEXES.get(key)
+    if held is None or held.result() is not result:
+        elements: defaultdict[int, list[Element]] = defaultdict(list)
+        for element in result.elements:
+            elements[element.page].append(element)
+        doubting = [one for one in result.findings if one.check in _DOUBTING]
+        doubts: defaultdict[str, list[Finding]] = defaultdict(list)
+        for one in doubting:
+            if one.element is not None:
+                doubts[one.element].append(one)
+        held = _Index(
+            weakref.ref(result, lambda _: _INDEXES.pop(key, None)),
+            dict(elements),
+            frozenset(one.number for one in result.pages),
+            {},
+            dict(doubts),
+            frozenset(
+                one.page
+                for one in doubting
+                if one.element is None and one.page is not None
+            ),
+            any(one.element is None and one.page is None for one in doubting),
+        )
+        _INDEXES[key] = held
+    return held
+
+
+def _shares_of(index: _Index, page: int) -> tuple[float, float]:
+    if (found := index.shares.get(page)) is None:
+        boxes = [(e.bounding_box, _is_picture(e)) for e in index.elements.get(page, ())]
+        found = index.shares[page] = (
+            1 - covered_share(box for box, _ in boxes),
+            covered_share(box for box, picture in boxes if picture),
+        )
+    return found
+
+
 def _page_shares(result: Result, pages: Collection[int]) -> tuple[int | None, ...]:
     """What no box covers and what the boxes of pictures cover, of each of
     ``pages``, as the mean over them."""
     if not pages:
         return None, None
-    boxes: defaultdict[int, list[tuple[Box, bool]]] = defaultdict(list)
-    for element in result.elements:
-        if element.page in pages:
-            boxes[element.page].append((element.bounding_box, _is_picture(element)))
-    empty = sum(1 - covered_share(box for box, _ in boxes[page]) for page in pages)
-    pictures = sum(
-        covered_share(box for box, picture in boxes[page] if picture) for page in pages
+    index = _index(result)
+    shares = [_shares_of(index, page) for page in pages]
+    return (
+        _percent(sum(empty for empty, _ in shares) / len(shares)),
+        _percent(sum(pictures for _, pictures in shares) / len(shares)),
     )
-    return _percent(empty / len(pages)), _percent(pictures / len(pages))
 
 
 def count_contents(
@@ -1395,18 +1635,34 @@ def count_contents(
     if elements is not None and page is not None:
         raise ValueError("give the elements or a page, not both")
     if page is not None:
-        held = tuple(element for element in result.elements if element.page == page)
-        pages = {page} & {one.number for one in result.pages}
+        index = _index(result)
+        held = tuple(index.elements.get(page, ()))
+        pages = {page} & index.pages
     elif elements is not None:
         held = tuple(elements)
         pages = {element.page for element in held}
     else:
         held = result.elements
-        pages = {one.number for one in result.pages}
-    read = _read(held, rows)
+        pages = set(_index(result).pages)
+    marked = {
+        element.id: _read_marks(element.text or "")
+        for element in held
+        if element.text_format is TextFormat.MARKDOWN
+        and element.status is not ElementStatus.FAILED
+    }
+    read = _read(
+        [
+            element.model_copy(update={"text": marked[element.id].text})
+            if element.id in marked
+            else element
+            for element in held
+        ],
+        rows,
+    )
     letters = _letters(read.lines)
     main, scripts = _script(letters)
     charts = sum(map(_is_chart, held))
+    pictured = sum(page.pictures for page in marked.values())
     code = [block for element in held for block in _code_blocks(element)]
     told = sorted({name for block in code if (name := language_of(block))})
     empty, covered = _page_shares(result, pages)
@@ -1414,21 +1670,24 @@ def count_contents(
         words=_words(read.lines, letters),
         characters=sum(len(line.text) for line in read.lines),
         tables=read.tables,
-        pictures=sum(map(_is_picture, held)) - charts,
+        pictures=sum(map(_is_picture, held)) - charts + pictured,
         charts=charts,
-        headings=sum(element.type in _HEADED for element in held),
+        headings=sum(element.type in _HEADED for element in held)
+        + sum(page.headings for page in marked.values()),
         formulas=sum(
             element.type is ElementType.FORMULA
             or element.text_format is TextFormat.LATEX
             for element in held
-        ),
+        )
+        + sum(page.formulas for page in marked.values()),
         code_blocks=len(code),
         code_language=told[0] if len(told) == 1 else None,
         code_languages=", ".join(told) or None,
         pictures_not_read=sum(
             _is_picture(element) and not (element.text or "").strip()
             for element in held
-        ),
+        )
+        + pictured,
         page_empty_percent=empty,
         page_pictures_percent=covered,
         script=main,

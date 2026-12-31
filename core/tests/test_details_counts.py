@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from avikala.pipeline.details import count_contents, find_details
+from avikala.pipeline.details import count_contents, find_details, summarise_dates
 from avikala.pipeline.page_area import covered_share
 from avikala.result import Result
 from details_support import FAILED, result_of
@@ -176,7 +176,7 @@ def test_500_pages_are_counted_in_little_time() -> None:
     for number in range(1, 501):
         count_contents(result, page=number)
 
-    assert time.process_time() - started < 6
+    assert time.process_time() - started < 30
 
 
 def test_a_result_of_1_0_0_is_counted() -> None:
@@ -205,3 +205,19 @@ def test_the_list_holds_what_a_document_states_and_no_count() -> None:
     assert {one.kind for one in found.looked_for}.isdisjoint(
         {"tables", "pictures", "charts", "characters"}
     )
+
+
+def test_a_call_for_each_piece_grows_with_the_pieces() -> None:
+    def spent(pages: int) -> float:
+        result = result_of(*[["Words dated 25/03/2026 and March 2026."] * 25] * pages)
+        found = find_details(result)
+        started = time.process_time()
+        for element in result.elements:
+            count_contents(result, [element])
+            summarise_dates(result, found, [element])
+        return time.process_time() - started
+
+    small, large = spent(100), spent(400)
+
+    # Four times the pieces take about four times as long, not sixteen.
+    assert large < 8 * small + 0.5

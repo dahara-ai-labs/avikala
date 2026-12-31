@@ -6,7 +6,8 @@ Values **known to be personal** are left out unless you ask for them: a labelled
 
 ## For which papers
 
-Dates are right to file and search **invoices, statements, contracts and letters** by. Do not use them for **identity papers, certificates and forms about people**. A birth date with no label is a date like the others there: in a family table the oldest birth date becomes `date_first`, and a range from 1961 to 2026 meets every time that is asked for, so it neither helps a search nor hides anything from it.
+- **Meant for** invoices, statements, contracts, letters and minutes. One that names people with their dates of birth, such as an insurance policy with its nominees, a will or an application for a loan, is a paper about people.
+- **Not for** identity papers, certificates, and forms and lists about people. A birth date with no label is a date like the others there: in a family table the oldest birth date becomes `date_first`, and a range from 1961 to 2026 meets every time that is asked for, so it neither helps a search nor hides anything from it.
 
 ```sh
 avikala parse document.pdf --output result.json
@@ -90,6 +91,7 @@ A `date` can be somebody's birth date where nothing near it says so: see [for wh
 - **A date in words may run over a line break:** `14th` and `July, 2026` on two lines of one text are one date.
 - **Said in an entry and not turned into a value:** a day that does not exist (31/02), a day and month with no year written with a month's name (`12 March`), a date of the Bengali, Saka or Vikram calendar, separators that differ.
 - **Taken for no date:** a month alone, a time, a version (also with a year in full, after a word such as `Version`), a section or a part number, numbers with points or dashes right after a word that numbers things, such as `paragraph`, `section`, `clause`, `rule`, `figure`, `table`, `chapter`, `page`, `version`, `no.`, `§`, `अनुच्छेद`, `धारा`, `অনুচ্ছেদ` or `ধারা` (`12/12/2026` after one stays a date), a number joined to a longer code (`INV-12-03-2026`), and a date inside a web address. Else a number with a year of four digits in its third place is not taken for a section number: `5.3.2026 Minutes` is a date. Struck-out text is not looked at.
+- **Never both gone:** a whole date, three numbers with a year of four digits or a day and a year beside a month's name, is either listed or passed over, whatever stands beside it, so that `dates_open` is 1. A word that numbers things does not reach a whole date through bare numbers: in `clause 2 to 2026-06-10` the date is listed.
 - **Said, with no entry** (`dates_open` is 1 and `looked_for` says so): what may be a date and is not safe to read.
     - A day and month written as numbers with no year, such as `13/03`, where a word such as `on` or `due` says that a date follows, or each has two digits and one a nought in front. `3/4 of an inch` is a fraction.
     - A month and a year with no day: `March 2026`.
@@ -112,6 +114,8 @@ avikala details result.json --personal
 An Aadhaar number and a card number are only ever given by their last four digits. A PAN is given whole, only when you ask for it.
 
 **A labelled birth date** is one that a label of a birth is beside, however its letters are divided (`D.O.B`, `D/O/B`). The label also covers the dates listed with its date (`Born 3-5 March 1990`, `12/03/1990 or 13/03/1990`), and, where no date stands beside it, the next date without a label of its own within three lines, cells or parts. Where it is in doubt, such a date is taken for one of a birth, left out and counted.
+
+In a table such a label rules its whole column and its whole row, as far as the table goes: under a title, over two or three rows of headings, and after or under its values where nothing before them says otherwise. A heading of another kind of date, such as `Date of Joining`, takes a column or a row over. A label of an Aadhaar, card or PAN number reaches as far.
 
 **This does not make a document safe to share.**
 
@@ -154,11 +158,11 @@ A date among these can be somebody's birth date where nothing near it says so: u
 | Field | What it counts |
 |---|---|
 | `words` | Runs of text between spaces that hold a letter or a digit, so the vowel signs and joiners of the scripts of India are inside their word; absent where most letters are Chinese characters, Japanese kana, Thai, Lao, Khmer or Burmese, which write no spaces between words |
-| `characters` | The characters of the text as read, without markup, line breaks and characters that are not seen |
+| `characters` | The characters of the text as read, without line breaks, characters that are not seen and the markup of a table or of a page read as Markdown; code is counted as it stands |
 | `tables` | The parts that are a table or hold one |
 | `pictures` | Figures, and pictures in a header or footer, charts apart |
 | `charts` | The figures that the layout calls a chart |
-| `headings` | Titles and section headings |
+| `headings` | Titles and section headings, and the headings of a page read as Markdown |
 | `formulas` | Formulas that stand alone, not those inside a sentence |
 | `code_blocks` | The parts that are code, and the fenced blocks of code in a page read as Markdown |
 | `code_language` | The programming language of its code, where exactly one [is certain](#the-language-of-code) |
@@ -168,7 +172,7 @@ A date among these can be somebody's birth date where nothing near it says so: u
 | `page_pictures_percent` | The share of the page that the boxes of pictures and charts cover, from 0 to 100 |
 | `script`, `scripts` | The main script, and every script with commas; absent under 20 letters |
 
-The two shares are of the union of the boxes, so that boxes over one another count once. They are 0 only where there is nothing and 100 only where there is all. Of several pages each is the mean over the pages, a page with no element among them; of some elements it is that of the whole pages they are on, and absent with no element. A fence in the middle of a part that was not read as Markdown is not looked for.
+The two shares are of the union of the boxes, so that boxes over one another count once. They are 0 only where there is nothing and 100 only where there is all. Of several pages each is the mean over the pages, a page with no element among them; of some elements it is that of the whole pages they are on, and absent with no element. In a page read as Markdown, its images count as pictures that were not read, and a `$$` formula as a formula; a chart there cannot be told from a picture. A fence in the middle of a part that was not read as Markdown is not looked for.
 
 ## The language of code
 

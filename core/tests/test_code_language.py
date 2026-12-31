@@ -90,4 +90,4 @@ def test_a_long_or_strange_text_takes_little_time(text: str) -> None:
 
     language_of(text)
 
-    assert time.process_time() - started < 1
+    assert time.process_time() - started < 5

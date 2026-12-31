@@ -158,19 +158,36 @@ _NUMERIC = re.compile(
 
 
 # After such a word: ``no.`` and the like, then numbers that it names too.
-_AFTER_WORD = (
-    r"(?:\s{0,3}(?:no|number)s?\b)?\.?\s{0,3}[#:\-]?\s{0,3}"
-    r"(?:[0-9][0-9./\-]{0,20}\s{0,3}"
-    rf"(?:,|;|&|and\b|or\b|to\b|{fold('और|ও|এবং')})\s{{0,3}}){{0,12}}\Z"
-)
+def _after_word(number: str) -> str:
+    return (
+        r"(?:\s{0,3}(?:no|number)s?\b)?\.?\s{0,3}[#:\-]?\s{0,3}"
+        rf"(?:{number}\s{{0,3}}"
+        rf"(?:,|;|&|and\b|or\b|to\b|{fold('और|ও|এবং')})\s{{0,3}}){{0,12}}\Z"
+    )
+
+
+_AFTER_WORD = _after_word(r"[0-9][0-9./\-]{0,20}")
+# Before a whole date, only numbers with parts carry a reference on to it:
+# ``Figs. 4.4.2024 and 5.4.2025``, not ``clause 2 to 2026-06-10``.
+_AFTER_WORD_TO_A_DATE = _after_word(r"[0-9]{1,4}[./\-][0-9][0-9./\-]{0,15}")
+
+
+def _reference(after: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?:§\s{{0,3}}|(?<![a-z])(?:(?:{_alternatives(words.REFERENCE_WORDS)})(?:e?s)?"
+        rf"|(?:{_alternatives(words.SHORT_REFERENCES)}|no)(?=\.)){after})\Z"
+    )
+
+
 # ``paragraph 8.3.2024``, ``Figs. 4.4.2024 and 5.4.2025``, ``No. 12.03``.
-_REFERENCE = re.compile(
-    rf"(?:§\s{{0,3}}|(?<![a-z])(?:(?:{_alternatives(words.REFERENCE_WORDS)})(?:e?s)?"
-    rf"|(?:{_alternatives(words.SHORT_REFERENCES)}|no)(?=\.)){_AFTER_WORD})\Z"
-)
+_REFERENCE = _reference(_AFTER_WORD)
+_REFERENCE_TO_A_DATE = _reference(_AFTER_WORD_TO_A_DATE)
 # ``Date of release: 12.03.2026`` says what the numbers are.
 _DATE_OF = re.compile(r"(?<![a-z])date\s{1,3}of\s{1,3}(?:the\s{1,3})?\Z")
 _PART = re.compile(rf"(?<![a-z])(?:{_alternatives(words.PART_WORDS)}){_AFTER_WORD}")
+_PART_TO_A_DATE = re.compile(
+    rf"(?<![a-z])(?:{_alternatives(words.PART_WORDS)}){_AFTER_WORD_TO_A_DATE}"
+)
 # A word for a part's own code, which may be written with strokes too.
 _CODE = re.compile(
     rf"(?<![a-z])(?:"
@@ -452,10 +469,13 @@ def _figures(
     if _CODE.search(before) or any(_CODE.search(h.lower()) for h in above):
         return None
     # A stroke numbers no section and no figure: ``12/12/2026`` stays a date.
+    whole = iso or len(c) == 4
+    part = _PART_TO_A_DATE if whole else _PART
+    reference = _REFERENCE_TO_A_DATE if whole else _REFERENCE
     if "/" not in (sign, second) and (
-        _PART.search(before)
+        part.search(before)
         or any(_PART.search(h.lower()) for h in above)
-        or _named(_REFERENCE, before)
+        or _named(reference, before)
     ):
         return None
     if (
@@ -523,6 +543,15 @@ class _Taken:
         if at and self.found[at - 1].end > start:
             return True
         return at < len(self.found) and self._starts[at] < end
+
+    def note(self, one: Found, year: int) -> None:
+        """Keep ``one``, which is passed over, if nothing holds the ``year`` of
+        it, a place in the line."""
+        at = bisect_right(self._starts, year)
+        if not (at and self.found[at - 1].end > year):
+            at = bisect_right(self._starts, one.start)
+            self._starts.insert(at, one.start)
+            self.found.insert(at, one)
 
     def add(self, one: Found) -> None:
         """Keep ``one`` if nothing that is kept stands where it does."""
@@ -677,8 +706,11 @@ def _written(line: str, month: _Month, ends: AbstractSet[int]) -> list[Found]:
             year = int(after["year"]) if after["year"] else None
             short = int(after["short"]) if after["short"] else None
             last = after.end()
+    following = _DAY_AFTER.match(line, end)
+    if short is not None and following is not None and following["year"]:
+        # ``sl.no.3 June 10, 2026``: the 10 is the day.
+        before, short = None, None
     if year is None and short is None:
-        following = _DAY_AFTER.match(line, end)
         dated = following is not None and (following["year"] or following["short"])
         if following is not None and (dated or before is None):
             day, first, last = int(following["day"]), start, following.end()
@@ -930,6 +962,40 @@ def _listed(
     return found, read
 
 
+# What is a whole date whatever stands beside it: three numbers with a year of
+# four digits, or a day and a year around the word for a month.
+_WHOLE = re.compile(
+    r"(?<![0-9])(?:(?P<first>[0-9]{4})[./-](?P<m>[0-9]{1,2})[./-](?P<d>[0-9]{1,2})"
+    r"|(?P<a>[0-9]{1,2})[./-](?P<b>[0-9]{1,2})[./-](?P<last>[0-9]{4}))(?![0-9])"
+)
+_DAY_NEAR = re.compile(rf"(?<![0-9])[0-9]{{1,2}}{_ENDINGS}?[\s./,'-]{{0,3}}\Z")
+_YEAR_NEAR = re.compile(r"[.,]?[\s./,'-]{0,3}(?P<year>[0-9]{4})(?![0-9])")
+_DAY_AND_YEAR = re.compile(
+    rf"[.,]?\s{{0,3}}[0-9]{{1,2}}(?![0-9]){_ENDINGS}?[\s,'/-]{{1,4}}"
+    r"(?P<year>[0-9]{4})(?![0-9])"
+)
+
+
+def _whole_dates(line: str) -> Iterator[tuple[int, int, int]]:
+    """Each whole date of ``line``: where it starts and ends, and where its year
+    stands."""
+    for found in _WHOLE.finditer(line):
+        year = found["first"] or found["last"]
+        first, other = found["a"] or found["m"], found["b"] or found["d"]
+        if FIRST_YEAR <= int(year) <= LAST_YEAR and _day_and_month(first, other):
+            yield *found.span(), found.start("first" if found["first"] else "last")
+    for month in _month_words(line):
+        if not month.number:
+            continue
+        since = max(0, month.start - 16)
+        before = _DAY_NEAR.search(line, since, month.start)
+        after = _YEAR_NEAR.match(line, month.end) if before else None
+        start = before.start() if before else month.start
+        after = after or _DAY_AND_YEAR.match(line, month.end)
+        if after is not None and FIRST_YEAR <= int(after["year"]) <= LAST_YEAR:
+            yield start, after.end(), after.start("year")
+
+
 def find_dates(
     line: str,
     *,
@@ -959,6 +1025,8 @@ def find_dates(
     unsure = (one for one in listed if one.passed)
     for one in (*numbers.found, *_yearless(line, above), *months, *unsure):
         every.add(one)
+    for start, end, year in _whole_dates(line):
+        every.note(Found(start, end, passed=True), year)
     return every.found
 
 

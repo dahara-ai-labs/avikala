@@ -220,7 +220,7 @@ _HEADING = {
     for kind, label in _LABEL.items()
 }
 # Any of the labels, to leave a line that holds none after one look.
-_ANY_LABEL = re.compile(
+ANY_LABEL = re.compile(
     "|".join(fold(pattern) for pattern in words.NUMBER_LABELS.values()), re.IGNORECASE
 )
 _OTHER_CARD = re.compile(words.OTHER_CARDS, re.IGNORECASE)
@@ -449,8 +449,8 @@ def _listed_after(kind: str, line: str, one: Numbered) -> Iterator[Numbered]:
 
 def _labelled(line: str, above: Sequence[str]) -> list[Numbered]:
     found: list[Numbered] = []
-    heads = [head for head in above if _ANY_LABEL.search(head)]
-    if not heads and not _ANY_LABEL.search(line):
+    heads = [head for head in above if ANY_LABEL.search(head)]
+    if not heads and not ANY_LABEL.search(line):
         return found
     for kind, pattern in _BEFORE_NUMBER.items():
         for label in pattern.finditer(line):

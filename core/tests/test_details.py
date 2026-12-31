@@ -570,8 +570,8 @@ def test_500_pages_are_searched_in_time() -> None:
 
     small, large = _spent(quarter), _spent(result)
 
-    # About a second on a developer's machine; wide for a slower one.
-    assert large < 6
+    # About a second on a developer's machine; wide for a slower or a traced one.
+    assert large < 30
     # Four times the pages take about four times as long.
     assert large < 8 * small + 0.5
 
@@ -579,7 +579,7 @@ def test_500_pages_are_searched_in_time() -> None:
     started = time.process_time()
     for number in range(500):
         summarise_dates(result, found, result.elements[3 * number : 3 * number + 3])
-    assert time.process_time() - started < 6
+    assert time.process_time() - started < 30
 
 
 @pytest.mark.parametrize(

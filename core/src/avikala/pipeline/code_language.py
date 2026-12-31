@@ -403,6 +403,9 @@ _SIGNS: dict[str, tuple[tuple[int, re.Pattern[str]], ...]] = {
             _rule(
                 r"^SELECT (?:DISTINCT )?(?:\*|[\w.]+(?:\([^)\n]*\))?(?: AS \w+)?"
                 r"(?:, ?[\w.*]+(?:\([^)\n]*\))?(?: AS \w+)?)*)\s+FROM [\w.\"`\[\]]+"
+                # What may follow a table's name: not the words of a sentence.
+                r"(?=\s*(?:;|\)|,|$)|\s+(?:WHERE|JOIN|LEFT|RIGHT|INNER|FULL|CROSS"
+                r"|GROUP|ORDER|HAVING|LIMIT|UNION|AS|[a-z]\w{0,20})\b)"
             ),
         ),
         (
@@ -717,10 +720,12 @@ def _is_yaml(lines: list[str]) -> bool:
 
 
 def _html(text: str) -> bool | None:
-    """Whether ``text`` is HTML; ``None`` where it is a table as a reader writes
-    one, which says nothing of a language."""
+    """Whether ``text`` is HTML; ``None`` where its markup says nothing of a
+    language."""
     if not text.startswith("<"):
         return False
+    if text[:9].lower().startswith(("<svg", "<template", "<?xml")):
+        return None  # A drawing, a template of another language, XML.
     if text[:15].lower() == "<!doctype html>":
         return True
     tags = [(closing, name.lower()) for closing, name in _TAG.findall(text)]

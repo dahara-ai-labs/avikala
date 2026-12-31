@@ -102,7 +102,16 @@ _WRAPPED = re.compile(
     r"(?<![0-9A-Za-z.,/\-])"
     r"((?!(?:1[89]|20)[0-9]{2}-)[0-9]{3,19}-(?:[0-9]{1,19}-){2,8})[ \n](?=[0-9])"
 )
-_TAG = re.compile(r"</?[A-Za-z][^<>]{0,500}>|<!--[^<>]{0,500}-->")
+# The elements of HTML that a reader writes, and no other word after a ``<``:
+# ``age<limit`` and ``<asha@namuna.example>`` are text.
+_TAG = re.compile(
+    r"</?(?:table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|br|p|div|span|sup"
+    r"|sub|b|i|u|s|em|strong|del|strike|ul|ol|li|h[1-6]|a|img|hr|code|pre|font"
+    r"|center|small|big|blockquote|figure|figcaption|mark|math)(?=[\s/>])"
+    r"""(?:\s(?:"[^"<>]{0,500}"|'[^'<>]{0,500}'|[^<>"']){0,500})?/?>"""
+    r"|<!--(?:(?!<!--|-->).){0,500}-->",
+    re.IGNORECASE,
+)
 
 
 def unmarked(text: str) -> str:
@@ -121,13 +130,13 @@ def unmarked(text: str) -> str:
     return text
 
 
-def lines_of(text: str) -> tuple[list[str], bool]:
+def lines_of(text: str, *, markup: bool) -> tuple[list[str], bool]:
     """The lines of an element's ``text``, ready to be searched, and whether
-    something past a bound was left out. HTML, as of a table that could not be
-    read, is taken as its rows."""
+    something past a bound was left out. With ``markup``, as of a table that
+    could not be read or a page read whole, HTML is taken as its rows."""
     whole = len(text) <= MAX_ELEMENT_CHARACTERS
     text = unmarked(fold(text[:MAX_ELEMENT_CHARACTERS]))
-    if "<" in text:
+    if markup and "<" in text:
         text = _CELL_END.sub(" | ", _ROW_END.sub("\n", text))
         text = _TAG.sub("", text)
     if "&" in text:
@@ -144,6 +153,16 @@ def lines_of(text: str) -> tuple[list[str], bool]:
         whole = whole and len(line) <= MAX_LINE_CHARACTERS
         lines.append(line[:MAX_LINE_CHARACTERS])
     return lines, not whole
+
+
+def code_lines(text: str) -> tuple[list[str], bool]:
+    """The lines of a piece of code as they stand, indents and all, and whether
+    something past a bound was left out."""
+    whole = len(text) <= MAX_ELEMENT_CHARACTERS
+    held = fold(text[:MAX_ELEMENT_CHARACTERS]).split("\n")
+    lines = [one for one in held if one.strip()]
+    whole = whole and all(len(one) <= MAX_LINE_CHARACTERS for one in lines)
+    return [one[:MAX_LINE_CHARACTERS] for one in lines], not whole
 
 
 def searchable(line: str) -> str:

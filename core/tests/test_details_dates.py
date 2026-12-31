@@ -839,7 +839,8 @@ def test_a_number_right_after_a_word_of_reference_is_no_date(text: str) -> None:
     found = find_details(result)
 
     assert stated(found) == []
-    assert summarise_dates(result, found).dates_open == 0
+    # It has the shape of a whole date, so it is not left without a word.
+    assert summarise_dates(result, found).dates_open == 1
 
 
 @pytest.mark.parametrize(
@@ -891,3 +892,80 @@ def test_a_date_after_such_a_word_otherwise_written_is_still_a_date(text: str) -
 
 def test_a_schedule_of_days_names_them_all() -> None:
     assert dates_said("Schedule: 10 and 12 March 2026") == ["2026-03-10", "2026-03-12"]
+
+
+# Whatever stands beside a whole date, it is found, or said to be passed over.
+
+_WHOLE_DATES = (
+    "2026-06-10",
+    "03/04/2026",
+    "10.06.2026",
+    "10-06-2026",
+    "10 June 2026",
+    "June 10, 2026",
+    "৯ এপ্রিল ২০২৪",
+    "12 मार्च 2026",
+)
+_BEFORE = (
+    "",
+    "Extend clause 2 to ",
+    "page 2. To ",
+    "from 3 to ",
+    "clause 4-",
+    "Nos. 2 bis ",
+    "धारा 2 और ",
+    "धारा 2 से ",
+    "ধারা 2 থেকে ",
+    "Invoice ",
+    "Ref. ",
+    "Part no. ",
+    "version ",
+    "Figs. 4.4.2024 and ",
+    "section ",
+    "§ ",
+    "No. 5 & ",
+    "sl.no.3 ",
+    "model ",
+    "serial 7 / ",
+    "items 1-",
+    "Room 4, 5 and ",
+    "between 5 and ",
+    "1. ",
+    "12, ",
+    "2025-",
+    "Rs. 500 on ",
+    "w.e.f.",
+    "date of ",
+    "A-",
+    "x",
+    "(",
+)
+_AFTER = ("", ".", " to 5", "-5", "/2", " onwards", ".1", " 10:30", ",", ")", " and 4")
+
+
+@pytest.mark.parametrize("date", _WHOLE_DATES)
+def test_a_whole_date_is_found_or_said_to_be_passed_over(date: str) -> None:
+    lost: list[str] = []
+    for before in _BEFORE:
+        for after in _AFTER:
+            if before == "x" and date[0].isalpha():
+                continue  # ``xJune`` is another word.
+            text = f"{before}{date}{after}"
+            found = find_details(result_of(text))
+            given = [one.text or "" for one in found.details if one.kind == "date"]
+            said = (
+                found.passed_over and summarise_dates(result_of(text), found).dates_open
+            )
+            if not (any(date[-4:] in one for one in given) or said):
+                lost.append(text)
+
+    assert lost == []
+
+
+@pytest.mark.parametrize(
+    "before", ["Extend clause 2 to ", "page 2. To ", "धारा 2 और ", "from 3 to "]
+)
+def test_a_reference_by_a_bare_number_does_not_reach_a_date(before: str) -> None:
+    found = find_details(result_of(f"{before}2026-06-10."))
+
+    assert [one.value for one in stated(found) if one.kind == "date"] == ["2026-06-10"]
