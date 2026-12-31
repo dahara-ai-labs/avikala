@@ -60,7 +60,7 @@ def _words_of_page(data: bytes) -> str:
     return html.unescape(re.sub(r"<[^>]*>", "", body))
 
 
-def _words(kind: str, data: bytes) -> str:
+def words_of(kind: str, data: bytes) -> str:
     return _words_of_word(data) if kind == "docx" else _words_of_page(data)
 
 
@@ -101,7 +101,7 @@ def test_the_files_say_at_their_top_what_the_markdown_says(tmp_path: Path) -> No
     lines = [one[2:] for one in head.split("\n") if one.startswith("> ")]
     assert "1 part was not read, on page 1." in lines
     for kind, one in made.items():
-        said = _words(kind, one.body)
+        said = words_of(kind, one.body)
         for line in lines:
             # But that a part is named by what it is, not by its identifier.
             named = line.replace("\\", "").replace("part p1-2", "paragraph")
@@ -111,7 +111,7 @@ def test_the_files_say_at_their_top_what_the_markdown_says(tmp_path: Path) -> No
 
 def words_of_both(app: Running) -> dict[str, str]:
     """The words of the Word file and of the web page of the opened document."""
-    return {kind: _words(kind, one.body) for kind, one in _both(app).items()}
+    return {kind: words_of(kind, one.body) for kind, one in _both(app).items()}
 
 
 def _save(app: Running, *entries: dict[str, Any]) -> None:
@@ -144,7 +144,7 @@ def test_corrections_are_in_both_and_as_read_holds_nothing_typed(
         read = _both(app, rest="?as_read=1")
 
     for kind, one in changed.items():
-        said = _words(kind, one.body)
+        said = words_of(kind, one.body)
         assert "With your 2 changes." in said
         assert "Total of the year." in said
         assert "Typed in by hand." in said
@@ -152,7 +152,7 @@ def test_corrections_are_in_both_and_as_read_holds_nothing_typed(
         assert "Totl" not in said
     for kind, one in read.items():
         assert saved_as(one) == f"statement (as read).{kind}"
-        said = _words(kind, one.body)
+        said = words_of(kind, one.body)
         assert "Totl of the year." in said
         assert "As read: your 2 changes are not in it." in said
         assert "Typed in by hand." not in said
@@ -198,7 +198,7 @@ def test_an_answered_mark_is_said_in_both(tmp_path: Path) -> None:
         made = _both(app)
 
     for kind, one in made.items():
-        assert "Left as read by you, page 1" in _words(kind, one.body)
+        assert "Left as read by you, page 1" in words_of(kind, one.body)
 
 
 _HOSTILE = [
@@ -264,7 +264,7 @@ def test_a_sample_s_files_say_that_its_pictures_are_not_in_them() -> None:
     for kind, one in made.items():
         assert one.status == 200, one.body
         assert "avikala-pictures" not in one.headers
-        said = _words(kind, one.body)
+        said = words_of(kind, one.body)
         assert "a sample holds only pictures of its pages." in said
     assert b"data:image" not in made["html"].body
 
@@ -338,7 +338,7 @@ def test_five_hundred_pages_are_within_the_limits(
 
     assert time.monotonic() - began < 60
     assert len(content) < 320 * 1024**2
-    assert "Page 500" in _words(kind, content)
+    assert "Page 500" in words_of(kind, content)
 
 
 def _source(path: Path, folder: Path, **limits: Any) -> Source:
@@ -365,7 +365,7 @@ def test_pictures_past_their_room_are_left_out_and_said(
 
     told, content = document(found, kind, as_read=False)
 
-    said = _words(kind, content)
+    said = words_of(kind, content)
     assert "0 of 3 pictures are in this file. Not in it: 3 (" in said
     pictures = told["pictures"]
     assert isinstance(pictures, dict)
