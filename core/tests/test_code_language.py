@@ -30,6 +30,27 @@ def test_a_name_survives_lost_indents() -> None:
             assert language_of(flat) == language, flat
 
 
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [
+        ("Python", "1 def area(r):\n2     return 3 * r\n3\n4 print(area(2))"),
+        ("Go", "12: type Shop struct {\n13:     open bool\n14: }"),
+        ("Java", "1List<String> a = names.stream()\n2.co1lect(Co1lectors.toList());"),
+        ("SQL", "1 | select name\n2 | FR0M shops\n3 | where open = 1;"),
+        ("JSON", "{\u201cname\u201d: \u201dshop'', \u201copen\u201d: 10}"),
+        ("CSS", "h1 { text-transform:\nuppercase; 1etter-spacing: 0.1em; }"),
+        ("Ruby", "7names = shops.map(&:name).sort"),
+        ("YAML", "note: |\n  Two lines of words\n  that are kept as they are."),
+        ("C++", "Shop::Shop(int size) : size_(size) {}\nShop::~Shop() {}"),
+        ("HTML", '<meta name="theme-color" content="#000000">'),
+    ],
+)
+def test_the_reader_s_slips_and_line_numbers_are_looked_past(
+    language: str, text: str
+) -> None:
+    assert language_of(text) == language
+
+
 def test_the_language_of_a_code_part_and_of_fenced_blocks_is_said() -> None:
     python, sql = CODE["Python"][0], CODE["SQL"][0]
     one = count_contents(result_of([("code", python), ("code", "x = 1")]))

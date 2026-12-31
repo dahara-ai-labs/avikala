@@ -49,6 +49,7 @@ CODE: dict[str, tuple[str, ...]] = {
         "private final int size;\n\npublic int getSize() {\n    return size;\n}",
         "package com.example.app;\n\npublic interface Shape {\n    double area();\n}",
         "public int sum(int[] a) {\n  int s = 0;\n  return s;\n}",
+        "        if (map.containsKey(key)) {\n            map.put(key, 1);\n        }",
     ),
     "C": (
         '#include <stdio.h>\n\nint main(void) {\n    printf("Hello\\n");\n'
@@ -115,6 +116,7 @@ CODE: dict[str, tuple[str, ...]] = {
         "    @total = total\n  end\nend",
         "require 'json'\ndata = JSON.parse(File.read('a.json'))\nputs data.keys",
         "users.map { |u| u.name }.compact",
+        "    validates :name, presence: true\n    has_many :orders",
     ),
     "SQL": (
         "SELECT name, age FROM users WHERE age > 18;",
@@ -137,6 +139,7 @@ CODE: dict[str, tuple[str, ...]] = {
         ".box > p:hover {\n  color: #333;\n  padding: 4px 8px;\n}",
         "#main { display: flex; width: 100%; }",
         "@media (max-width: 600px) {\n  .nav { display: none; }\n}",
+        "  display: grid;\n  grid-template-columns: 1fr 2fr;\n  gap: 1rem;\n}",
     ),
     "Shell": (
         '#!/bin/bash\nset -e\necho "start"',
@@ -147,11 +150,13 @@ CODE: dict[str, tuple[str, ...]] = {
         'if [ -z "$HOME" ]; then\n  export HOME=/root\nfi',
         "sudo apt-get update\nsudo apt-get install -y curl",
         "cat access.log | grep 500 | awk '{print $1}' | sort | uniq -c",
+        "systemctl restart nginx && systemctl status nginx --no-pager",
     ),
     "JSON": (
         '{\n  "name": "a",\n  "version": "1.0.0",\n  "private": true\n}',
         '[{"id": 1, "tags": ["x"]}, {"id": 2, "tags": []}]',
         '{\n"name": "a",\n"scripts": {\n"test": "run"\n},\n',
+        '  "compilerOptions": {\n    "strict": true\n  }',
     ),
     "YAML": (
         'version: "3"\nservices:\n  web:\n    image: nginx\n    ports:\n'
@@ -210,6 +215,8 @@ NOT_TOLD: tuple[str, ...] = (
     "function y = f(x)\n% squares\ny = x.^2;\nend",
     "@interface Foo : NSObject\n@property NSString *name;\n@end",
     "<table><tr><td>Total</td><td>500</td></tr></table>",
+    "class Box {\n  final String label;\n  Box(this.label);\n}",
+    "defmodule Greeter do\n  def hello(name) do\n    IO.puts name\n  end\nend",
 )
 
 NOT_CODE: tuple[str, ...] = (
@@ -231,6 +238,7 @@ NOT_CODE: tuple[str, ...] = (
     "def search(list, key):\n  look at each item in turn\n"
     "  if it matches, return its place\n  otherwise return -1",
     "Dimensions { width: 40 cm; height: 20 cm }",
+    '"Yes": she said.\n"No": he said.',
     # Formulas.
     "E = mc^2",
     "x = (-b \u00b1 \u221a(b^2 - 4ac)) / 2a",
