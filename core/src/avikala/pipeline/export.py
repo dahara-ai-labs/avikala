@@ -78,9 +78,10 @@ class SheetTable:
     """Why ``table`` is ``None``."""
 
     may_have_lost_a_column: bool = False
+    """Whether a finding of the result says that it may have."""
+
     column_answer: str = ""
     """What a person answered of that, as the list of tables says it after it."""
-    """Whether a finding of the result says that it may have."""
 
 
 WHOLE_DOCUMENT = "Whole document"

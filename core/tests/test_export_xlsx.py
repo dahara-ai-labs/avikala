@@ -3,6 +3,7 @@ that shares no code with the writer."""
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 from xlsxwriter.worksheet import Worksheet
@@ -20,7 +21,7 @@ from avikala.pipeline.export_xlsx import to_xlsx
 from avikala.pipeline.table_grid import read_table
 from avikala.result import Result, TextFormat
 from export_support import BOX, element, failed, html, of_tables, result
-from xlsx_reader import Sheet, external_targets, formulas, read_xlsx
+from xlsx_reader import Cell, Sheet, external_targets, formulas, read_xlsx
 
 STATEMENT = html(
     ["[2x1]Item", "[1x2]Amount"],
@@ -1249,3 +1250,43 @@ def test_a_list_that_marks_no_heading_shows_none() -> None:
     sheet = book(of_tables(table))["Table 1"]
 
     assert [sheet.cells[place].bold for place in ("A1", "A2", "A12")] == [False] * 3
+
+
+def test_an_answer_of_a_lost_column_changes_only_its_table_s_status() -> None:
+    table = read_table(STATEMENT, TextFormat.HTML)
+    tables = [
+        SheetTable("p1-1", 1, BOX, table, may_have_lost_a_column=True),
+        SheetTable("p2-1", 2, BOX, table),
+    ]
+    reason = "This table may have lost a column in reading."
+    findings = [
+        ExportFinding(
+            kind=Kind.DOUBTFUL,
+            page=1,
+            element_id="p1-1",
+            reason=reason,
+            check="column",
+        )
+    ]
+
+    def cells(of: Sequence[SheetTable]) -> dict[tuple[str, str], Cell]:
+        sheets = read_xlsx(to_xlsx(of, findings))
+        return {
+            (name, ref): cell
+            for name, sheet in sheets.items()
+            for ref, cell in sheet.cells.items()
+        }
+
+    before = cells(tables)
+    after = cells([replace(tables[0], column_answer="left as read by you"), tables[1]])
+
+    said = "read; may have lost a column"
+    # In the list of tables, and in the line over its own sheet.
+    statuses = [place for place, cell in before.items() if said in str(cell.value)]
+    assert len(statuses) == 2
+    assert said in [before[place].value for place in statuses]
+    assert before.keys() == after.keys()
+    assert {place for place in before if before[place] != after[place]} == set(statuses)
+    for place in statuses:
+        value = str(before[place].value).replace(said, f"{said}, left as read by you")
+        assert after[place] == replace(before[place], value=value)

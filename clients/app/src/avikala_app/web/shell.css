@@ -184,7 +184,7 @@ svg.icon {
   white-space: nowrap;
 }
 
-/* A character that reorders text, shown where it stands and not obeyed. */
+/* A character that reorders text or is not seen, shown where it stands. */
 .control {
   padding: 0 3px;
   border: 1px solid currentColor;

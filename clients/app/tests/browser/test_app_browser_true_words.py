@@ -368,3 +368,23 @@ def test_after_the_keys_are_closed_the_arrows_walk_the_parts_again(
         page.keyboard.press("ArrowDown")
 
         expect(page.locator(".part.chosen")).to_have_count(1)
+
+
+def test_a_sign_says_that_text_is_reordered_only_of_what_reorders(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    elements = [element(1, text="in\u00advoice \u200bno \u202e12")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        page = _open(open_tab(), app)
+        signs = page.locator(".texts .part .control")
+
+        expect(signs).to_have_text(["U+00AD", "U+200B", "RLO"])
+        expect(signs.nth(0)).to_have_attribute(
+            "title", "A character that is not seen, U+00AD"
+        )
+        expect(signs.nth(1)).to_have_attribute(
+            "title", "A character that is not seen, U+200B"
+        )
+        expect(signs.nth(2)).to_have_attribute(
+            "title", "An invisible character that reorders text"
+        )
