@@ -187,22 +187,22 @@ export function openDownloads({ key, send, id, name, unsaved, print, left }) {
     got = "Looking at what it holds…";
     draw();
     let words = "";
-    try {
+    /** What is said of the files now, or why that cannot be had. */
+    const look = async () => {
       const found = await lines();
-      if (typeof found === "string") words = found;
-      else {
-        stop.signal.throwIfAborted();
-        await print({
-          signal: stop.signal,
-          told: (far) => {
-            got = far;
-            draw();
-          },
-          lines: found.changed,
-          name: found.paper ?? name,
-          changes: found.changes > 0,
-        });
-      }
+      if (typeof found === "string") throw new NotPrinted(found);
+      return found;
+    };
+    try {
+      await print({
+        signal: stop.signal,
+        told: (far) => {
+          got = far;
+          draw();
+        },
+        look,
+        name,
+      });
     } catch (error) {
       if (!stop.signal.aborted)
         words =

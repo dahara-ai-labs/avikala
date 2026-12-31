@@ -846,6 +846,17 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     },
     lost: () => lost !== null,
     unshown: () => !fixes.shown(),
+    fresh: async () => {
+      // Another window may have read it again, or saved a change.
+      await follower.now();
+      if (!ended()) return "It is being read again, so nothing was printed.";
+      const why = await fixes.current();
+      if (why) return why;
+      // Every page is asked for anew, with what is now found on it.
+      for (const frame of frames) stale.add(frame.number);
+      return "";
+    },
+    stamp: () => fixes.stamp(),
     hold: () => {
       holding = true;
       pictures.keepAll(true);

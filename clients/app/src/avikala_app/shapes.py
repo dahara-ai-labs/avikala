@@ -612,6 +612,12 @@ class Offer(Shape):
 
     paper: str | None = None
     """What a PDF printed of the document is called, without its ending."""
+    result: str | None = None
+    """Of which reading this is said: ``sha256:`` and the hash of its result."""
+    revision: Count | None = None
+    """At which revision of the person's changes."""
+    language: str | None = None
+    """In which named language its findings of a language are."""
     changes: int
     """Places that were changed and rows that were added; where it is 0, there is
     only one version."""

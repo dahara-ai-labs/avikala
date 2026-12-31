@@ -3,6 +3,8 @@ once every page, picture and formula of the document is there, so that no sheet
 is missing one without a word; with the notes of the download screen at the top,
 under the name the files have."""
 
+import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,7 @@ import pypdfium2 as pdfium
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
+from avikala_app.sources.recording import SAMPLES
 from browser.conftest import Open
 from browser.viewer_support import (
     assert_no_finding_of_axe,
@@ -18,6 +21,7 @@ from browser.viewer_support import (
     screenshots,
     shoot,
 )
+from findings_support import change, corrected, put
 from marks_support import finding, paragraph, recording
 from opened_support import element, plain_pages, result_of
 from webapp_support import running
@@ -39,6 +43,7 @@ window.print = () => {
       (image) => image.complete && image.naturalWidth > 0 && !image.hidden),
     formulas: [texts.querySelectorAll(".tex").length,
       texts.querySelectorAll(".tex.is-drawn").length],
+    count: texts.querySelector('tr[data-row="4"] td[data-column="4"]')?.textContent,
   });
 };
 """
@@ -236,10 +241,17 @@ def test_it_can_be_stopped_while_the_pages_are_on_their_way(
 ) -> None:
     tab = open_tab()
     held: list[Route] = []
+    going: list[bool] = []
+
+    def hold(route: Route) -> None:
+        if going:
+            route.continue_()
+        else:
+            held.append(route)
 
     with running(samples=_long(tmp_path)) as app:
         tab.page.add_init_script(_PRINTER)
-        tab.page.route("**/api/documents/written/pages/23", held.append)
+        tab.page.route("**/api/documents/written/pages/23", hold)
         page = open_document(tab, app, "written")
         screen = _screen_of_files(page)
 
@@ -255,6 +267,8 @@ def test_it_can_be_stopped_while_the_pages_are_on_their_way(
         else:
             screen.get_by_role("button", name="Close").click()
             expect(screen).to_have_count(0)
+        # What is asked for from now on goes through.
+        going.append(True)
         for route in held:
             route.continue_()
         # Nothing comes of it once the page is there.
@@ -340,3 +354,159 @@ def test_the_pdf_button_is_reached_and_used_by_keyboard_alone(
         expect(button).to_be_focused()
         page.keyboard.press("Enter")
         page.wait_for_function("() => window.__printed.length === 1")
+
+
+_CHANGED = "It changed while the pages were gathered, so nothing was printed."
+
+
+def _change_the_count(page: Page, value: str, row: int = 4) -> None:
+    """Put ``value`` for a count of the delivery note's table."""
+    page.locator(f'.part tr[data-row="{row}"] td[data-column="4"]').click()
+    page.get_by_role("button", name="Change it").click()
+    field = page.get_by_role("textbox", name="What the page says")
+    field.fill(value)
+    field.press("Enter")
+
+
+def _why_not(screen: Locator) -> Locator:
+    return screen.locator('li[data-format="pdf"]').get_by_role("alert")
+
+
+def test_a_change_saved_in_another_window_is_on_the_paper(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    first, second = open_tab(), open_tab()
+    with running(folder=tmp_path) as app:
+        first.page.add_init_script(_PRINTER)
+        page = open_document(first, app, "delivery")
+        expect(page.locator('.part tr[data-row="4"]')).to_be_visible()
+        other = open_document(second, app, "delivery")
+        _change_the_count(other, "48")
+        expect(other.locator(".dock .done")).to_be_visible()
+
+        _press_print(_screen_of_files(page))
+
+        page.wait_for_function("() => window.__printed.length === 1")
+        [printed] = page.evaluate("window.__printed")
+        assert printed["count"] is not None
+        assert "48" in printed["count"]
+        assert "With your 1 change." in printed["notes"]
+
+
+def test_a_change_saved_while_the_pages_are_gathered_stops_the_print(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    pages = SAMPLES / "delivery" / "pages"
+    [table] = [
+        one
+        for one in json.loads((pages / "1.json").read_text("utf-8"))["elements"]
+        if one["type"] == "table"
+    ]
+    [cell] = [
+        one
+        for one in table["blocks"][0]["table"]["cells"]
+        if (one["row"], one["column"]) == (4, 4)
+    ]
+    saved: list[int] = []
+
+    with running(folder=tmp_path) as app:
+        tab.page.add_init_script(_PRINTER)
+        page = open_document(tab, app, "delivery")
+        screen = _screen_of_files(page)
+
+        def meanwhile(route: Route) -> None:
+            if not saved:
+                entry = change(table["id"], cell["text"], "48", row=4, column=4)
+                status, said = put(
+                    app, corrected(app, entry, document="delivery"), "delivery"
+                )
+                assert status == 200, said
+                saved.append(status)
+            route.continue_()
+
+        page.route("**/api/documents/delivery/pages/1", meanwhile)
+        _press_print(screen)
+
+        expect(_why_not(screen)).to_have_text(_CHANGED)
+        assert page.evaluate("window.__printed") == []
+        expect(page.locator(".paper-notes")).to_have_count(0)
+
+        # Pressed again, the change is on the paper.
+        _press_print(screen)
+        page.wait_for_function("() => window.__printed.length === 1")
+        [printed] = page.evaluate("window.__printed")
+        assert "48" in printed["count"]
+
+
+def test_what_is_not_saved_against_another_window_is_to_be_settled_first(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    first, second = open_tab(), open_tab()
+    with running(folder=tmp_path) as app:
+        first.page.add_init_script(_PRINTER)
+        page = open_document(first, app, "delivery")
+        expect(page.locator('.part tr[data-row="4"]')).to_be_visible()
+        other = open_document(second, app, "delivery")
+        _change_the_count(other, "48")
+        expect(other.locator(".dock .done")).to_be_visible()
+        # Typed over what the other window had saved.
+        _change_the_count(page, "7", row=3)
+        keep = page.get_by_role("button", name="Keep both")
+        expect(keep).to_be_visible()
+
+        screen = _screen_of_files(page)
+        _press_print(screen)
+
+        expect(_why_not(screen)).to_have_text(
+            "Another window saved changes here too, so nothing was printed. "
+            "Say which to keep, then print."
+        )
+        assert page.evaluate("window.__printed") == []
+        screen.get_by_role("button", name="Close").click()
+        keep.click()
+        expect(keep).to_have_count(0)
+        _press_print(_screen_of_files(page))
+        page.wait_for_function("() => window.__printed.length === 1")
+        [printed] = page.evaluate("window.__printed")
+        assert "48" in printed["count"]
+        assert "With your 2 changes." in printed["notes"]
+
+
+@pytest.mark.parametrize(
+    ("what", "why"),
+    [
+        ("result", "It was read again in another window"),
+        ("language", "It changed while the pages were gathered"),
+    ],
+)
+def test_another_reading_or_language_stops_the_print(
+    open_tab: Open, what: str, why: str
+) -> None:
+    tab = open_tab()
+    printing: list[bool] = []
+    asked: list[int] = []
+    other = {"result": f"sha256:{'f' * 64}", "language": "hi"}
+
+    def elsewhere(route: Route) -> None:
+        answer = route.fetch()
+        found = answer.json()
+        if printing:
+            asked.append(answer.status)
+            # Another reading is found at once; another language only after the
+            # pages were gathered, by the second answer.
+            if what == "result" or len(asked) > 1:
+                found[what] = other[what]
+        route.fulfill(response=answer, json=found)
+
+    with running() as app:
+        tab.page.add_init_script(_PRINTER)
+        page = open_document(tab, app, "delivery")
+        page.route(re.compile(r"/api/documents/delivery/downloads(\?.*)?$"), elsewhere)
+        screen = _screen_of_files(page)
+        printing.append(True)
+
+        _press_print(screen)
+
+        expect(_why_not(screen)).to_have_text(f"{why}, so nothing was printed.")
+        assert page.evaluate("window.__printed") == []

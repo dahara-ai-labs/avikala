@@ -256,6 +256,9 @@
  *
  * @typedef {object} Offer What there is to take away of a document.
  * @property {string} [paper] What a PDF printed of it is called.
+ * @property {string} [result] Of which reading this is said.
+ * @property {number} [revision] At which revision of the person's changes.
+ * @property {string} [language] In which named language its findings of one are.
  * @property {number} changes
  * @property {number} left
  * @property {Line[]} changed

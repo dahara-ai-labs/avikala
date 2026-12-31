@@ -12,6 +12,7 @@ import { said } from "./downloads.js";
 import { fitForPaper } from "./fit.js";
 
 /** @typedef {import("../types.js").Line} Line */
+/** @typedef {import("../types.js").Offer} Offer */
 
 // How often the pictures on their way are looked at.
 const LOOKED = 60;
@@ -71,6 +72,11 @@ async function pictured(images, sheets, signal, told) {
  * @property {() => boolean} lost Whether the app has stopped answering.
  * @property {() => boolean} unshown Whether what a person changed before is not on
  *   the screen.
+ * @property {() => Promise<string>} fresh Bring what the screen holds up to what
+ *   the app holds now, which another window may have changed; why that cannot be,
+ *   where it cannot.
+ * @property {() => { result: string, revision: number } | undefined} stamp Which
+ *   reading and revision of the changes stand on the screen, where that is known.
  * @property {() => void} hold Draw every page's text, with its pictures, and keep
  *   them all.
  * @property {() => void} release Let go of what is far from the screen again.
@@ -79,6 +85,16 @@ async function pictured(images, sheets, signal, told) {
  * @property {() => HTMLElement} texts Where the pages' texts stand.
  * @property {() => void} retitle Give the window its own title back.
  */
+
+const CHANGED = "It changed while the pages were gathered";
+const ELSEWHERE = "It was read again in another window";
+
+/** Whether two answers of the app are of the same moment of the document.
+ * @param {Offer} one @param {Offer} other */
+const same = (one, other) =>
+  one.result === other.result &&
+  one.revision === other.revision &&
+  one.language === other.language;
 
 /** @param {Sheets} sheets */
 export function paper(sheets) {
@@ -110,14 +126,28 @@ export function paper(sheets) {
    * @param {object} asked
    * @param {AbortSignal} asked.signal Aborted as a person stops it.
    * @param {(words: string) => void} asked.told How far it is.
-   * @param {Line[]} asked.lines What stands at the top of the first sheet.
+   * @param {() => Promise<Offer>} asked.look What the app says of the document's
+   *   files now: the lines for the top of the first sheet, and of which reading
+   *   and revision they are.
    * @param {string} asked.name What a browser calls the PDF, from the window's
-   *   title.
-   * @param {boolean} asked.changes Whether a person changed something.
+   *   title, where the app names it nothing.
    */
-  async function print({ signal, told, lines, name, changes }) {
+  async function print({ signal, told, look, name }) {
     release();
-    if (changes && sheets.unshown()) throw nothing("Your changes could not be loaded");
+    const why = await until(sheets.fresh(), signal);
+    if (why) throw new NotPrinted(why);
+    const first = await until(look(), signal);
+    if (first.changes > 0 && sheets.unshown())
+      throw nothing("Your changes could not be loaded");
+    /** Whether the screen holds what `found` speaks of.
+     * @param {Offer} found */
+    const heldTo = (found) => {
+      const at = sheets.stamp();
+      if (!at) return;
+      if (found.result !== at.result) throw nothing(ELSEWHERE);
+      if (found.revision !== at.revision) throw nothing(CHANGED);
+    };
+    heldTo(first);
     const count = sheets.count();
     for (let number = 1; number <= count; number += 1) {
       told(`Getting page ${number} of ${count}…`);
@@ -147,9 +177,19 @@ export function paper(sheets) {
       release();
       throw error;
     }
-    render(html`<h2>Read by Avikala</h2><ul>${lines.map(said)}</ul>`, notes);
+    // The notes and the figures are of one moment, or nothing is printed.
+    let found;
+    try {
+      found = await until(look(), signal);
+      if (!same(found, first)) throw nothing(CHANGED);
+      heldTo(found);
+    } catch (error) {
+      release();
+      throw error;
+    }
+    render(html`<h2>Read by Avikala</h2><ul>${found.changed.map(said)}</ul>`, notes);
     sheets.texts().prepend(notes);
-    document.title = name;
+    document.title = found.paper ?? name;
     fitForPaper(sheets.texts());
     window.print();
     // A browser may go on while its print window is open, and lay the sheets out

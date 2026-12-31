@@ -49,6 +49,16 @@ import { session } from "./session.js";
 
 // For how long why something was not done is seen.
 const SEEN_FOR = 5000;
+// Why nothing can go on paper, by what stands in the way of what is kept.
+const NOT_CURRENT = {
+  conflict:
+    "Another window saved changes here too, so nothing was printed. " +
+    "Say which to keep, then print.",
+  another: "It was read again in another window, so nothing was printed.",
+  deleted: "It was deleted in another window, so nothing was printed.",
+  silent: "The app does not answer, so nothing was printed.",
+};
+
 // So much of a text that was not kept is shown; all of it is there to be copied.
 const SHOWN = 200;
 
@@ -980,6 +990,17 @@ export function correcting({ send, key, id, host }) {
     shown: () =>
       kept !== undefined && !["loading", "unread"].includes(kept.state.status),
     check: () => void look(),
+    /** Bring the screen up to what the app keeps, which another window may have
+     * changed: why that cannot be done; empty where it is done.
+     * @returns {Promise<string>} */
+    async current() {
+      commit(true);
+      const found = (await kept?.renew()) ?? "same";
+      host.redraw();
+      return found === "same" || found === "renewed" ? "" : NOT_CURRENT[found];
+    },
+    /** Which reading and revision stand on the screen, where that is known. */
+    stamp: () => kept?.stamp(),
     reset,
     /** Keep what is typed and wait for what is on its way, and count what a new
      * reading would start without: what the app keeps and what only stands here.

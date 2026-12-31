@@ -418,7 +418,16 @@ class Downloads:
         # A browser names a PDF by the window's title, which is given this.
         partly = _partly(wanted.held.gaps)
         paper = stem_of(wanted.held.name) + _said_in_name(False, partly)
-        found = Offer.model_validate({**answer.data["offer"], "paper": paper})
+        # And of which moment it speaks, so that what goes on paper is of one.
+        found = Offer.model_validate(
+            {
+                **answer.data["offer"],
+                "paper": paper,
+                "result": wanted.read.result,
+                "revision": wanted.asked["revision"],
+                "language": wanted.read.language,
+            }
+        )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
 
     async def download(self, request: Request) -> Response:
