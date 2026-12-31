@@ -108,6 +108,85 @@ def test_a_total_that_does_not_add_up_is_marked_at_its_cell(tmp_path: Path) -> N
     ]
 
 
+_HEADS = ("Item", "Amount")
+
+
+def _over_pages(
+    *tables: tuple[tuple[str, str], list[str]],
+    total_of_first: str | None = None,
+    total_of_last: str,
+) -> list[dict[str, Any]]:
+    """A table on each page, of these figures under these headings, with a total
+    stated under the last and, where given, under the first."""
+    made: list[dict[str, Any]] = []
+    for number, (heads, figures) in enumerate(tables, 1):
+        rows: list[tuple[str, str]] = list(zip(("Pens", "Paper"), figures, strict=True))
+        if number == 1 and total_of_first is not None:
+            rows.append(("Total", total_of_first))
+        if number == len(tables):
+            rows.append(("Total", total_of_last))
+        table = _table(heads, *rows)
+        made.append({**table, "id": f"p{number}-1", "page": number})
+        made[-1]["reading_order"] = number
+    return made
+
+
+@pytest.mark.parametrize(
+    ("elements", "found", "expected"),
+    [
+        pytest.param(
+            _over_pages(
+                (_HEADS, ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                (_HEADS, ["60", "70"]),
+                total_of_last="220",
+            ),
+            "220",
+            "130",
+            id="a total over pages that forgot the first",
+        ),
+        pytest.param(
+            _over_pages(
+                (_HEADS, ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                total_of_first="30",
+                total_of_last="120",
+            ),
+            "120",
+            "90",
+            id="a second account that holds the first too",
+        ),
+        pytest.param(
+            _over_pages(
+                (("Name", "Qty"), ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                total_of_first="30",
+                total_of_last="120",
+            ),
+            "120",
+            "90",
+            id="the same under other headings",
+        ),
+    ],
+)
+def test_a_wrong_total_after_a_page_is_marked(
+    tmp_path: Path, elements: list[dict[str, Any]], found: str, expected: str
+) -> None:
+    """However the tables of neighbouring pages may come to be judged together."""
+    last = len(elements)
+    opened = files(tmp_path, plain_pages(last), elements)
+    with running(opened=opened) as app:
+        document = opened_document(app)
+        [mark] = opened_page(app, last).findings
+
+    assert (mark.kind, mark.found, mark.expected) == (
+        "does_not_add_up",
+        found,
+        expected,
+    )
+    assert document.findings.does_not_add_up == 1
+
+
 def test_a_total_that_holds_is_no_finding(tmp_path: Path) -> None:
     document, page = _findings(tmp_path, _table(*_GOODS, ("Total", "36.50")))
 
