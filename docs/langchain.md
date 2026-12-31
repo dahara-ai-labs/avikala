@@ -92,7 +92,7 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `pages` | every piece | How many pages the document has. |
 | `status` | every piece | `succeeded`; `partial` if an element in the piece failed; `failed` for a document that was not read. |
 | `failed_elements`, `elements_without_text` | every piece | How many in this piece. The second counts such things as pictures that were not read. |
-| `findings`, `not_judged` | every piece | How many places of this piece a check doubts, and how many it could not judge. |
+| `findings`, `not_judged` | every piece | How many doubts the checks have about this piece, its page and the whole document, and how many things about them they could not judge. |
 | `checks` | every piece | `done`, `incomplete`, `could_not_run`, or `unknown`: [the least that can be said of all the checks](#what-was-not-read-and-what-is-in-doubt). |
 | `checks_named` | where the result names any | The checks, with a comma between, such as `lost_column`. |
 | `remarks` | where there is something to say | One line for each thing not read or in doubt. |
@@ -178,7 +178,7 @@ Its `status` is `partial`, `failed_elements` is 1, `findings` is 1 and `checks` 
 
 - **What failed** is counted in `failed_elements` and named in `remarks`. In a page or a document, its place holds what the Markdown holds for it: a comment, as above, which is not seen where the Markdown is rendered, or, for a figure or print that no part of the page covers, a line in brackets. A page header or footer that failed has such a comment too. A piece of a page has all of that page's headers and footers, also those that the document's Markdown leaves out as [repeats](pipeline.md#running-headers-and-footers). In element mode each is a piece that says it was not read.
 - **Pictures that were not read** are counted in `elements_without_text`. The default reader does not read what a picture or chart shows; [the Markdown says where each stands](pipeline.md#figures-in-the-markdown).
-- **A doubt** is counted in `findings`, such as [a table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column). A doubt about the whole document is said, and counted, in every piece.
+- **A doubt** is counted in `findings`, such as [a table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column). A doubt about the whole document is said, and counted, in every piece, and one about a whole page in every piece of that page. So in mode `"element"` the sum of `findings` over the pieces can be more than the number of doubts.
 - **Checks.** `checks` is the least that can be said of all of them: `could_not_run` if one could not run, else `incomplete` if one did not look at everything, else `done`, or `unknown` where the result names none. A check that did not finish is named in `remarks` of every piece, with the reason.
 
 `remarks` holds at most 20 lines besides what is said of the whole document; the last then says how many more there are, and element mode has a piece for each. The loader also logs one warning, with the numbers and none of the text, for each document with a part that could not be read or came back without text, a chart that was not read, whose numbers are then missing, a doubt, a place that a check could not judge, or a check that did not finish. Pictures alone give no warning, as they are left unread by choice, though one can hold words: they are counted in the metadata and marked in the text, and logged at the level `INFO`.

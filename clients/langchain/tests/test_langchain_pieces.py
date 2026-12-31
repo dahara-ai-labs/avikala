@@ -620,7 +620,38 @@ def test_a_finding_about_a_page_is_found_in_each_mode() -> None:
     assert elements[-1].page_content == (
         "[Page 2: see the remarks on the page as a whole]"
     )
-    assert elements[1].metadata["findings"] == 0
+    # Each part of the page carries it, so that none passes for undoubted.
+    assert elements[0].metadata["findings"] == 0
+    assert elements[1].metadata["findings"] == 1
+    assert elements[1].metadata["remarks"] == "page 2: About page two."
+    assert elements[1].page_content == "Two.\n"
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [("doubtful", "findings"), ("could_not_be_judged", "not_judged")],
+)
+def test_a_part_of_a_doubted_page_counts_the_page_s_finding_beside_its_own(
+    kind: str, key: str
+) -> None:
+    result = result_of(
+        [element(1, 1, "paragraph", "One."), element(1, 2, "paragraph", "Two.")],
+        findings=[
+            finding(1, 1, kind=kind, reason="About the part."),
+            finding(1, kind=kind, reason="About the page."),
+        ],
+    )
+
+    first, second, page = of(result, "element")
+
+    assert [p.metadata[key] for p in (first, second, page)] == [2, 1, 1]
+    assert first.metadata["remarks"] == (
+        "page 1: About the page.\npage 1, p1-1: About the part."
+    )
+    assert second.metadata["remarks"] == "page 1: About the page."
+    (by_page,) = of(result, "page")
+    (whole,) = of(result, "document")
+    assert by_page.metadata[key] == whole.metadata[key] == 2
 
 
 def lines_about_doubts(text: str) -> list[str]:

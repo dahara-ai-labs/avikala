@@ -255,12 +255,21 @@ class _Reading:
         where["reading_order"] = element.reading_order
         if section is not None:
             where["section"] = section
-        findings = [f for f in self.result.findings if f.element == element.id]
+        own = [f for f in self.result.findings if f.element == element.id]
         text = _element_text(
-            element, partial(self._written, findings=findings), self._written
+            element, partial(self._written, findings=own), self._written
         )
+        # What is said of the page is said of each of its parts. The line that
+        # the Markdown has of it stands once, in the piece of the page itself.
+        of_the_page = [
+            f
+            for f in self.result.findings
+            if f.page == page.number and f.element is None
+        ]
         counting = partial(count_contents, on_page, [element])
-        return self._piece(element.id, text, [element], findings, counting, where | box)
+        return self._piece(
+            element.id, text, [element], [*of_the_page, *own], counting, where | box
+        )
 
     def has_a_piece_of_its_own(self, page: Page) -> bool:
         """Whether element mode needs a piece for ``page`` itself, besides those
