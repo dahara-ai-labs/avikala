@@ -3,6 +3,7 @@ index tell a reader to type is run, and what they show is what the loader gives.
 The engine is a stand-in, and a server is the in-memory implementation."""
 
 import ast
+import json
 import os
 import re
 import runpy
@@ -19,6 +20,7 @@ import pytest
 from langchain_core import indexing
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
+from avikala.document_kind import DocumentKind, Kind
 from avikala.local.engine import DEFAULT_PROFILE, Local
 from avikala.local.setup import sized
 from avikala.pipeline.figure_lines import COLUMN_REASON
@@ -81,8 +83,21 @@ def folder(stand_ins: Engines, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     """A folder with the files that the pages name."""
     for name in ("report.pdf", "march.pdf", "april.pdf"):
         pdf(tmp_path, name)
+    kinds(tmp_path, {"march.json": "invoice", "april.json": "not_known"})
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+def kinds(folder: Path, given: dict[str, Kind]) -> None:
+    """``kinds.json``, as ``avikala kind --json`` writes it."""
+    answers = [
+        {"file": file}
+        | DocumentKind(
+            document_kind=kind, probability=0.9, by="model", version="kind-made-up"
+        ).model_dump(mode="json")
+        for file, kind in given.items()
+    ]
+    (folder / "kinds.json").write_text(json.dumps(answers), encoding="utf-8")
 
 
 def run(program: str, server: Memory, names: dict[str, Any] | None = None) -> None:
@@ -110,6 +125,29 @@ def test_a_python_block_runs(
         request.getfixturevalue("engines")
 
     run(program, server)
+
+
+@pytest.mark.usefixtures("engines")
+def test_every_piece_gets_the_kind_of_its_document_or_not_known(
+    folder: Path, server: Memory
+) -> None:
+    [program] = [b for b in blocks(PAGE, "python") if "kinds.json" in b]
+
+    def kinds_of_pieces() -> dict[str, set[object]]:
+        names: dict[str, Any] = {}
+        run(program, server, names)
+        found: dict[str, set[object]] = {}
+        for piece in names["pieces"]:
+            source = str(piece.metadata["source"])
+            found.setdefault(source, set()).add(piece.metadata.get("document_kind"))
+        return found
+
+    assert kinds_of_pieces() == {"march.pdf": {"invoice"}, "april.pdf": {"not_known"}}
+
+    # The model ended before the second result, and the first cannot be opened.
+    kinds(folder, {"march.json": "invoice"})
+    (folder / "april.pdf").unlink()
+    assert kinds_of_pieces() == {"march.pdf": {"invoice"}, "april.pdf": {"not_known"}}
 
 
 def _commands(path: Path) -> list[list[str]]:

@@ -97,6 +97,7 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `checks_named` | where the result names any | The checks, with a comma between, such as `lost_column`. |
 | `remarks` | where there is something to say | One line for each thing not read or in doubt. |
 | `characters`, `tables`, `pictures`, `charts`, `headings`, `formulas`, `code_blocks`, `pictures_not_read` | every piece of a document that was read | [What stands in the piece](details.md#what-is-on-a-page), counted without a search: the characters of its text, the parts that are or hold a table, the pictures, the charts, the titles and section headings, the formulas that stand alone, the blocks of code, and the pictures and charts that came with no text. |
+| `code_language`, `code_languages` | where [the language of its code](details.md#the-language-of-code) is certain | The one language of the piece's code; and all of them, with a comma between. **A block of code often gets no name**, so a filter for one language misses code: `code_blocks` counts every block. |
 | `words` | the same, but where most letters are of a script that puts no spaces between words | The runs of text between spaces that hold a letter or a digit. |
 | `page_empty_percent`, `page_pictures_percent` | the whole document, and the pieces of a page or an element | The share of the page that no element's box covers, and that the boxes of pictures and charts cover, from 0 to 100; of a whole document the mean over its pages, and of an element that of its whole page. **A high `page_empty_percent` is no sign that something was lost:** margins and the space between parts are most of it. |
 | `script`, `scripts` | where the piece has 20 letters or more | The script of 8 letters in 10, such as `Latin`, where one holds so many; and every script, the one with most letters first, with a comma between. |
@@ -355,6 +356,59 @@ def has_table_in_memory(piece):
 ```
 
 A filter on a count does not find the piece of a document that was not read, nor one that version 0.8.1 or earlier stored. A filter on `words` does not find a text in a script that writes no spaces, such as Chinese, Japanese or Thai, either: use `characters`.
+
+#### Filter by the kind of document
+
+The loader does not say what kind of document a piece is from. [`avikala kind`](pipeline.md#the-kind-of-a-document) says it of saved results, with a small model on your computer that `avikala setup --kind` fetches:
+
+```sh
+avikala parse march.pdf --output march.json
+avikala parse april.pdf --output april.json
+avikala kind march.json april.json --json > kinds.json
+```
+
+Write its answers into the metadata before you store the pieces:
+
+```python
+import json
+from pathlib import Path
+
+from langchain_avikala import AvikalaLoader
+
+# Each document, and its result by the name that was given to avikala kind.
+results = {"march.pdf": "march.json", "april.pdf": "april.json"}
+answers = json.loads(Path("kinds.json").read_text(encoding="utf-8"))
+kinds = {answer["file"]: answer["document_kind"] for answer in answers}
+
+pieces = AvikalaLoader(list(results), on_error="mark").load()
+for piece in pieces:
+    result = results[piece.metadata["source"]]
+    piece.metadata["document_kind"] = kinds.get(result, "not_known")
+```
+
+The loader reads the documents itself and gives out no result, so each is read twice this way. Run one after the other: the model does not run beside the engine that reads.
+
+**`not_known` is a common answer, so a filter for one kind makes two groups:** what is of that kind, and what perhaps is. Show both, or say how many the second holds.
+
+```python
+# FAISS and Chroma.
+invoices = {"document_kind": "invoice"}
+perhaps_invoices = {"document_kind": "not_known"}
+
+# Milvus, created with enable_dynamic_field=True, as `expr=`.
+invoices_milvus = 'document_kind == "invoice"'
+perhaps_invoices_milvus = 'document_kind == "not_known"'
+
+# Qdrant, as filter=models.Filter.model_validate(invoices_qdrant).
+invoices_qdrant = {
+    "must": [{"key": "metadata.document_kind", "match": {"value": "invoice"}}]
+}
+perhaps_invoices_qdrant = {
+    "must": [{"key": "metadata.document_kind", "match": {"value": "not_known"}}]
+}
+```
+
+A piece that was stored without the key is in neither group: write the key into every piece, as above, and store the earlier documents again. A kind can be wrong, and a document's text can sway its own. When an answer changes, `index()` writes that document's pieces anew.
 
 #### Filter by date
 
