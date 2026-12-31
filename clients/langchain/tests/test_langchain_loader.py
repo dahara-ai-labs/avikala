@@ -76,6 +76,19 @@ def test_a_document_is_read_page_by_page_by_default(
         "not_judged": 0,
         "checks": "done",
         "checks_named": "lost_column",
+        "words": len(READ.split()),
+        "characters": len(READ),
+        "tables": 0,
+        "pictures": 0,
+        "charts": 0,
+        "headings": 0,
+        "formulas": 0,
+        "code_blocks": 0,
+        "pictures_not_read": 0,
+        "page_empty_percent": 0,
+        "page_pictures_percent": 0,
+        "script": "Latin",
+        "scripts": "Latin",
     }
     assert second.metadata["page"] == 2
     assert len(engines.started) == 1

@@ -18,7 +18,8 @@
 # clusters, one for the gateway's tests and one, in two shards, for the rest, one
 # builds the published packages and installs them, without publishing, and
 # one measures the job store on a kind cluster of its own, when what it measures
-# changed. The Python tests are five jobs side by side, and one that reports
+# changed. The Python tests are five jobs side by side, one of which also runs
+# the LangChain loader's filters in the vector stores, and one that reports
 # their coverage together. On a pull request into main, the jobs that run the
 # tests on kind, the MCP tool's and the install's on macOS, the app's,
 # `contract-api`, `parse-limits` and `packages` run only if the change can affect
@@ -201,6 +202,13 @@ jobs:
           # Kept apart, for `python-coverage` to put together.
           COVERAGE_FILE: .coverage.${{ matrix.shard }}
         run: just test-python
+
+      # The filters of docs/langchain.md, run in the vector stores that need no
+      # server. These are in an environment of their own, without which the step
+      # above skips them. This job runs on every change, of that page alone too.
+      - name: just test-langchain-stores
+        if: matrix.shard == 'rest'
+        run: just test-langchain-stores
 
       - name: Keep the coverage data
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
