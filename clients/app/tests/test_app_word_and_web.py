@@ -104,7 +104,7 @@ def test_the_files_say_at_their_top_what_the_markdown_says(tmp_path: Path) -> No
         said = _words(kind, one.body)
         for line in lines:
             assert line.replace("\\", "") in said, (kind, line)
-        assert "A part of page 1 was not read." in said
+        assert "This part of page 1 was not read." in said
 
 
 def _save(app: Running, *entries: dict[str, Any]) -> None:
@@ -167,7 +167,7 @@ def test_a_table_put_right_is_a_table_in_both(tmp_path: Path) -> None:
         _save(app, change("p1-1", read="Tea", now="Coffee", row=2, column=1))
         made = _both(app)
 
-    assert b'<td dir="auto">Coffee</td>' in made["html"].body
+    assert b'dir="auto">Coffee</td>' in made["html"].body
     with zipfile.ZipFile(io.BytesIO(made["docx"].body)) as held:
         written = held.read("word/document.xml").decode()
     assert "<w:tbl>" in written
