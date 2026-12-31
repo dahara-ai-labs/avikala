@@ -48,6 +48,7 @@ from pydantic import (
     ValidationError,
 )
 
+from avikala.pipeline.profiles import load_profile
 from avikala.pipeline.table_check import (
     Answer as TotalAnswer,
 )
@@ -371,10 +372,29 @@ def _reported_in(result: Path, sha256: str, size: int) -> _Lists | None:
         return reported(data)
 
 
+# The check of how sure the reader was (core, #311). A finding of it names one
+# part, or none where it is about a page or the whole document. Much of one is
+# unsure under one rule alone; a page with more unsure parts than are marked one
+# by one has another.
+UNSURE_CHECK = "unsure_reading"
+_MUCH = "mostly_unsure"
+
+
+def asks_how_sure(profile: str) -> bool:
+    """Whether the reader, with ``profile``, asks how sure it was of what it
+    wrote; no shipped profile does yet."""
+    try:
+        loaded = load_profile(profile)
+    except (OSError, ValueError):
+        return False
+    return bool(getattr(loaded, "token_probabilities", False))
+
+
 # What a check of a result is called, in words; another is called by its ID.
 _NAMES = {
     "language_script": "Whether the text is in the script of the named language",
     "lost_column": "Whether a table may have lost a column",
+    UNSURE_CHECK: "Parts the reader was not sure of",
     "result": "What the result says of its checks",
 }
 _UNREAD_ID = "result"
@@ -462,6 +482,20 @@ def placed_findings(
     """Findings as ``result.v1`` holds them, each held to a place of ``pages`` and
     with its ID, as those of a result are."""
     return identified(_of_result(_Lists(findings=tuple(said)), pages))
+
+
+def not_asked(again: bool, helps: bool) -> CheckShape:
+    """That how sure the reader was is not known, of a reading that does not hold
+    it: said quietly, and no check that failed. ``again``: the document can be
+    read again. ``helps``: that is worth saying where no check reads the words."""
+    return CheckShape(
+        id=UNSURE_CHECK,
+        name=_named(UNSURE_CHECK),
+        state="could_not_run",
+        why="It was read before this was possible." if again else None,
+        quiet=True,
+        again=True if again and helps else None,
+    )
 
 
 def check_of(identifier: str, state: CheckState, why: str | None) -> CheckShape:
@@ -1137,6 +1171,7 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
         page=found.page,
         element=found.element,
         whole_document=True if found.whole_document else None,
+        much=True if check == UNSURE_CHECK and found.rule == _MUCH else None,
         block=found.block,
         rows=list(found.rows) or None,
         columns=list(found.columns) or None,

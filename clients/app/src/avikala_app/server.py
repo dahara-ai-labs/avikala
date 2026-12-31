@@ -130,6 +130,7 @@ def create_app(
     language_command: tuple[str, ...] = language.COMMAND,
     language_time_limit: float = language.TIME_LIMIT,
     language_wait: float = language.WAIT,
+    how_sure: bool | None = None,
     files_command: tuple[str, ...] = files.COMMAND,
     files_time_limit: float = downloads.TIME_LIMIT,
     web: Path = WEB,
@@ -165,6 +166,9 @@ def create_app(
         command=language_command,
         time_limit=language_time_limit,
         wait=language_wait,
+        how_sure=findings.asks_how_sure(config.recognition.profile)
+        if how_sure is None
+        else how_sure,
         say=say,
     )
     library = Library(

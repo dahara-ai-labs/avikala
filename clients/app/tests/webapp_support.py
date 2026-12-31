@@ -167,6 +167,7 @@ def running(
     # A test waits for the letters, however loaded the machine, unless it is
     # about their coming late.
     language_wait: float = 60.0,
+    how_sure: bool | None = None,
     files_command: tuple[str, ...] = files.COMMAND,
     files_time_limit: float = downloads.TIME_LIMIT,
     samples: Path | None = None,
@@ -202,6 +203,7 @@ def running(
         language_command=language_command,
         language_time_limit=language_time_limit,
         language_wait=language_wait,
+        how_sure=how_sure,
         files_command=files_command,
         files_time_limit=files_time_limit,
         samples=samples or SAMPLES,

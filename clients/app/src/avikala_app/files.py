@@ -73,7 +73,7 @@ from avikala_app.content import (
     page_of,
     uncollected,
 )
-from avikala_app.findings import COUNTED
+from avikala_app.findings import COUNTED, UNSURE_CHECK
 from avikala_app.language import as_marked
 from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
@@ -722,9 +722,25 @@ def _parts(
 
 
 def _lined(finding: Finding) -> bool:
-    """Whether core's writer gives a finding a line by its part."""
+    """Whether core's writer gives a finding a line."""
     column = finding.check == COLUMN_CHECK and finding.kind == "doubtful"
-    return column or finding.check == LANGUAGE_CHECK
+    return column or finding.check in (LANGUAGE_CHECK, UNSURE_CHECK)
+
+
+def _of_no_part(result: Result) -> Mapping[int, str]:
+    """The lines, in core's own words, of the findings about a page or the whole
+    document, by page, 0 for the document; that of a document in Latin letters is
+    written apart."""
+    findings: dict[int, list[ResultFinding]] = {}
+    for one in result.findings:
+        if one.element is None and one.rule != LATIN_ONLY:
+            findings.setdefault(one.page or 0, []).append(one)
+    lines: dict[int, str] = {}
+    for page, of_it in findings.items():
+        # With no element to write, the writer gives those lines and no others.
+        written = to_markdown([], findings=of_it, checks=result.checks)
+        lines[page] = written.rstrip("\n")
+    return lines
 
 
 def _body(
@@ -740,13 +756,18 @@ def _body(
     answered: dict[str, str] = {}
     for one in done:
         if _lined(one.finding):
-            key = "" if one.finding.whole_document else one.finding.element or ""
+            found = one.finding
+            key = "" if found.whole_document else found.element or f"{found.page}"
             answered[key] = f"*{_ANSWERED[one.state]}.*"
     blocks: list[str] = []
     if _latin(result):
         blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
-        blocks.append(answered.get("", ""))
+    lines = dict(_of_no_part(result))
+    blocks.append(lines.pop(0, ""))
+    blocks.append(answered.get("", ""))
     for element, written in _parts(elements, result, links):
+        if written and (line := lines.pop(element.page, "")):
+            blocks += (line, answered.get(f"{element.page}", ""))
         blocks.append(written)
         failed = element.status is ElementStatus.FAILED
         # Where the writer says a failed part only in a comment, which is not

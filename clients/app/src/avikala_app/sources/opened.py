@@ -281,14 +281,33 @@ class Opened:
             return self._with(ready, code, count.result())
         count.add_done_callback(lambda late: self._counted_late(ready, code, late))
         facts = language.pending(code, self._letters.version)
-        return language.told(ready.marked, facts, self._choice, counting=True)
+        return self._tell(ready, facts, counting=True)
 
     def _with(
         self, ready: _Ready, code: str | None, facts: language.Facts | None
     ) -> language.Told:
         ran = facts is not None
         facts = facts or language.failed(code, self._letters.version)
-        return language.told(ready.marked, facts, self._choice, ran=ran)
+        return self._tell(ready, facts, ran=ran)
+
+    def _tell(
+        self,
+        ready: _Ready,
+        facts: language.Facts,
+        *,
+        ran: bool = True,
+        counting: bool = False,
+    ) -> language.Told:
+        # A result that is opened cannot be read again here.
+        return language.told(
+            ready.marked,
+            facts,
+            self._choice,
+            ran=ran,
+            counting=counting,
+            pages=len(ready.pages),
+            asked=self._letters.how_sure,
+        )
 
     def _counted_late(
         self,
@@ -361,6 +380,7 @@ class Opened:
             findings=self._marked(ready).counts(),
             checks=list(self._marked(ready).checks),
             caution=self._told.caution if ready and self._told else None,
+            unsure=self._told.unsure if ready and self._told else None,
         )
 
     async def document(self, since: int) -> Document:
@@ -384,6 +404,7 @@ class Opened:
             language=self._told.line if ready and self._told else None,
             asks=self._told.asks if ready and self._told else None,
             caution=self._told.caution if ready and self._told else None,
+            unsure=self._told.unsure if ready and self._told else None,
         )
 
     async def page(self, number: int) -> Page | None:

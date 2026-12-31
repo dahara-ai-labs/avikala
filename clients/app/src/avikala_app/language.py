@@ -78,6 +78,11 @@ _CAUTION = (
     "you named the language. No check reads the words: compare them with the page."
 )
 _FAILED = "It could not be run."
+_CAUTION_WITH_SURE = (
+    "The checks look for parts not read, at tables, at what the reader was not "
+    "sure of, and at the kind of letters if you named the language. No check reads "
+    "the words: compare them with the page."
+)
 _COUNTING = "Checking the letters…"
 
 WAIT = 1.0
@@ -261,10 +266,13 @@ class LanguageCheck:
         command: Sequence[str] = COMMAND,
         time_limit: float = TIME_LIMIT,
         wait: float = WAIT,
+        how_sure: bool = False,
         say: Callable[[str], None] = lambda line: None,
     ) -> None:
         self.version = version
         self.wait = wait
+        self.how_sure = how_sure
+        """Whether the reader asks how sure it was (``findings.asks_how_sure``)."""
         self._say = say
         self._process = DocumentProcess(command, time_limit=time_limit)
         self._one_at_a_time = asyncio.Lock()
@@ -322,6 +330,7 @@ class Told:
     line: NamedLanguage
     asks: Question | None = None
     caution: Caution | None = None
+    unsure: str | None = None
 
 
 def told(
@@ -331,10 +340,15 @@ def told(
     *,
     ran: bool = True,
     counting: bool = False,
+    pages: int = 1,
+    asked: bool = False,
+    again: bool = False,
 ) -> Told:
     """``marked``, what the other checks found, with what ``facts``, made for the
     language of ``choice``, say. ``ran``: whether the process gave them.
-    ``counting``: whether it is still to."""
+    ``counting``: whether it is still to. ``pages``: how many the document has.
+    ``asked``: whether the reader asks how sure it was. ``again``: whether the
+    document can be read again."""
     code = facts.language
     latin = choice is not None and choice.by == "remembered" and _all_latin(facts)
     if latin:
@@ -342,9 +356,11 @@ def told(
     if code is not None:
         marked = _with_language(marked, facts)
     line = named(choice, latin=latin)
+    unsure = _unsure_head(marked, pages)
     if counting:
         caution = Caution(head=_COUNTING, text="", counting=True)
-        return Told(marked, code, line, None, caution)
+        marked = _with_how_sure(marked, asked, again, helps=False)
+        return Told(marked, code, line, None, caution, unsure)
     asks = None
     open_ = choice is None or (not choice.says_something and choice.asked is None)
     # A result whose parse was given a language is not asked about.
@@ -357,8 +373,46 @@ def told(
     caution = None
     # Where the letters could not be counted, nothing more is claimed either.
     if other or mostly or not ran:
-        caution = Caution(head=_HEAD, text=_CAUTION)
-    return Told(marked, code, line, asks, caution)
+        text = _CAUTION_WITH_SURE if _sure_checked(marked) else _CAUTION
+        caution = Caution(head=_HEAD, text=text)
+    total_other = total - facts.letters.get(LATIN, 0)
+    helps = caution is not None or total_other >= LEAST_LETTERS
+    marked = _with_how_sure(marked, asked, again, helps=helps)
+    return Told(marked, code, line, asks, caution, unsure)
+
+
+def _sure_checked(marked: findings.Marked) -> bool:
+    return any(
+        one.id == findings.UNSURE_CHECK and one.state == "done" for one in marked.checks
+    )
+
+
+def _with_how_sure(
+    marked: findings.Marked, asked: bool, again: bool, *, helps: bool
+) -> findings.Marked:
+    """``marked``, with that how sure the reader was is not known, where the
+    reader asks it now and this reading does not hold it."""
+    if not asked or any(one.id == findings.UNSURE_CHECK for one in marked.checks):
+        return marked
+    return replace(marked, checks=[*marked.checks, findings.not_asked(again, helps)])
+
+
+def _unsure_head(marked: findings.Marked, pages: int) -> str | None:
+    """What stands as the headline where the reader was not sure of much of a page
+    or of the document."""
+    mostly = [one for one in marked.findings if one.much]
+    if not mostly:
+        return None
+    numbers = sorted({one.page for one in mostly})
+    if any(one.whole_document for one in mostly):
+        what = "this document"
+    elif pages == 1:
+        what = "this page"
+    elif len(numbers) == 1:
+        what = f"page {numbers[0]}"
+    else:
+        what = f"{len(numbers)} pages"
+    return f"The reader was not sure of much of {what}"
 
 
 def _all_latin(facts: Facts) -> bool:
@@ -388,8 +442,16 @@ def _place(finding: Finding) -> tuple[int, int, int, int, int]:
 
 def _with_language(marked: findings.Marked, facts: Facts) -> findings.Marked:
     """``marked`` with the findings and check of ``facts`` in place of any it has
-    of a language, so that nothing is marked twice."""
-    others = [one for one in marked.findings if one.check != LANGUAGE_CHECK]
+    of a language, so that nothing is marked twice: a part in other letters is not
+    also marked as one the reader was not sure of."""
+    lettered = {one.element for one in facts.findings if one.element is not None}
+    others = [
+        one
+        for one in marked.findings
+        if one.check != LANGUAGE_CHECK
+        # One about a page or the document names no element, and stays.
+        and not (one.check == findings.UNSURE_CHECK and one.element in lettered)
+    ]
     checks = [one for one in marked.checks if one.id != LANGUAGE_CHECK]
     if facts.check is not None:
         checks.append(facts.check)
@@ -453,7 +515,17 @@ def as_marked(
         for one in checks
         if one.id == LANGUAGE_CHECK
     )
-    others = (one for one in result.findings if one.check != LANGUAGE_CHECK)
+    lettered = {
+        one.element
+        for one in marks
+        if one.check == LANGUAGE_CHECK and one.element is not None
+    }
+    others = (
+        one
+        for one in result.findings
+        if one.check != LANGUAGE_CHECK
+        and not (one.check == findings.UNSURE_CHECK and one.element in lettered)
+    )
     rest = (one for one in result.checks if one.id != LANGUAGE_CHECK)
     return result.model_copy(
         update={"findings": (*others, *found), "checks": (*rest, *ran)}

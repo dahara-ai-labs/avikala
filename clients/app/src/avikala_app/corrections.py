@@ -46,9 +46,8 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from avikala.pipeline.figure_lines import LANGUAGE_CHECK
 from avikala_app.content import text_block
-from avikala_app.corrected import may_be_found_again
+from avikala_app.corrected import WITH_THE_LANGUAGE, may_be_found_again
 from avikala_app.keep import Keep, NotKeptError
 from avikala_app.shapes import (
     AddedRow,
@@ -934,13 +933,13 @@ def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Liste
     apart = _changed_in_part(read, entries) | corrections.gone(read, file.revision)
     # Where no table was changed, the check of tables gives no mark of its own: an
     # answer to one that is not there is of a change that was taken back. A mark
-    # of the language that is not there is of one that was named before.
+    # that goes with a language and is not there is of one named before.
     tables = any(_of_a_table(entry) for entry in entries)
     apart |= {
         one
         for one in set(looked)
         - {mark.id for page in read.pages for mark in page.findings}
-        if not tables or one.startswith(f"{LANGUAGE_CHECK}-")
+        if not tables or one.startswith(tuple(f"{name}-" for name in WITH_THE_LANGUAGE))
     }
     left = sum(finding not in apart for finding in looked)
     answered = Answered(changed=len(entries) - len(looked), left=left)

@@ -29,9 +29,8 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from avikala.pipeline.figure_files import MANIFEST
-from avikala.pipeline.figure_lines import LANGUAGE_CHECK
 from avikala_app import files, taken_pictures
-from avikala_app.corrected import Entry
+from avikala_app.corrected import WITH_THE_LANGUAGE, Entry
 from avikala_app.corrections import Corrections, RefusedError
 from avikala_app.processes import Answer, DocumentProcess, DocumentProcessError
 from avikala_app.shapes import (
@@ -541,13 +540,13 @@ class Downloads:
 
 def _gone(read: AsRead, entries: Sequence[Entry], found: Checked) -> frozenset[str]:
     """The answered marks that are no more: neither one of what was read that
-    still stands, nor one that the check gives now. One of the language is not
-    among them: it comes back where that language is named again."""
+    still stands, nor one that the check gives now. One that goes with a language
+    is not among them: it comes back where another is named."""
     answered = {
         one.finding
         for one in entries
         if isinstance(one, LookedAt)
-        and not one.finding.startswith(f"{LANGUAGE_CHECK}-")
+        and not one.finding.startswith(tuple(f"{one_}-" for one_ in WITH_THE_LANGUAGE))
     }
     if not answered:
         return frozenset()

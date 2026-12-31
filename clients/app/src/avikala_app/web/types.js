@@ -61,6 +61,10 @@
  * @property {"done" | "incomplete" | "could_not_run"} state
  * @property {string} [why]
  * @property {Unjudged[]} [unjudged] In a document, not in the list of them.
+ * @property {true} [quiet] Listed among what was not checked, and not said as a
+ *   check that failed.
+ * @property {true} [again] Of a quiet one: reading the document again would have
+ *   it checked.
  *
  * @typedef {object} Caution What stands where "No problem found" would promise
  *   too much.
@@ -112,6 +116,8 @@
  * @property {NamedLanguage} [language] Absent for a sample.
  * @property {Question} [asks]
  * @property {Caution} [caution]
+ * @property {string} [unsure] The headline while something is marked, where the
+ *   reader was not sure of much of a page or of the document.
  *
  * @typedef {object} Listed One document of `GET /api/documents`.
  * @property {string} id
@@ -132,6 +138,8 @@
  * @property {true} [earlier] Changes of an earlier reading are not on this one,
  *   and their list has not been closed.
  * @property {Caution} [caution]
+ * @property {string} [unsure] The headline while something is marked, where the
+ *   reader was not sure of much of a page or of the document.
  *
  * @typedef {{ text: string } | { math: string }} Run
  *
@@ -196,6 +204,8 @@
  * @property {string} [expected]
  * @property {true} [missing_above] A row may be missing above the first of `rows`.
  * @property {true} [whole_document] About every page, and listed on the first.
+ * @property {true} [much] It says that much of a page, or of the document, is
+ *   unsure.
  * @property {number} [missing_after] A column of the table may be missing after this
  *   one, 0 before the first.
  *
