@@ -80,6 +80,21 @@ _COMPLEX = {
 }
 _RIGHT_TO_LEFT = frozenset({"Arabic", "Hebrew", "Syriac", "Thaana"})
 
+# From how many columns a table is set smaller, and with what style.
+_WIDE, _WIDER = 8, 14
+# Of a column, in characters, as its width is shared out.
+_NARROWEST, _WIDEST = 3, 40
+
+# On each table itself too: not every reader draws those of a table's style.
+_BORDERS = (
+    "<w:tblBorders>"
+    + "".join(
+        f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="999999"/>'
+        for side in ("top", "left", "bottom", "right", "insideH", "insideV")
+    )
+    + "</w:tblBorders>"
+)
+
 _XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -315,13 +330,16 @@ class _Writer:
             self._too_wide(table)
             return
         out = self._package.text
-        width = _TEXT_WIDTH // columns
+        widths = _column_widths(table)
+        style = "Cell"
+        if columns >= _WIDE:
+            style = "CellSmallest" if columns >= _WIDER else "CellSmall"
         if table.caption:
             out(self._paragraph(table.caption, "Caption"))
         out(
             '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/>'
-            '<w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid>'
-            + f'<w:gridCol w:w="{width}"/>' * columns
+            f'<w:tblW w:w="5000" w:type="pct"/>{_BORDERS}</w:tblPr><w:tblGrid>'
+            + "".join(f'<w:gridCol w:w="{width}"/>' for width in widths)
             + "</w:tblGrid>"
         )
         for number in range(table.row_count):
@@ -331,14 +349,16 @@ class _Writer:
             while column < columns:
                 cell = table.at(number, column)
                 if cell is None:
-                    row.append(_cell("<w:p/>", width, 1, ""))
+                    row.append(_cell("<w:p/>", widths[column], 1, ""))
                     column += 1
                     continue
                 if (cell.row, cell.column) == (number, column):
                     merge = "restart" if cell.row_span > 1 else ""
-                    inner = self._cell_text(cell, header=cell.header or number < head)
+                    header = cell.header or number < head
+                    inner = self._cell_text(cell, style, header=header)
                 else:  # Under a cell that runs down from above.
                     merge, inner = "continue", "<w:p/>"
+                width = sum(widths[column : column + cell.column_span])
                 row.append(_cell(inner, width, cell.column_span, merge))
                 column = cell.column + cell.column_span
             row.append("</w:tr>")
@@ -346,7 +366,7 @@ class _Writer:
         # Or two tables one after another would be one.
         out("</w:tbl><w:p/>")
 
-    def _cell_text(self, cell: Cell, *, header: bool) -> str:
+    def _cell_text(self, cell: Cell, style: str, *, header: bool) -> str:
         if not cell.parts:
             runs = self._runs(cell.text, bold=header)
         else:
@@ -360,7 +380,7 @@ class _Writer:
                 )
                 for part in cell.parts
             )
-        return _wrapped(runs, "Cell", right_to_left=content.is_right_to_left(cell.text))
+        return _wrapped(runs, style, right_to_left=content.is_right_to_left(cell.text))
 
     def _too_wide(self, table: Table) -> None:
         rows = [
@@ -401,6 +421,17 @@ class _Writer:
         )
 
 
+def _column_widths(table: Table) -> list[int]:
+    """The width of the text shared out among the columns by the longest line
+    of each, so that a column of long figures is not as narrow as one of marks."""
+    longest = [_NARROWEST] * table.column_count
+    for cell in table.cells:
+        if cell.column_span == 1:
+            length = max(map(len, cell.text.split("\n")))
+            longest[cell.column] = max(longest[cell.column], min(length, _WIDEST))
+    return [_TEXT_WIDTH * length // sum(longest) for length in longest]
+
+
 def _scripts_of(text: str) -> list[str | None]:
     """The script of each character of ``text``: one of no script takes that of
     what is before it, and at the start that of what comes first."""
@@ -429,7 +460,7 @@ def _wrapped(runs: str, style: str, *, right_to_left: bool, numbering: str = "")
 
 
 def _cell(inner: str, width: int, span: int, merge: str) -> str:
-    properties = f'<w:tcW w:w="{width * span}" w:type="dxa"/>'
+    properties = f'<w:tcW w:w="{width}" w:type="dxa"/>'
     if span > 1:
         properties += f'<w:gridSpan w:val="{span}"/>'
     if merge == "restart":
@@ -491,10 +522,6 @@ def _styles(language: str | None) -> str:
         )
         for level, size in enumerate((18, 14, 12, 11, 11, 11), start=1)
     )
-    borders = "".join(
-        f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="999999"/>'
-        for side in ("top", "left", "bottom", "right", "insideH", "insideV")
-    )
     page_label = (
         '<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" '
         'w:color="BBBBBB"/></w:pBdr><w:spacing w:before="240"/>'
@@ -530,8 +557,10 @@ def _styles(language: str | None) -> str:
         + _style("Code", "Code", run=f"{_MONOSPACED}{_size(9.5)}")
         + _style("Formula", "Formula", run=f"{_MONOSPACED}{_size(10)}")
         + _style("Cell", "Table text", paragraph=cell, run=_size(10))
+        + _style("CellSmall", "Table text small", paragraph=cell, run=_size(8))
+        + _style("CellSmallest", "Table text smallest", paragraph=cell, run=_size(6.5))
         + '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/>'
-        f"<w:tblPr><w:tblBorders>{borders}</w:tblBorders>"
+        f"<w:tblPr>{_BORDERS}"
         '<w:tblCellMar><w:left w:w="80" w:type="dxa"/>'
         '<w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>'
         "</w:styles>"

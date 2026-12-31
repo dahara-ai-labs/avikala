@@ -3,13 +3,16 @@
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
 (C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
 the tables of a result, ``tables`` writes them as an Excel file or CSV files,
-``models fetch`` downloads the layout model's weights alone, and ``app`` opens
-the app of ``avikala-app`` where that is installed (C309); where it is not,
-the help does not list it.
+``export`` writes a result's document as an HTML file or a Word file, ``models
+fetch`` downloads the layout model's weights alone, and ``app`` opens the app of
+``avikala-app`` where that is installed (C309); where it is not, the help does
+not list it.
 
 With ``--figures`` it also saves each figure as a picture (``figure_files``),
 which the Markdown file then links. The result and the Markdown are written
 before the pictures, so that nothing that goes wrong with one costs the parse.
+With ``--html`` and ``--docx`` it writes the document as such a file, with the
+pictures in it (``document_command``).
 
 ``parse`` is configured by flags and ``AVIKALA_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Given
@@ -20,7 +23,7 @@ not be saved, 1 for a failed parse or a command that could not run, 2 for a
 wrong command line or variable, and 130 if it was stopped with Ctrl-C.
 ``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
 3 with findings, 1 if it could not be made and 2 for a wrong command line.
-``tables`` and ``models fetch`` exit with 0, 1 or 2.
+``tables``, ``export`` and ``models fetch`` exit with 0, 1 or 2.
 """
 
 import argparse
@@ -49,7 +52,7 @@ from avikala.engine import EngineError, EngineTimeoutError
 from avikala.local import engine, setup
 from avikala.local.engine import Local, LocalEngineError
 from avikala.old_settings import old_settings_line
-from avikala.pipeline import export_command, models
+from avikala.pipeline import document_command, export_command, models
 from avikala.pipeline.config import Shape
 from avikala.pipeline.documents import MAX_DOCUMENT_BYTES, DocumentError
 from avikala.pipeline.export import ExportError
@@ -216,6 +219,20 @@ def _parser(local: Local) -> argparse.ArgumentParser:
     tables.add_argument("result", type=Path, help="a result, as parse writes it")
     export_command.add_arguments(tables)
     tables.set_defaults(run=_tables, parser=tables)
+
+    export = commands.add_parser(
+        "export",
+        help="write a result as an HTML file or a Word file",
+        description="Write the document of a result as one HTML file, a Word file "
+        "or both. A figure's picture is not in a result, so it has its line alone; "
+        "parse, which reads the document, puts the pictures in.",
+        epilog="Exit status: 0 written, 1 it could not be written, 2 a wrong "
+        "command line.",
+        allow_abbrev=False,
+    )
+    export.add_argument("result", type=Path, help="a result, as parse writes it")
+    document_command.add_arguments(export)
+    export.set_defaults(run=_export, parser=export)
     # For the help alone: `main` hands the command's arguments to the app, which
     # reads them itself. An installation without the app, which runs from a
     # checkout, does not list it.
@@ -293,6 +310,7 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         "is 3 if a picture or their list cannot be saved",
     )
     export_command.add_arguments(parse)
+    document_command.add_arguments(parse)
     # Of the document, as the files are: no variable stands for it.
     parse.add_argument(
         "--language",
@@ -359,6 +377,25 @@ def _tables(
     try:
         export_command.write(arguments, result, _say)
     except (ExportError, OSError) as error:
+        _say(f"avikala: {error}")
+        return 1
+    return 0
+
+
+def _export(
+    arguments: argparse.Namespace, transport: httpx.BaseTransport | None
+) -> int:
+    parser: argparse.ArgumentParser = arguments.parser
+    if arguments.html is None and arguments.docx is None:
+        parser.error("give --html FILE.html, --docx FILE.docx or both")
+    document_command.check_arguments(arguments, parser)
+    if (result := _saved_result(arguments.result)) is None:
+        return 1
+    try:
+        document_command.write(
+            document_command.asked(arguments), result, title=arguments.result.stem
+        )
+    except ExportError as error:
         _say(f"avikala: {error}")
         return 1
     return 0
@@ -599,6 +636,7 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     if why := export_command.cannot_write(arguments, arguments.parser):
         _say(f"avikala: {why}")
         return 1
+    document_command.check_arguments(arguments, arguments.parser)
     language: Language | None = arguments.language
     if language is not None and (note := not_usable_note(language)):
         _say(f"avikala: {note}")
@@ -623,8 +661,18 @@ def _check_outputs(arguments: argparse.Namespace, options: Options) -> bool:
     ):
         error("--output and --markdown name the same file")
     written = (("--output", arguments.output), ("--markdown", arguments.markdown))
+    documents = (("--html", arguments.html), ("--docx", arguments.docx))
     tables, folder = arguments.tables, arguments.tables_csv
-    # The tables are written last, over whatever stands where they go.
+    # The tables and the HTML and Word files are written last, over whatever
+    # stands where they go.
+    for flag, path in documents:
+        for other, taken in written:
+            if path is not None and taken is not None and _name_one_file(taken, path):
+                error(f"{other} and {flag} name the same file")
+        if path is None or folder is None:
+            continue
+        if export_command.is_in_the_way(path, folder):
+            error(f"{flag}: it is the folder of --tables-csv, or a file in it")
     for flag, path in written:
         if path is None:
             continue
@@ -647,7 +695,7 @@ def _check_outputs(arguments: argparse.Namespace, options: Options) -> bool:
         arguments.parser.error(
             "--figures: a single-stage pipeline detects no layout, and so no figure"
         )
-    for flag, path in (*written, ("--tables", tables)):
+    for flag, path in (*written, ("--tables", tables), *documents):
         if path is not None and is_in_the_way(path, arguments.figures):
             arguments.parser.error(
                 f"{flag}: it is the folder of --figures, or a file that "
@@ -864,8 +912,28 @@ def _write(
         if arguments.markdown is not None:
             arguments.markdown.write_bytes(result.markdown.encode())
         complete = _save_figures(arguments, options, document, result)
-    # Last, so that tables that cannot be written leave the result.
-    export_command.write(arguments, result, _say)
+    # Last, so that files that cannot be written leave the result.
+    failures: list[str] = []
+    try:
+        export_command.write(arguments, result, _say)
+    except (ExportError, OSError) as error:
+        failures.append(str(error))
+    if isinstance(document, bytes):
+        language: Language | None = arguments.language
+        try:
+            complete &= document_command.write_with_pictures(
+                document_command.asked(arguments),
+                result,
+                document,
+                _say,
+                title=arguments.file.stem,
+                language=None if language is None else language.codes[0],
+                config=options.config.documents,
+            )
+        except ExportError as error:
+            failures.append(str(error))
+    if failures:
+        raise ExportError("; ".join(failures))
     return complete
 
 

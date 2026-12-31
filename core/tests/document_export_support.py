@@ -51,6 +51,7 @@ def result_of(
     *elements: dict[str, object],
     pages: int = 1,
     findings: Iterable[dict[str, object]] = (),
+    checks: Iterable[dict[str, object]] = (),
 ) -> Result:
     """A result of those elements, read in the order given."""
     for order, one in enumerate(elements):
@@ -66,6 +67,7 @@ def result_of(
                 "markdown": "",
                 "elements": list(elements),
                 "findings": list(findings),
+                "checks": list(checks),
             }
         )
     )

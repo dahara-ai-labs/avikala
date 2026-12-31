@@ -1,4 +1,6 @@
-# Tables to Excel and CSV
+# Export to Excel, CSV, HTML and Word
+
+The tables of a result as a spreadsheet, below, or [the whole document as an HTML file or a Word file](#the-whole-document-as-html-or-word).
 
 The tables of a result go into a spreadsheet with merged cells kept, and beside them a list of where each table is and what the [check](table-check.md) found in it. It is made from a finished result, so it needs no engine.
 
@@ -117,3 +119,52 @@ Both take a `Result`, or a list of `SheetTable`s of the caller's own, and:
 | `notes` | What the caller says of the whole file, such as that a page was not read: at the top of the first sheet, or in `notes.csv`. |
 
 A finding counts rows as the tables are written, added ones among them, and its `status`, where any finding has one, is written in a column of its own. `ExportError` is raised for what cannot be written. `block` on a `SheetTable`, a finding and a correction tells apart several tables of one element.
+
+## The whole document as HTML or Word
+
+```sh
+avikala parse document.pdf --output result.json --html document.html --docx document.docx
+avikala export result.json --html document.html --docx document.docx
+```
+
+`parse` reads the document, so it puts the pictures of its figures into the files. A result holds no pictures, so a file made by `export` has each figure's line and no picture. Neither needs a further package.
+
+**Both say what the Markdown says**, in its order: the headings, lists, tables, captions, footnotes and code, and its lines for [what was not read or is in doubt](pipeline.md#figures-in-the-markdown). A part that failed, which the Markdown says in a comment only, is said in words. Running headers are written once and page numbers are left out, as there. A quiet line names each page where it begins. `--page-breaks` also starts each page of the document on a new page, in print for HTML.
+
+| | HTML | Word |
+|---|---|---|
+| The file | One file, which needs no connection. It has no script and no link, and its content security policy lets it load nothing. | A `.docx` with no field, no macro and no relation to anything outside it. |
+| Tables | Merged cells, header cells, the caption. On paper a row is not cut in two, and the heading rows are printed again on each page. | Merged cells, the caption, heading rows repeated on each page. A table of more than 63 columns, which Word does not open, is given as lines of text under a line that says so. |
+| Pictures | Inside the file, each with a description. | The same. |
+| Footnotes | After their page's text, with their markers, as in the Markdown. | The same, not as footnotes of Word's: where on the page a note was referred to is not known. |
+| Formulas | Their LaTeX, not typeset. | The same. |
+| Other scripts | The reader's browser chooses the fonts, and each block takes its direction from its first letter. | Each run in a script such as Devanagari, Bengali or Arabic is marked for Word's font for it and names one that Windows has; a paragraph read from the right is marked so. |
+
+A table is set in smaller type from eight columns on. **Right-to-left tables are not mirrored:** column 1 is at the left.
+
+**What was tried, and what was not.** The HTML was looked at in one browser, Chromium, on a light screen, a dark one and printed to PDF, with Hindi, Bengali and Arabic text. The Word files were opened by `python-docx` and by macOS's own `textutil` and Quick Look; **none was opened in Microsoft Word or LibreOffice.**
+
+**Safety and limits.** The text of a document is untrusted: it is escaped, never markup, and nothing of it becomes a link or an address that is followed. A character that is not seen or that reorders the text is written by its number, as in the Markdown. A document of more than 100,000 elements or 20 million characters is refused. Tables are laid out up to 250,000 cells together, counted as rows times columns, and past that, or past the limits of one table above, a table is given as its lines of text.
+
+From Python:
+
+```python
+from avikala.pipeline.export_docx import to_docx
+from avikala.pipeline.export_html import to_html
+
+page = to_html(result)  # bytes
+word = to_docx(result, pictures={"p1-3": png_bytes}, title="Report", language="hi")
+```
+
+Both take a `Result`, or its elements, and:
+
+| Argument | |
+|---|---|
+| `findings`, `checks` | Those of the result where none are given; they say which parts the file names as in doubt. |
+| `pictures` | A mapping from an element's ID to a PNG or JPEG. Each shown figure is asked for once, as it is written. |
+| `notes`, `after` | Plain text to say at the top of the file, and under an element, by its ID. |
+| `title`, `language` | The file's title, and a language tag such as `hi`. |
+| `page_breaks`, `page_labels` | Each page of the document on a new page (off), and the line that names it (on). |
+| `max_bytes` | The most the file may have. |
+
+`ExportError` is raised for more than a file takes, `ValueError` for a picture or a language that cannot be taken, and `refusal(result)` says beforehand, without reading a table, why a file cannot be made.
