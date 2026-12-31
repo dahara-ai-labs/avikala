@@ -19,9 +19,9 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.vectorstores import InMemoryVectorStore
 
-from langchain_avikala import AvikalaLoader, _details
+from langchain_avikala import _details
 from langchain_avikala._details import Stated
-from langchain_avikala._pieces import Mode, pieces
+from langchain_avikala._pieces import Mode, not_read, pieces
 from langchain_support import MODES, element, result_of
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -74,6 +74,19 @@ def _found(store: str, given: list[Document], *wanted: object) -> list[set[str]]
     return [set(found) for found in json.loads(ran.stdout)]
 
 
+def _unread(mode: Mode, *, dates: bool = False) -> Document:
+    """The piece of a document that was not read, made here as the loader makes
+    it, since the loader reads on a Mac alone."""
+    return not_read(
+        source="unread.pdf",
+        sha=None,
+        mode=mode,
+        code="cannot_open",
+        reason="the file cannot be opened",
+        dates=dates,
+    )
+
+
 @pytest.fixture(scope="module")
 def given() -> list[Document]:
     """Ten documents of four pages, and one that was not read, in the middle: so
@@ -90,7 +103,7 @@ def given() -> list[Document]:
             pages=4,
         )
         of_all += pieces(read, source=f"{number}.pdf", sha=f"{number:064}", mode="page")
-    unread = AvikalaLoader("unread.pdf", on_error="mark").load()
+    unread = [_unread("page")]
     return [*of_all[:20], *unread, *of_all[20:]]
 
 
@@ -204,7 +217,7 @@ def dated(request: pytest.FixtureRequest) -> list[Document]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(_details, "find_details", broken)
         lost = _dated(mode, "lost", "Signed 2026-05-01.")
-    unread = AvikalaLoader("unread.pdf", mode=mode, on_error="mark", dates=True).load()
+    unread = [_unread(mode, dates=True)]
     return [
         # Its first page has no date of its own.
         *_dated(mode, "inside", "Payment terms.", "Signed 2026-03-12."),
