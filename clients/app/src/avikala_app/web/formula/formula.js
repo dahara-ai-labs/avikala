@@ -43,6 +43,9 @@ const load = () => {
   return loading;
 };
 
+/** Whether the library that draws formulas could not be loaded. */
+export const formulasMissing = () => temml === null;
+
 /**
  * Draw the formulas in `root` that are not drawn yet. Where Temml is not there yet,
  * what will have loaded it is returned, to be drawn again then.

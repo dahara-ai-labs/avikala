@@ -28,6 +28,7 @@ from findings_support import (
     answered,
     change,
     corrected,
+    kept,
     looked_at,
     opened_document,
     put,
@@ -1282,3 +1283,16 @@ def test_what_is_not_seen_is_shown_in_each_file_and_in_one_form_each(
         assert "\u1820\u180e\u1820\u200f" in held
         assert "\u2060" not in held
         assert "\ufeff" not in held
+
+
+def test_what_is_said_of_the_files_says_of_which_moment_it_is() -> None:
+    with running() as app:
+        before = offered(app, "delivery")
+        kept_at = kept(app, "delivery")
+        status, said = put(app, corrected(app, document="delivery"), "delivery")
+        after = offered(app, "delivery")
+
+    assert status == 200, said
+    assert before["result"] == kept_at["result"]
+    assert before["revision"] == kept_at["revision"]
+    assert after["revision"] == before["revision"] + 1

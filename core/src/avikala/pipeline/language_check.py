@@ -87,9 +87,9 @@ def without_markup(text: str) -> str:
     return html.unescape(_MARKUP.sub(" ", text))
 
 
-def _letters(element: Element) -> Counter[str]:
+def letters_of(element: Element) -> Counter[str]:
     """The letters of what was read of ``element``, by script; none of an element
-    that is not looked at."""
+    that the check does not look at."""
     if (
         element.status is ElementStatus.FAILED
         or element.type in (ElementType.FORMULA, ElementType.FIGURE)
@@ -158,7 +158,7 @@ def check_language(
     found: list[Finding] = []
     everything: Counter[str] = Counter()
     for element in sorted(elements, key=lambda element: element.reading_order):
-        letters = _letters(element)
+        letters = letters_of(element)
         everything.update(letters)
         if finding := _of_part(element, letters, language):
             found.append(finding)

@@ -1,6 +1,6 @@
-"""The languages a person can name for a document (#265), in one table: English
-and the 22 languages of the Eighth Schedule of the Constitution of India, each
-with the scripts it is written in.
+"""The languages a person can name for a document (#265), in one table: English,
+the 22 languages of the Eighth Schedule of the Constitution of India and
+Kokborok, each with the scripts it is written in.
 
 Naming a language chooses no recogniser. It lets a part that came back in
 another script be said to be doubtful (``language_check``).
@@ -92,6 +92,14 @@ LANGUAGES = (
         codes=("ks", "kas"),
         own_names=("کٲشُر", "कॉशुर"),
         scripts=("Arabic", "Devanagari"),
+    ),
+    # The names as Glottolog (kokb1239) and Wikipedia give them.
+    Language(
+        name="Kokborok",
+        codes=("trp",),
+        own_names=("ককবরক",),
+        scripts=("Bengali", LATIN),
+        also=("Kok Borok", "Tripuri", "Tiprakok"),
     ),
     Language(
         name="Konkani",

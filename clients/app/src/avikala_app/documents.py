@@ -8,16 +8,20 @@ import asyncio
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping
 
+from pydantic import ValidationError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from avikala_app import language
 from avikala_app.corrections import Corrections, held_back, listed_with
 from avikala_app.keep import NotKeptError
 from avikala_app.shapes import (
+    Chosen,
     Documents,
     Error,
     HeldBack,
+    Languages,
     Listed,
     Shape,
     Taken,
@@ -31,9 +35,12 @@ from avikala_app.sources.library import (
     RefusedError,
     StaleError,
 )
+from avikala_app.sources.opened import Opened
 
 # Wider than any page is drawn (the pipeline's long side), so any more is a mistake.
 _MAX_WIDTH = 10_000
+# A choice of a language is a few characters.
+_MAX_CHOSEN = 1024
 
 
 def _answer(shape: Shape) -> Response:
@@ -71,17 +78,88 @@ def _length(request: Request) -> int | None:
     return int(value) if value.isascii() and value.isdigit() else None
 
 
+async def _chosen(request: Request) -> language.Choice | None:
+    """What the request says of a language; ``None`` where it is not that."""
+    received = bytearray()
+    async for chunk in request.stream():
+        received += chunk
+        if len(received) > _MAX_CHOSEN:
+            return None
+    try:
+        said = Chosen.model_validate_json(bytes(received), strict=True)
+        return language.made_at_the_document(said)
+    except (ValidationError, ValueError):
+        return None
+
+
+def _not_chosen() -> Response:
+    return JSONResponse({"error": "that names no language"}, 422)
+
+
+def _languages(sources: Mapping[str, Source], library: Library) -> list[Route]:
+    """The calls about languages: what can be named, and what is named."""
+
+    async def listed(request: Request) -> Response:
+        last = library.last_chosen()
+        chosen = None
+        if last is not None:
+            chosen = Chosen(
+                language=last.language, several=True if last.several else None
+            )
+        return _answer(Languages(languages=language.entries(), last=chosen))
+
+    async def keep_last(request: Request) -> Response:
+        choice = await _chosen(request)
+        if choice is None:
+            return _not_chosen()
+        try:
+            library.keep_last(choice)
+        except NotKeptError as error:
+            return JSONResponse({"error": str(error)}, 507)
+        return Response(status_code=204)
+
+    async def choose(request: Request) -> Response:
+        source = sources.get(request.path_params["document"])
+        if not isinstance(source, Kept | Opened):
+            return _missing()
+        choice = await _chosen(request)
+        if choice is None:
+            return _not_chosen()
+        try:
+            if isinstance(source, Opened):
+                await source.choose(choice)
+            else:
+                await library.choose(source, choice)
+        except KeyError:
+            return _missing()
+        except ElsewhereError:
+            return _elsewhere()
+        except NotKeptError as error:
+            return JSONResponse({"error": str(error)}, 507)
+        return Response(status_code=204)
+
+    return [
+        Route("/api/languages", listed),
+        Route("/api/languages", keep_last, methods=["PUT"]),
+        Route("/api/documents/{document}/language", choose, methods=["PUT"]),
+    ]
+
+
 def _changes(library: Library, corrections: Corrections) -> list[Route]:
     """The calls that change what is kept."""
 
     async def take(request: Request) -> Response:
         given = request.headers.get("x-document-name", "")
         name = urllib.parse.unquote(given, errors="replace")[:MAX_NAME] or "document"
+        said = language.as_given(
+            request.headers.get("x-document-language"),
+            request.headers.get("x-document-language-remembered") == "1",
+        )
         # The documents of which the page holds a change that is not saved.
         unsaved = frozenset(request.headers.get("x-document-unsaved", "").split(","))
         try:
             id_ = await library.take(
-                request.stream(), name, _length(request), unsaved=unsaved
+                request.stream(), name, _length(request), unsaved=unsaved, said=said
             )
         except RefusedError as refused:
             return _not_taken(refused.status, refused.error)
@@ -241,4 +319,5 @@ def routes(
         Route(one + "/pages/{number}", page),
         Route(one + "/pages/{number}/image", picture),
         *_changes(library, corrections),
+        *_languages(sources, library),
     ]

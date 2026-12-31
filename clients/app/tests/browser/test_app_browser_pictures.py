@@ -273,11 +273,15 @@ def test_a_picture_that_cannot_be_taken_is_said_at_the_picture(
         )
 
 
-def _take_away(page: Page, row: str) -> tuple[str, list[str]]:
-    """The file that a row of the download screen gives: its name, and what the
+# The second button of the row of the Markdown.
+_WITH_PICTURES = "With pictures of the Markdown, in a zip"
+
+
+def _take_away(page: Page, button: str) -> tuple[str, list[str]]:
+    """The file that a button of the download screen gives: its name, and what the
     zip holds."""
     with page.expect_download() as taken:
-        page.get_by_role("button", name=f"Download {row}", exact=True).click()
+        page.get_by_role("button", name=button, exact=True).click()
     with zipfile.ZipFile(taken.value.path()) as held:
         return taken.value.suggested_filename, sorted(held.namelist())
 
@@ -295,14 +299,14 @@ def test_the_pictures_are_taken_away_from_the_download_screen(
         expect(row).to_contain_text("3 pictures, cut from the pages, in one zip.")
         names = [f"p1-{one}.png" for one in (1, 3, 5)]
 
-        assert _take_away(page, "Pictures") == (
+        assert _take_away(page, "Download Pictures") == (
             "certificate (pictures).zip",
             ["figures.json", *names],
         )
         expect(screen.locator(".saved")).to_have_text(
             "Downloaded certificate (pictures).zip."
         )
-        assert _take_away(page, "Markdown with pictures") == (
+        assert _take_away(page, _WITH_PICTURES) == (
             "certificate (with pictures).zip",
             [
                 "certificate.md",
@@ -323,7 +327,7 @@ def test_the_screen_says_what_a_zip_of_pictures_leaves_out(
     with running(opened=certificate(tmp_path, pages=4)) as app:
         page = _open(tab, app)
         page.get_by_role("button", name="Download", exact=True).click()
-        _, held = _take_away(page, "Pictures")
+        _, held = _take_away(page, "Download Pictures")
         saved = len(held) - 1
         assert 0 < saved < 12
         expect(page.get_by_role("dialog").locator(".saved")).to_have_text(
@@ -390,7 +394,7 @@ def test_a_certificate_is_read_its_pictures_taken_and_its_words_put_right(
 
         page.get_by_role("button", name="Download", exact=True).click()
         screen = page.get_by_role("dialog")
-        name = "Download Markdown with pictures"
+        name = _WITH_PICTURES
         with page.expect_download() as taken:
             screen.get_by_role("button", name=name, exact=True).click()
         with zipfile.ZipFile(taken.value.path()) as held:

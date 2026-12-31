@@ -61,6 +61,34 @@
  * @property {"done" | "incomplete" | "could_not_run"} state
  * @property {string} [why]
  * @property {Unjudged[]} [unjudged] In a document, not in the list of them.
+ * @property {true} [quiet] Listed among what was not checked, and not said as a
+ *   check that failed.
+ * @property {true} [again] Of a quiet one: reading the document again would have
+ *   it checked.
+ *
+ * @typedef {object} Caution What stands where "No problem found" would promise
+ *   too much.
+ * @property {string} head
+ * @property {string} text
+ * @property {true} [counting] The letters are still being counted: the app is
+ *   asked again.
+ *
+ * @typedef {object} NamedLanguage What the line of a document's language says.
+ * @property {string} [code]
+ * @property {string} [name] In English.
+ * @property {string} [own] What it calls itself, where it is written otherwise.
+ * @property {string} [note] What is to be known of one that cannot be read well.
+ * @property {true} [several] In more than one language.
+ * @property {true} [waiting] Chosen, and not yet the document's: what was typed
+ *   is on its way to the disk. The page alone says it.
+ * @property {true} [latin] A remembered language was taken not to be this
+ *   document's, as nearly all of it is in Latin letters.
+ *
+ * @typedef {object} Question That the text is in two kinds of letters and no
+ *   language is named.
+ * @property {string[]} scripts The one with the most letters first.
+ * @property {string[]} languages The codes of those to offer.
+ * @property {string[]} likely The first of each script.
  *
  * @typedef {object} DocumentShape `GET /api/documents/{id}`.
  * @property {string} id
@@ -87,6 +115,11 @@
  * @property {DocumentPage[]} pages
  * @property {Counts} findings
  * @property {Check[]} checks
+ * @property {NamedLanguage} [language] Absent for a sample.
+ * @property {Question} [asks]
+ * @property {Caution} [caution]
+ * @property {string} [unsure] The headline while something is marked, where the
+ *   reader was not sure of much of a page or of the document.
  *
  * @typedef {object} Listed One document of `GET /api/documents`.
  * @property {string} id
@@ -106,6 +139,9 @@
  *   changed and left as read.
  * @property {true} [earlier] Changes of an earlier reading are not on this one,
  *   and their list has not been closed.
+ * @property {Caution} [caution]
+ * @property {string} [unsure] The headline while something is marked, where the
+ *   reader was not sure of much of a page or of the document.
  *
  * @typedef {{ text: string } | { math: string }} Run
  *
@@ -170,6 +206,8 @@
  * @property {string} [expected]
  * @property {true} [missing_above] A row may be missing above the first of `rows`.
  * @property {true} [whole_document] About every page, and listed on the first.
+ * @property {true} [much] It says that much of a page, or of the document, is
+ *   unsure.
  * @property {number} [missing_after] A column of the table may be missing after this
  *   one, 0 before the first.
  *
@@ -254,12 +292,28 @@
  *   | "corrected" | "none"} kind
  * @property {string} text
  *
+ * @typedef {object} PaperPlace A mark as the last printed sheet lists it, and
+ *   where its number stands.
+ * @property {string} words
+ * @property {number} [page]
+ * @property {string} [element]
+ * @property {number} [block]
+ * @property {number} [row] As the screen numbers its rows.
+ * @property {number} [column]
+ * @property {string} [added] The row that a person added, where it is one.
+ *
  * @typedef {object} Offer What there is to take away of a document.
+ * @property {string} [paper] What a PDF printed of it is called.
+ * @property {string} [result] Of which reading this is said.
+ * @property {number} [revision] At which revision of the person's changes.
+ * @property {string} [language] In which named language its findings of one are.
+ * @property {PaperPlace[]} [places] For paper: the marks that the last sheet lists.
  * @property {number} changes
  * @property {number} left
  * @property {Line[]} changed
  * @property {Line[]} read
  * @property {number} tables
+ * @property {string} [no_document] Why there is no Word file and no web page.
  * @property {string} [no_excel] Why there is no Excel file of them.
  * @property {string} [no_csv] Why there are no CSV files of them.
  * @property {number} [pictures] How many pictures can be taken away.

@@ -66,6 +66,8 @@ def test_an_opened_result_is_a_finished_document(tmp_path: Path) -> None:
             {"id": "reading", "name": "Every part found was read", "state": "done"},
             {"id": "tables", "name": "Shape of tables", "state": "done"},
         ],
+        # None is named: it can be.
+        "language": {},
     }
     # The opened document stands before the samples.
     assert listed.documents[0].id == "opened"
@@ -268,3 +270,49 @@ def test_a_file_name_that_is_no_text_does_not_stop_the_list(tmp_path: Path) -> N
     assert len(listed.documents) > 1
     assert found.error
     assert found.error.code == "unreadable_document"
+
+
+def test_naming_the_language_of_an_opened_result_replaces_its_own_marks(
+    tmp_path: Path,
+) -> None:
+    hindi = "हमारे देश के हर गाँव में एक पुस्तकालय होना चाहिए ऐसा हम मानते हैं"
+    bengali = "আমাদের দেশের প্রতিটি গ্রামে একটি করে পাঠাগার থাকা দরকার বলে মনে করি"
+    document, result = files(
+        tmp_path,
+        plain_pages(1),
+        [element(1, text=bengali), element(2, text=hindi)],
+    )
+    made = json.loads(result.read_bytes())
+    own = {
+        "check": "language_script",
+        "rule": "other_script",
+        "kind": "doubtful",
+        "page": 1,
+        "element": "p1-1",
+        "reason": "This part is in Bengali, though the document was said to be in "
+        "Hindi.",
+    }
+    made |= {
+        "schema_version": "1.1.0",
+        "findings": [own],
+        "checks": [{"id": "language_script", "state": "done"}],
+    }
+    result.write_text(json.dumps(made))
+    with running(opened=(document, result)) as app:
+        _document(app)
+        before = Page.model_validate(_json(app, "/api/documents/opened/pages/1"))
+        chosen = app.call(
+            "/api/documents/opened/language",
+            method="PUT",
+            headers=[("Origin", app.origin)],
+            body=b'{"language": "bn"}',
+        )
+        after = _json(app, "/api/documents/opened?since=1")
+        named = Page.model_validate(_json(app, "/api/documents/opened/pages/1"))
+
+    assert [mark.element for mark in before.findings] == ["p1-1"]
+    assert chosen.status == 204
+    assert after["revision"] == 2
+    assert after["changed"] == [1]
+    assert after["findings"]["doubtful"] == 1
+    assert [mark.element for mark in named.findings] == ["p1-2"]

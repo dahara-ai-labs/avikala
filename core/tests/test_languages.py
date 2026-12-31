@@ -28,6 +28,12 @@ from avikala.pipeline.scripts import SCRIPTS
         ("bangla", "Bengali"),
         ("panjabi", "Punjabi"),
         ("sat", "Santali"),
+        ("trp", "Kokborok"),
+        ("kokborok", "Kokborok"),
+        ("Kok Borok", "Kokborok"),
+        ("tripuri", "Kokborok"),
+        ("Tiprakok", "Kokborok"),
+        ("ককবরক", "Kokborok"),
         ("english", "English"),
         ("اردو", "Urdu"),
     ],
@@ -59,8 +65,8 @@ def test_each_language_is_written_in_a_script_of_the_table() -> None:
     assert all(language.scripts for language in LANGUAGES)
 
 
-def test_the_scheduled_languages_of_india_and_english_are_listed() -> None:
-    assert len(LANGUAGES) == 23
+def test_the_scheduled_languages_of_india_kokborok_and_english_are_listed() -> None:
+    assert len(LANGUAGES) == 24
     assert names_of_languages() == ", ".join(sorted(one.name for one in LANGUAGES))
 
 

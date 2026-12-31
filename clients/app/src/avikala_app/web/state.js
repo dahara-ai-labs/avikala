@@ -266,14 +266,23 @@ const NONE_IN_CHECKED = "No problem found in what was checked";
 const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
 
 /** The checks that could not run, or did not look at all they should have, each
- * with why. @param {Check[]} checks */
-export const unchecked = (checks) => checks.filter((check) => check.state !== "done");
+ * with why; but for the quiet ones. @param {Check[]} checks */
+export const unchecked = (checks) =>
+  checks.filter((check) => check.state !== "done" && !check.quiet);
+
+/** What is said of a quiet one, as of a reading made before the app could tell how
+ * sure the reader was. @param {Check} check */
+export const quietLine = (check) =>
+  check.again
+    ? "Whether the reader was sure was not checked: read before this was possible. Read it again to have it."
+    : `Not checked: ${lower(check.name)}.`;
 
 // What is said of a check that ran, but not on everything, where plainer words than
 // its name can say it.
 /** @type {Record<string, string>} */
 const IN_PART = {
   lost_column: "Not every table could be checked for a lost column.",
+  unsure_reading: "Not every part could be judged for how sure the reader was.",
   tables: "Not every table could be checked.",
 };
 
@@ -362,6 +371,7 @@ const NOT_AGAIN = {
   tables: "the check of tables’ shape and totals",
   lost_column: "the check for a lost column",
   language_script: "the check of the text’s script",
+  unsure_reading: "the check of the reader’s certainty",
 };
 
 /** @param {Check} check */
@@ -453,18 +463,32 @@ export function sinceChanged(checks, again = false, partly = false) {
  * What can be said of a document that was read: what needs a look, or else that no
  * problem was found, and with what was checked; a check that could not run first.
  * Never that anything is correct, and that no problem was found only of a document
- * that was read to its end.
+ * that was read to its end, and whose words a check or a person here can be
+ * thought to read: of another the app sends its `caution` instead.
  *
- * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[], dealt?: Dealt }} document
- *   `findings` counts what still needs a look, and `dealt` what a person has
- *   answered.
+
+ * @typedef {{ state: import("./types.js").DocumentState, findings: Counts,
+ *   checks: Check[], dealt?: Dealt, caution?: import("./types.js").Caution,
+ *   unsure?: string }} Said `findings` counts what still needs a look, and `dealt`
+ *   what a person has answered.
+ *
+ * @param {Said} document
  * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
  *   place to show first.
  */
-export function verdict({ state, findings, checks, dealt }) {
+export function verdict(document) {
+  const found = concluded(document);
+  // What a new reading would add is said beside the headline too.
+  const again = document.checks.filter((check) => check.again).map(quietLine);
+  return again.length
+    ? { ...found, text: [found.text, ...again].filter(Boolean).join(" ") }
+    : found;
+}
+
+/** @param {Said} document */
+function concluded({ state, findings, checks, dealt, caution, unsure }) {
   const count = places(findings);
-  const missed = unchecked(checks);
+  const missed = unchecked(checks).filter((check) => !stillCounted(check, caution));
   const unjudged = findings.could_not_be_judged;
   const judged = unjudged
     ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged.`
@@ -481,15 +505,30 @@ export function verdict({ state, findings, checks, dealt }) {
   // problem was found is said only of what was checked.
   const unseen = join(...checks.map(unjudgedWords));
   if (count > 0) {
-    const head = needing(count, findings.failed, inWords(count));
+    // Where the reader was not sure of much, that is the headline, and the
+    // count is said under it.
+    const head = unsure ?? needing(count, findings.failed, inWords(count));
     // Where none of them was read, the headline has said so.
-    const told = count === findings.failed ? "" : `${summary(findings)}.`;
+    const told = !unsure && count === findings.failed ? "" : `${summary(findings)}.`;
+    const compare = unsure ? "Compare it with the page." : "";
     return {
       head,
-      text: join(short, notAll(missed), told, done, judged, unseen),
+      text: join(
+        compare,
+        caution?.counting ? "The letters are still being checked." : "",
+        short,
+        notAll(missed),
+        told,
+        done,
+        judged,
+        unseen,
+      ),
       first: true,
     };
   }
+  // Until the letters are counted nothing is concluded: more may yet be marked.
+  if (caution?.counting && !missed.length)
+    return { head: caution.head, text: join(short, done, unseen), first: false };
   const ran = checks.filter((check) => check.state === "done");
   const looked = ran.length
     ? `What was checked: ${ran.map((check) => lower(check.name)).join("; ")}.`
@@ -507,7 +546,7 @@ export function verdict({ state, findings, checks, dealt }) {
   if (done && state === "finished" && !dealt?.lost) {
     return {
       head: "Every mark is dealt with",
-      text: join(done, judged, unseen),
+      text: join(done, judged, unseen, caution?.text ?? ""),
       first: false,
     };
   }
@@ -527,7 +566,10 @@ export function verdict({ state, findings, checks, dealt }) {
       first: false,
     };
   }
-  const caveat = "A mistake that these checks cannot see is still possible.";
+  // The caution says more than this, and in its place.
+  const caveat = caution
+    ? ""
+    : "A mistake that these checks cannot see is still possible.";
   // Of a document that a person has changed, it is never said that no problem
   // was found: the figures are theirs.
   if (dealt?.edited)
@@ -535,6 +577,7 @@ export function verdict({ state, findings, checks, dealt }) {
       head: "Checked again",
       text: join(
         "With your changes, these checks found nothing.",
+        caution?.text ?? "",
         looked,
         unseen,
         caveat,
@@ -542,11 +585,16 @@ export function verdict({ state, findings, checks, dealt }) {
       first: false,
     };
   return {
-    head: unseen ? NONE_IN_CHECKED : "No problem found",
-    text: join(looked, unseen, caveat),
+    head: caution?.head ?? (unseen ? NONE_IN_CHECKED : "No problem found"),
+    text: join(caution?.text ?? "", looked, unseen, caveat),
     first: false,
   };
 }
+
+/** Whether it is the check of the language, which is only not done yet.
+ * @param {Check} check @param {import("./types.js").Caution | undefined} caution */
+const stillCounted = (check, caution) =>
+  Boolean(caution?.counting) && check.id === "language_script";
 
 /** What a person has answered, in words.
  * @param {Dealt | undefined} dealt */
@@ -566,7 +614,8 @@ function answered(dealt) {
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
  *   checks: Check[], pages?: number, pages_read?: number, pages_in_part?: number,
  *   corrected?: { changed: number, left: number }, unsaved?: boolean,
- *   earlier?: boolean }} listed Its
+ *   earlier?: boolean, caution?: import("./types.js").Caution,
+ *   unsure?: string }} listed Its
  *   pages where it is read here; `corrected` counts what a person has changed and
  *   left as read, and `unsaved` says that this browser holds changes of the
  *   document that are not saved, so that nothing is said of its checks.
@@ -605,9 +654,12 @@ export function listedWords(listed) {
   // Everything that is left open, so that "No problem found" stands only alone.
   const open = [
     came,
+    count ? (listed.unsure ?? "") : "",
     // Which of the marks are answered is not known here.
     !count ? "" : changed || left ? marked : needing(count, listed.findings.failed),
-    unchecked(listed.checks).length ? "Not everything was checked" : "",
+    unchecked(listed.checks).some((check) => !stillCounted(check, listed.caution))
+      ? "Not everything was checked"
+      : "",
     unjudged
       ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
       : "",
@@ -615,7 +667,9 @@ export function listedWords(listed) {
     changed ? "Changed by you" : "",
     before,
   ].filter(Boolean);
-  const clear = listed.findings.gathered ? NONE_IN_CHECKED : "No problem found";
+  const clear =
+    listed.caution?.head ??
+    (listed.findings.gathered ? NONE_IN_CHECKED : "No problem found");
   return open.join(". ") || clear;
 }
 

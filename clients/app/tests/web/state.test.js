@@ -842,3 +842,144 @@ test("the sums of stated totals are never a check that did not run again", () =>
     assert.doesNotMatch(changed, /Sums of stated totals/);
   }
 });
+
+// Where no check reads the words and they are not in letters a person here would
+// know to check, or another language than English is named (#388).
+const CAUTION = {
+  head: "Nothing was marked",
+  text: "No check reads the words: compare them with the page.",
+};
+const CLEAN = /No problem found/;
+
+test("over such a document it is not said that no problem was found", () => {
+  const found = verdict({ ...read(), caution: CAUTION });
+  assert.equal(found.head, "Nothing was marked");
+  assert.equal(
+    found.text,
+    "No check reads the words: compare them with the page. What was checked: every part found was read.",
+  );
+  assert.equal(found.first, false);
+  assert.equal(listedWords({ ...read(), caution: CAUTION }), "Nothing was marked");
+});
+
+test("nor with places that a check could not judge and did not mark", () => {
+  const gathered = {
+    ...read({ gathered: 1 }, [
+      READ,
+      {
+        id: "lost_column",
+        name: "Whether a table may have lost a column",
+        state: "done",
+        unjudged: [{ page: 1, element: "p1-1", rule: "small_table", reason: "Small." }],
+      },
+    ]),
+    caution: CAUTION,
+  };
+  const { head, text } = verdict(gathered);
+  assert.equal(head, "Nothing was marked");
+  assert.doesNotMatch(`${head} ${text} ${listedWords(gathered)}`, CLEAN);
+});
+
+test("changed or answered, it is still said that no check reads the words", () => {
+  const changed = verdict({
+    ...read(),
+    dealt: { changed: 0, left: 0, edited: true },
+    caution: CAUTION,
+  });
+  assert.equal(changed.head, "Checked again");
+  assert.match(changed.text, /No check reads the words/);
+  assert.doesNotMatch(changed.text, /mistake that these checks cannot see/);
+
+  const answered = verdict({
+    ...read(),
+    dealt: { changed: 0, left: 2 },
+    caution: CAUTION,
+  });
+  assert.equal(answered.head, "Every mark is dealt with");
+  assert.match(answered.text, /No check reads the words/);
+});
+
+test("what needs a look is said as before", () => {
+  const marked = { ...read({ doubtful: 1 }), caution: CAUTION };
+  assert.deepEqual(verdict(marked), verdict(read({ doubtful: 1 })));
+  assert.equal(listedWords(marked), "1 place needs a look");
+});
+
+const COUNTING = {
+  head: "Checking the letters…",
+  text: "",
+  counting: /** @type {const} */ (true),
+};
+const NOT_YET = {
+  id: "language_script",
+  name: "Whether the text is in the script of the named language",
+  state: /** @type {const} */ ("could_not_run"),
+  why: "Checking the letters…",
+};
+
+test("while the letters are counted nothing is concluded, and no check has failed", () => {
+  const given = { ...read({}, [READ, NOT_YET]), caution: COUNTING };
+  assert.equal(verdict(given).head, "Checking the letters…");
+  assert.doesNotMatch(verdict(given).text, /could not|did not run/i);
+  assert.equal(listedWords(given), "Checking the letters…");
+  assert.doesNotMatch(`${verdict(given).head} ${listedWords(given)}`, CLEAN);
+});
+
+test("once counted, a count that did not run is said as any check that did not", () => {
+  const given = {
+    ...read({}, [READ, { ...NOT_YET, why: "It could not be run." }]),
+    caution: CAUTION,
+  };
+  assert.match(listedWords(given), /Not everything was checked/);
+});
+
+const SURE = {
+  id: "unsure_reading",
+  name: "Parts the reader was not sure of",
+  state: /** @type {const} */ ("could_not_run"),
+  why: "It was read before this was possible.",
+  quiet: /** @type {const} */ (true),
+};
+
+test("a quiet check is no check that failed, and nothing claims it ran", () => {
+  const given = read({}, [READ, SURE]);
+  const { head, text } = verdict(given);
+  assert.equal(head, "No problem found");
+  assert.doesNotMatch(text, /not sure|read before/);
+  assert.equal(listedWords(given), "No problem found");
+  assert.doesNotMatch(text, /parts the reader/i);
+});
+
+test("where reading it again would help, that is said beside the headline", () => {
+  const given = {
+    ...read({}, [READ, { ...SURE, again: /** @type {const} */ (true) }]),
+    caution: CAUTION,
+  };
+  const { head, text } = verdict(given);
+  assert.equal(head, "Nothing was marked");
+  assert.match(
+    text,
+    /Whether the reader was sure was not checked: read before this was possible\. Read it again to have it\./,
+  );
+});
+
+test("where much is unsure, that is the headline, and the count is under it", () => {
+  const unsure = "The reader was not sure of much of this page";
+  const given = { ...read({ doubtful: 2 }), unsure };
+  const { head, text, first } = verdict(given);
+  assert.equal(head, unsure);
+  assert.match(text, /^Compare it with the page\. 2 doubtful\./);
+  assert.equal(first, true);
+  assert.equal(listedWords(given), `${unsure}. 2 places need a look`);
+  // With every mark answered it stands no longer.
+  const answered = verdict({ ...read(), unsure, dealt: { changed: 0, left: 2 } });
+  assert.equal(answered.head, "Every mark is dealt with");
+});
+
+test("while letters are counted and other marks stand, that is said too", () => {
+  const given = { ...read({ doubtful: 1 }, [READ, NOT_YET]), caution: COUNTING };
+  const { head, text } = verdict(given);
+  assert.equal(head, "One place needs a look");
+  assert.match(text, /The letters are still being checked\./);
+  assert.doesNotMatch(text, /Not everything was checked/);
+});
