@@ -133,6 +133,11 @@ class RecogniserProfile(ConfigModel):
     (``Pipeline``), and so is a label that is mapped otherwise than the shipped
     table has it."""
 
+    token_probabilities: bool = False
+    """Whether a request asks for the probability of each token of the answer,
+    by which a part the recogniser was unsure of is told (``unsure_check``). No
+    shipped profile does."""
+
     reads_whole_pages: bool = True
     """Whether the recogniser has a prompt for a whole page, as a single-stage
     pipeline sends one. One that has none reads a page with its text prompt, so

@@ -321,6 +321,7 @@ CASES = {
     "prompts.table": Case("Read.", RecognitionKind.TABLE, ElementType.TABLE),
     "prompts.formula": Case("Read.", RecognitionKind.FORMULA, ElementType.FORMULA),
     "prompts.page": Case("Read.", RecognitionKind.PAGE, ElementType.OTHER),
+    "token_probabilities": Case(True),
 }
 
 

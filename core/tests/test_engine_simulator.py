@@ -184,3 +184,15 @@ async def test_nothing_listening_on_the_port_is_unavailable() -> None:
 
     assert (raised.value.attempts, raised.value.status) == (4, None)
     assert len(waits.seconds) == 3
+
+
+async def test_token_probabilities_are_given_when_asked_for(
+    simulator: Simulator,
+) -> None:
+    async with EngineClient(simulator.strict_url, MODEL) as client:
+        completion = await read_page(client, {"logprobs": True, "top_logprobs": 1})
+
+    assert completion.certainty is not None
+    assert completion.certainty.tokens > 0
+    # The simulator's are made up, and under 0 (llm-d-inference-sim, echo).
+    assert completion.certainty.mean_logprob < 0
