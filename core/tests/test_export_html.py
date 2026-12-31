@@ -34,7 +34,8 @@ def test_headings_text_lists_and_code_are_written_as_what_they_are() -> None:
     assert page.count("<ul") == 1
     assert page.count("<li") == 2
     assert "x = 1 &lt; 2\n  y" in page
-    assert "E = mc^2" in page
+    assert '<math display="block">' in page
+    assert "<msup><mi>c</mi><mn>2</mn></msup>" in page
     assert "$$" not in page
 
 
@@ -122,7 +123,7 @@ def test_a_page_read_as_one_keeps_its_headings_lists_tables_and_code() -> None:
     text = (
         "# Title\n\nSome text\nand more\n\n## Part\n\n- one\n- two\n\n3. three\n\n"
         "<table><tr><td>cell</td></tr></table>\n\n```\ncode <b>\n```\n\n"
-        "$$\nx<y\n$$\n\n| h |\n|---|\n| v |\n"
+        "$$\nx<\\unknown y\n$$\n\n| h |\n|---|\n| v |\n"
     )
     page = made(element(text, "other", text_format="markdown"))
     for found in (
@@ -132,7 +133,7 @@ def test_a_page_read_as_one_keeps_its_headings_lists_tables_and_code() -> None:
         r'<li value="3"[^>]*>three</li>',
         r"<td[^>]*>cell</td>",
         r"<code>code &lt;b&gt;</code>",
-        r'class="formula"[^>]*><code>x&lt;y</code>',
+        r'class="latex"[^>]*><code>x&lt;\\unknown y</code>',
         r"<th[^>]*>h</th>",
     ):
         assert re.search(found, page), found
@@ -157,11 +158,12 @@ def test_what_was_not_read_and_what_is_in_doubt_is_said() -> None:
         ],
     )
     text = visible(to_html(result).decode())
-    assert "A part of page 1 was not read." in text
-    assert "A table on page 1 was not read." in text
-    assert "[Chart p1-3 on page 1: content not read]" in text
-    assert "[Table p1-4 on page 1: may have lost a column]" in text
-    assert re.search(r"\[Footnote p1-5 on page 1\]\s+A footnote", text)
+    assert "This part of page 1 was not read." in text
+    assert "This table on page 1 was not read." in text
+    assert "A chart on page 1 was not read." in text
+    assert "The table above, on page 1, may have lost a column." in text
+    assert re.search(r"\[Footnote, page 1\]\s+A footnote", text)
+    assert not re.search(r"p1-[0-9]", text)
 
 
 def test_characters_that_are_not_seen_are_shown_wherever_they_are() -> None:
@@ -201,9 +203,11 @@ def test_a_picture_is_in_the_file_with_its_description() -> None:
         pictures={"p1-1": picture},
     )
     assert f'src="data:image/png;base64,{base64.b64encode(picture).decode()}"' in page
-    assert 'alt="Figure p1-1 on page 1: Fig. 1 &lt;growth&gt;"' in page
-    assert "width:50%" in page
-    assert "[Figure p1-1 on page 1: content not read]" in visible(page)
+    assert 'alt="Figure on page 1: Fig. 1 &lt;growth&gt;"' in page
+    # Half the page, never tiny on a phone, nor past its own 80 pixels by much.
+    assert 'style="width:50%;min-width:min(240px,100%,120px)"' in page
+    assert "The picture above was not read." in visible(page)
+    assert "p1-1" not in page
 
 
 class _Asked(Mapping[str, bytes]):

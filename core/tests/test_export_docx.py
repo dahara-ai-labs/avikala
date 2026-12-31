@@ -82,9 +82,10 @@ def test_headings_text_and_lists_are_words_own() -> None:
         ("", "Body"),
         ("ListParagraph", "apples"),
         ("Code", "x = 1  y"),
-        ("Formula", "E = mc^2"),
+        ("", "E = mc2"),
     ]
     assert "<w:numPr>" in document_xml(document)
+    assert '<w:vertAlign w:val="superscript"/>' in document_xml(document)
 
 
 def test_numbered_items_of_a_whole_page_keep_their_numbers() -> None:
@@ -170,7 +171,7 @@ def test_pictures_have_their_descriptions_and_ids_of_their_own() -> None:
     xml = document_xml(document)
     ids = re.findall(r'<wp:docPr id="(\d+)"', xml)
     assert len(ids) == len(set(ids)) == 2
-    assert 'descr="Figure p1-1 on page 1: Growth &amp; &lt;more&gt;"' in xml
+    assert 'descr="Figure on page 1: Growth &amp; &lt;more&gt;"' in xml
     sizes = [
         (int(x), int(y))
         for x, y in re.findall(r'<wp:extent cx="(\d+)" cy="(\d+)"', xml)
