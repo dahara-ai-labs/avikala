@@ -352,7 +352,7 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
         notes: list[Element] = []
         here: list[tuple[str, float]] = []  # Not compared with their own page.
         for element in found:
-            if _is_note(element):
+            if is_note(element):
                 notes.append(element)
             elif _is_running(element):
                 words = _words(element)
@@ -367,7 +367,7 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
                         continue
                     here.append((words, middle))
                 body.append(element)
-            elif _is_furniture_picture(element) or not is_furniture(
+            elif is_furniture_picture(element) or not is_furniture(
                 element.type, element.layout_label
             ):
                 body.append(element)
@@ -445,7 +445,7 @@ def _between_sentences(shown: list[Element]) -> list[Element]:
             )
         )
         # A page's notes stay above what waited.
-        if free and not _is_note(element):
+        if free and not is_note(element):
             placed += waiting
             waiting = []
         if _is_running(element) and (waiting or not free):
@@ -464,7 +464,7 @@ def _is_text(element: Element) -> bool:
     stand: not what floats in it, not furniture and not a note."""
     return (
         element.type not in _BETWEEN_HALVES
-        and not _is_note(element)
+        and not is_note(element)
         and (
             element.status is ElementStatus.FAILED or bool((element.text or "").strip())
         )
@@ -475,7 +475,7 @@ def _is_block_of_body(element: Element) -> bool:
     """Whether ``element`` is written, and is no header's or footer's."""
     return (
         not _is_running(element)
-        and not _is_furniture_picture(element)
+        and not is_furniture_picture(element)
         and (
             element.type is ElementType.FIGURE
             or element.status is ElementStatus.FAILED
@@ -496,14 +496,14 @@ def _is_running(element: Element) -> bool:
     return (
         element.type in _RUNNING
         and element.layout_label != "aside_text"
-        and not _is_furniture_picture(element)
+        and not is_furniture_picture(element)
     )
 
 
 def _is_at_the_foot(element: Element) -> bool:
     """Whether a page's notes can go before ``element`` at the end of its body."""
     return _is_running(element) or (
-        element.layout_label == "footer_image" and _is_furniture_picture(element)
+        element.layout_label == "footer_image" and is_furniture_picture(element)
     )
 
 
@@ -554,10 +554,10 @@ def write_markdown(
         blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
-        if _is_furniture_picture(element):
+        if is_furniture_picture(element):
             block = _furniture_picture(element, link)
         else:
-            note = _is_note(element)
+            note = is_note(element)
             marks = _Marks()
             block = _note_block(element, marks) if note else _block(element, marks)
             block = _named(block, marks)
@@ -578,7 +578,7 @@ def write_markdown(
         if element.id in short:
             blocks.append(column_line(element))
         # A note's marker says it: a line of another kind would be at odds with it.
-        if element.id in other_script and not _is_note(element):
+        if element.id in other_script and not is_note(element):
             blocks.append(script_line(element))
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
     return Written(
@@ -586,6 +586,12 @@ def write_markdown(
         figure_line_lookalikes=lookalikes,
         unseen_characters_shown=unseen,
     )
+
+
+def shown_characters(text: str) -> str:
+    """``text`` with each character that is not seen, or that reorders what is
+    around it, written by its number, as every file of a document writes it."""
+    return _named(text, _Marks())
 
 
 def _named(block: str, marks: _Marks) -> str:
@@ -634,13 +640,13 @@ def page_markdown(elements: Iterable[Element], page: int) -> str:
 def has_figure_line(element: Element) -> bool:
     """Whether the Markdown has a line for ``element``: a figure of the body, or a
     picture of a header or footer."""
-    return _is_furniture_picture(element) or (
+    return is_furniture_picture(element) or (
         element.type is ElementType.FIGURE
         and not is_furniture(element.type, element.layout_label)
     )
 
 
-def _is_furniture_picture(element: Element) -> bool:
+def is_furniture_picture(element: Element) -> bool:
     """Whether ``element`` is the picture of a header or footer. A label mapped to
     a type of the body is not one."""
     return element.layout_label in FURNITURE_PICTURE_LABELS and is_furniture(
@@ -661,7 +667,7 @@ def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
     return element_type in _FURNITURE_TYPES
 
 
-def _is_note(element: Element) -> bool:
+def is_note(element: Element) -> bool:
     """Whether ``element`` is a footnote or side text, which the Markdown writes
     after the body of its page. Side text that is a figure is not."""
     return element.type is not ElementType.FIGURE and (
@@ -689,7 +695,7 @@ def _note_block(note: Element, marks: _Marks) -> str:
     if note.status is ElementStatus.FAILED or _is_block(note):
         return _block(note, marks)
     text = (note.text or "").replace("\r\n", "\n").replace("\r", "\n")
-    return _plain(_one_line(text), marks)
+    return _plain(one_line(text), marks)
 
 
 def _note(note: Element, block: str, *, doubted: bool) -> str:
@@ -777,22 +783,22 @@ def _block(element: Element, marks: _Marks) -> str:
             return _formula_block(without_math_delimiters(text), marks)
         case _, TextFormat.HTML:
             table = _LINE_BREAK_BEFORE_BLANK.sub("", text)
-            if _is_table(table):
+            if is_kept_table(table):
                 return _kept_table(table, marks)
             return _plain(text, marks)
         case ElementType.OTHER, TextFormat.MARKDOWN:
             return _markdown_text(text, marks)
         case ElementType.TITLE, _:
-            return f"# {_one_line(_plain(text, marks))}"
+            return f"# {one_line(_plain(text, marks))}"
         case ElementType.SECTION_HEADING, _:
-            return f"## {_one_line(_plain(text, marks))}"
+            return f"## {one_line(_plain(text, marks))}"
         case ElementType.LIST_ITEM, _:
             return "- " + _plain(text, marks).replace("\n", "\n  ")
         case _:
             return _plain(text, marks)
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     return " ".join(line.strip() for line in text.split("\n") if line.strip())
 
 
@@ -868,7 +874,7 @@ def _depths(html: str) -> Iterator[int]:
         yield len(opened)
 
 
-def _is_table(html: str) -> bool:
+def is_kept_table(html: str) -> bool:
     """Whether ``html`` is a table that can be kept as HTML: it holds no tag but
     a table's, every tag it opens it closes, and no line of it could open a code
     block where a renderer reads it as Markdown."""
@@ -889,7 +895,7 @@ def _kept_table(table: str, marks: _Marks) -> str:
     return table.replace("[", "&#91;").replace("]", "&#93;")
 
 
-def _table_ends(markdown: str) -> dict[int, int]:
+def table_ends(markdown: str) -> dict[int, int]:
     """Where each table of ``markdown`` that is closed starts, and where it
     ends."""
     ends: dict[int, int] = {}
@@ -920,7 +926,7 @@ def _markdown_text(markdown: str, marks: _Marks) -> str:
     """
     lines = markdown.split("\n")
     offsets = list(accumulate((len(line) + 1 for line in lines), initial=0))
-    table_ends = _table_ends(markdown)
+    ends = table_ends(markdown)
     written: list[str] = []
     run: list[str] = []  # Lines still to be escaped.
     text_until = 0  # A table that is not kept is text up to where it ends.
@@ -929,10 +935,10 @@ def _markdown_text(markdown: str, marks: _Marks) -> str:
     while number < len(lines):
         line = lines[number]
         start = offsets[number]
-        end = table_ends.get(start)
+        end = ends.get(start)
         if end is not None and start >= text_until:
             table = reduce_table_html(markdown[start:end])
-            if _is_table(table):
+            if is_kept_table(table):
                 written += _escaped(run, marks)
                 run = []
                 if written and written[-1].strip(" \t"):
@@ -952,21 +958,21 @@ def _markdown_text(markdown: str, marks: _Marks) -> str:
                 continue
             text_until = end
         after_blank = number == 0 or not lines[number - 1].strip(" \t")
-        item = _item_column(line, item, after_blank=after_blank)
-        closed_at = _closed_at(lines, number, item)
-        if closed_at is None:
+        item = item_column(line, item, after_blank=after_blank)
+        closing = closed_at(lines, number, item)
+        if closing is None:
             run.append(line)
             number += 1
         else:
             written += _escaped(run, marks)
             run = []
-            written += lines[number : closed_at + 1]
-            number = closed_at + 1
+            written += lines[number : closing + 1]
+            number = closing + 1
     written += _escaped(run, marks)
     return "\n".join(written)
 
 
-def _item_column(line: str, item: int | None, *, after_blank: bool) -> int | None:
+def item_column(line: str, item: int | None, *, after_blank: bool) -> int | None:
     """The content column of the list item that holds ``line``, of the lists
     that start a line, given that of the line before; ``None`` if in doubt."""
     if not line.strip(" \t"):
@@ -982,7 +988,7 @@ def _item_column(line: str, item: int | None, *, after_blank: bool) -> int | Non
     return item if item is not None and line.startswith(" " * item) else None
 
 
-def _closed_at(lines: list[str], number: int, item: int | None) -> int | None:
+def closed_at(lines: list[str], number: int, item: int | None) -> int | None:
     """The line that closes the code block that ``lines[number]`` opens, if it
     opens one that is to be kept.
 
