@@ -567,3 +567,53 @@ def test_a_slow_save_holds_the_language_back_and_the_line_says_so(
         expect(line(page)).to_contain_text("Language: हिन्दी Hindi")
         sent = [one for one in tab.requests if one.url.endswith("/language")]
         assert [one.post_data_json for one in sent] == [{"language": "hi"}]
+
+
+def test_how_sure_the_reader_was_is_said_and_never_claimed(
+    open_tab: Open, browser_name: str
+) -> None:
+    """That of much of a page it was not sure (#311), as the headline; and of a
+    reading made before, what would help, beside the button that does it."""
+    finding = {
+        "check": "unsure_reading",
+        "rule": "mostly_unsure",
+        "kind": "doubtful",
+        "page": 1,
+        "reason": "The reader was not sure of much of this page.",
+    }
+    ran = {"id": "unsure_reading", "state": "done"}
+    elements = [
+        {
+            "id": "p1-1",
+            "type": "paragraph",
+            "page": 1,
+            "layout_label": "text",
+            "bounding_box": [0.1, 0.1, 0.9, 0.2],
+            "reading_order": 1,
+            "status": "succeeded",
+            "text": BENGALI,
+        }
+    ]
+    finish = {"finish": True, "findings": [finding], "checks": [ran]}
+    steps = [{"open": True}, {"elements": elements}, {"done": 1}, finish]
+    tab = open_tab()
+    with app_with(how_sure=True) as app:
+        unsure = taken(app, scripted(steps), "note.pdf")
+        read(app, unsure)
+        before = a_read(app, BENGALI)
+        page = open_document(tab, app, unsure)
+        expect(page.locator(".dock h2")).to_have_text(
+            "The reader was not sure of much of this page"
+        )
+        expect(page.locator(".dock")).to_contain_text("Compare it with the page.")
+        assert_no_finding_of_axe(tab)
+
+        open_document(tab, app, before)
+        dock = page.locator(".dock")
+        expect(dock).to_contain_text(
+            "Whether the reader was sure was not checked: read before this was "
+            "possible. Read it again to have it."
+        )
+        expect(dock.get_by_role("button", name="Read it again")).to_be_visible()
+        expect(dock.locator("h2")).to_have_text(CAUTION)
+    assert tab.errors == []

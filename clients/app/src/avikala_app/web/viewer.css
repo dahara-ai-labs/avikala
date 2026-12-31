@@ -361,6 +361,13 @@
       letter-spacing: -0.02em;
     }
 
+    h2.sentence {
+      flex: 1 1 0;
+      min-width: 0;
+      font-size: 1.75rem;
+      line-height: 1.12;
+    }
+
     .sign svg {
       width: 30px;
       height: 30px;
