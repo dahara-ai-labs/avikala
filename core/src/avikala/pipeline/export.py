@@ -78,6 +78,8 @@ class SheetTable:
     """Why ``table`` is ``None``."""
 
     may_have_lost_a_column: bool = False
+    column_answer: str = ""
+    """What a person answered of that, as the list of tables says it after it."""
     """Whether a finding of the result says that it may have."""
 
 
@@ -188,6 +190,8 @@ class NumberedTable:
         status = "read in part: see Left out" if self.table.left_out else "read"
         if self.source.may_have_lost_a_column:
             status += "; may have lost a column"
+            if answer := self.source.column_answer:
+                status += f", {answer}"
         return status
 
 

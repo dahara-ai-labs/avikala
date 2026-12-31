@@ -1000,6 +1000,12 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
         for one in taken.asked.findings
         if one.check == COLUMN_CHECK and one.kind == "doubtful"
     }
+    # Of those, the ones that a person has said are right as read.
+    called_right = {
+        one.finding.element
+        for one in taken.standing(as_read=as_read)
+        if one.finding.check == COLUMN_CHECK and one.state == "looked_at"
+    }
     made: list[SheetTable] = []
     for element in sorted(taken.result.elements, key=lambda one: one.reading_order):
         place = (element.id, element.page, element.bounding_box)
@@ -1047,6 +1053,9 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
             one,
             table=None if one.table is None else _shown_table(one.table),
             not_read=_shown(one.not_read),
+            column_answer="left as read by you"
+            if one.element_id in called_right
+            else "",
         )
         for one in made
     ]

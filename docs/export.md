@@ -38,7 +38,7 @@ The cells that a finding is about are filled and bordered. The reason is a comme
 
 **A finding about the whole document**, as of a text that came back in Latin letters, has `Whole document` where the others have a page.
 
-**A table that [may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column)** says so in its status, on the first sheet, above the table and in `tables.csv`, and is listed on `Findings`. No cell is marked for it, as which column is missing is not known.
+**A table that [may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column)** says so in its status, on the first sheet, above the table and in `tables.csv`, and is listed on `Findings`. Where a person has answered that in [the app](app.md) as right as read, the status says both. No cell is marked for it, as which column is missing is not known.
 
 **Right-to-left tables are not mirrored:** column 1 is at the left.
 

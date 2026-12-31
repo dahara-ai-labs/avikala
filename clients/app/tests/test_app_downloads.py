@@ -579,6 +579,10 @@ def test_what_a_person_answered_of_a_finding_is_said_and_not_dropped(
         "column in reading.\n" in markdown
     )
     assert any("Left as read by you" in row for row in workbook["Findings"].rows())
+    # The list of tables says what was found, and that it was called right.
+    listed = [str(cell) for row in workbook["Tables"].rows() for cell in row if cell]
+    assert "read; may have lost a column, left as read by you" in listed, listed
+    assert "read; may have lost a column" not in listed
 
 
 def test_text_of_a_result_is_only_text_and_its_reordering_marks_are_shown(
