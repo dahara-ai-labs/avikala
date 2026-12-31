@@ -978,6 +978,19 @@ test("where much is unsure, that is the headline, and the count is under it", ()
   assert.equal(answered.head, "Every mark is dealt with");
 });
 
+test("a check that was never asked changes no headline", () => {
+  const quiet = {
+    id: "unsure_reading",
+    name: "Parts the reader was not sure of",
+    state: "could_not_run",
+    quiet: true,
+  };
+  const without = verdict(read());
+  const given = verdict(read({}, [READ, quiet]));
+  assert.equal(given.head, without.head);
+  assert.equal(given.head, "No problem found");
+});
+
 test("it names the pages that are left, or the document", () => {
   const pages = [{}, {}, {}];
   const of = (unsure) => verdict({ ...read({ doubtful: 1 }), pages, unsure }).head;

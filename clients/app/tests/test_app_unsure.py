@@ -219,6 +219,36 @@ def test_a_reading_from_before_is_said_quietly_to_be_not_checked(
     assert [each for each in entry["checks"] if each.get("quiet")]
 
 
+@pytest.mark.parametrize("texts", [(ENGLISH,), (BENGALI,)])
+def test_an_older_result_is_said_quietly_and_nothing_else_of_it_changes(
+    tmp_path: Path, texts: tuple[str, ...]
+) -> None:
+    """The reader that ships asks how sure it was. Of a result that holds none,
+    the check is there and says no more than that it was not done: it counts for
+    nothing, and leaves the marks and what stands for "No problem found" or
+    "Nothing was marked" as they were."""
+    folder = tmp_path / "kept"
+    with app(folder, how_sure=False) as one:
+        id_ = a_read(one, a_document(texts, ran=()))
+        before = document(one, id_)
+        [listed_before] = listed(one)
+    with app(folder, how_sure=True) as one:
+        after = document(one, id_)
+        [listed_after] = listed(one)
+
+    *asked, quiet = after["checks"]
+    assert asked == before["checks"]
+    assert (quiet["id"], quiet["state"], quiet["quiet"]) == (
+        "unsure_reading",
+        "could_not_run",
+        True,
+    )
+    assert quiet.get("why") in (None, "It was read before this was possible.")
+    for said in ("findings", "caution", "unsure", "asks"):
+        assert after.get(said) == before.get(said), said
+        assert listed_after.get(said) == listed_before.get(said), said
+
+
 def test_one_named_in_another_language_is_told_what_would_help(
     tmp_path: Path,
 ) -> None:
