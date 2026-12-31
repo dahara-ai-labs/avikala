@@ -24,6 +24,8 @@ avikala parse my.pdf --markdown my.md --output my.json
 - **Apple-silicon Mac** (macOS 14 or later, 8 GB of memory or more): `parse` starts a local engine with PaddleOCR-VL-1.8 in its publisher's converted form, reads the document and ends the engine.
 - **Linux**: `parse` reads with an engine you already run; give its address with `--engine-url`, and name the model and its profile. Windows is meant to work the same way and is not tested.
 
+`avikala setup --kind`, then `avikala kind my.json`, says what kind of document a result is of, with a model of 3 GB fetched only then: [a help for sorting, not proof](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#the-kind-of-a-document).
+
 `avikala parse --help` lists every option. [Where it runs, what `setup` fetches and under which licence](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md).
 
 ## What it does not do

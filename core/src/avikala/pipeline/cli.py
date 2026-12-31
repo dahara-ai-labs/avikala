@@ -3,9 +3,9 @@
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
 (C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
 the tables of a result, ``tables`` writes them as an Excel file or CSV files,
-``models fetch`` downloads the layout model's weights alone, and ``app`` opens
-the app of ``avikala-app`` where that is installed (C309); where it is not,
-the help does not list it.
+``kind`` says what kind of document results are of, ``models fetch`` downloads
+the layout model's weights alone, and ``app`` opens the app of ``avikala-app``
+where that is installed (C309); where it is not, the help does not list it.
 
 With ``--figures`` it also saves each figure as a picture (``figure_files``),
 which the Markdown file then links. The result and the Markdown are written
@@ -18,9 +18,10 @@ when it is done. Its exit codes are 0 for a result with no failed element, 3 for
 one with some, or one of which a picture, their list or the links to them could
 not be saved, 1 for a failed parse or a command that could not run, 2 for a
 wrong command line or variable, and 130 if it was stopped with Ctrl-C.
-``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
-3 with findings, 1 if it could not be made and 2 for a wrong command line.
-``tables`` and ``models fetch`` exit with 0, 1 or 2.
+``setup`` exits with 0, 1, 2 or 130. ``kind`` exits with 0 if each result got an
+answer, ``not known`` among them, and with 1, 2 or 130. ``check`` exits with 0
+if it found nothing, 3 with findings, 1 if it could not be made and 2 for a
+wrong command line. ``tables`` and ``models fetch`` exit with 0, 1 or 2.
 """
 
 import argparse
@@ -45,6 +46,8 @@ from typing import TYPE_CHECKING, NoReturn, TextIO
 import httpx
 from pydantic import ValidationError
 
+from avikala import document_kind
+from avikala.document_kind import DocumentKind
 from avikala.engine import EngineError, EngineTimeoutError
 from avikala.local import engine, setup
 from avikala.local.engine import Local, LocalEngineError
@@ -176,7 +179,7 @@ def _parser(local: Local) -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     _add_setup_arguments(command, local)
-    command.set_defaults(run=_setup)
+    command.set_defaults(run=_setup, parser=command)
 
     check = commands.add_parser(
         "check",
@@ -216,6 +219,32 @@ def _parser(local: Local) -> argparse.ArgumentParser:
     tables.add_argument("result", type=Path, help="a result, as parse writes it")
     export_command.add_arguments(tables)
     tables.set_defaults(run=_tables, parser=tables)
+    kind = commands.add_parser(
+        "kind",
+        help="say what kind of document results are of",
+        description="Ask a small model on this computer what kind of document "
+        "each result is of, from the start of its Markdown: an invoice, a bank "
+        "statement, a legal text, a letter, a form, a certificate, a report, a "
+        "scientific paper, slides, a manual, or other. It says not known where "
+        "it is not sure. The answer helps to sort documents and proves nothing. "
+        "`avikala setup --kind` fetches the model.",
+        epilog="Exit status: 0 each result got an answer, not known among them, 1 "
+        "they could not be asked about, 2 a wrong command line, 130 stopped.",
+        allow_abbrev=False,
+    )
+    # Kept as typed, so that an answer names its file as the caller does.
+    kind.add_argument(
+        "results",
+        nargs="+",
+        metavar="RESULT.json",
+        help="results, as parse writes them",
+    )
+    kind.add_argument(
+        "--json",
+        action="store_true",
+        help="write the answers as a JSON list, not a line each",
+    )
+    kind.set_defaults(run=_kind)
     # For the help alone: `main` hands the command's arguments to the app, which
     # reads them itself. An installation without the app, which runs from a
     # checkout, does not list it.
@@ -245,7 +274,14 @@ def _parser(local: Local) -> argparse.ArgumentParser:
 
 
 def _add_setup_arguments(command: argparse.ArgumentParser, local: Local) -> None:
-    command.add_argument(
+    what = command.add_mutually_exclusive_group()
+    what.add_argument(
+        "--kind",
+        action="store_true",
+        help="fetch instead what kind needs: the engine and the model that says "
+        "what kind a document is (about 3 GB)",
+    )
+    what.add_argument(
         "--profile",
         choices=sorted(local.pins.recognisers),
         default=engine.DEFAULT_PROFILE,
@@ -333,16 +369,64 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     return 0
 
 
-def _saved_result(path: Path) -> Result | None:
-    """The result in the file at ``path``, or ``None`` with what is wrong said."""
+def _saved_result(path: Path, named: str = "") -> Result | None:
+    """The result in the file at ``path``, or ``None`` with what is wrong said,
+    after ``named``."""
     try:
         return Result.model_validate_json(path.read_bytes())
     except OSError as error:
-        _say(f"avikala: the result cannot be read: {error.strerror or 'an error'}")
+        why = error.strerror or "an error"
+        _say(f"avikala: {named}the result cannot be read: {why}")
     except ValidationError:
         # Its message would quote the file, which holds a document's text.
-        _say("avikala: the file is not a result of result.v1")
+        _say(f"avikala: {named}the file is not a result of result.v1")
     return None
+
+
+def _kind(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    given: list[str] = arguments.results
+    names = [_shown(each) for each in given]
+    texts: list[str] = []
+    # All of them before the engine is started, and of each only what is asked.
+    for each, name in zip(given, names, strict=True):
+        if (result := _saved_result(Path(each), f"{name}: ")) is None:
+            return 1
+        texts.append(result.markdown[: document_kind.CHARACTERS])
+    waiting = iter(names)
+
+    def starting() -> None:
+        _say(
+            "avikala: starting the local engine with Kev-4B; it takes "
+            f"{document_kind.ENGINE_MEMORY} of memory"
+        )
+
+    def told(answer: DocumentKind) -> None:
+        if arguments.json:
+            return
+        said = answer.document_kind.replace("_", " ")
+        if answer.probability is not None:
+            # Cut, not rounded: one under the limit is not shown as the limit.
+            said += f" ({int(answer.probability * 100 + 1e-9) / 100:.2f})"
+        print(f"{next(waiting)}: {said}", flush=True)
+
+    try:
+        answers = document_kind.kinds_of_texts(
+            texts, local=arguments.local, starting=starting, told=told
+        )
+        if arguments.json:
+            listed = [
+                {"file": each} | answer.model_dump(mode="json")
+                for each, answer in zip(given, answers, strict=True)
+            ]
+            written = json.dumps(listed, indent=2, ensure_ascii=False) + "\n"
+            _write_json(written.encode("utf-8", "replace"), None)
+    except (LocalEngineError, OSError) as error:
+        _say(f"avikala: {error}")
+        return 1
+    except KeyboardInterrupt:
+        _say("avikala: stopped")
+        return 130
+    return 0
 
 
 def _tables(
@@ -479,6 +563,11 @@ def _write_json(written: bytes, output: Path | None) -> None:
 
 
 def _setup(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    if arguments.kind:
+        if arguments.models_dir is not None:
+            parser: argparse.ArgumentParser = arguments.parser
+            parser.error("--models-dir is the layout model's, which --kind leaves out")
+        return setup.run_kind(arguments.local, yes=arguments.yes)
     return setup.run(
         arguments.local,
         arguments.profile,

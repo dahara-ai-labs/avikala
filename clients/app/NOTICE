@@ -636,6 +636,28 @@ treated as Apache-2.0, as the original is (above).
 
 ---
 
+The model that says what kind a document is (core/src/avikala/document_kind.py),
+which `avikala setup --kind` downloads; it is not included in this repository or
+in the package.
+
+Kev-4B in GGUF form: the model is Kev-4B by Jared Palmer, a LoRA adapter and a
+pointer head on Qwen3.5-4B-Base by the Qwen team, and the conversion is by
+ggml-org, llama.cpp's own organisation on Hugging Face. Kev-4B-Q4_K_M.gguf:
+
+    https://huggingface.co/ggml-org/Kev-4B-GGUF
+    at revision f4624b6bb7072f1bab726a622c1cad3f96030b9e
+    sha256:33ae6b18926502b2209a1bf7d3b61a350d65938441515c686bb87d226a19eff9
+
+    original: https://huggingface.co/jaredpalmer/kev-4b
+    base: https://huggingface.co/Qwen/Qwen3.5-4B-Base
+
+Licence statement: the cards of the conversion, of the original and of the base
+declare Apache License, Version 2.0; neither the conversion's repository nor the
+original's holds a licence file. The original's card names the datasets it was
+trained on, whose terms are their own.
+
+---
+
 The recognisers' weights that `just modal-weights` (targets/modal, docs/modal.md)
 downloads from their publishers onto a Modal Volume, for the engines below. None
 is included in this repository or redistributed by the project; each file's name,

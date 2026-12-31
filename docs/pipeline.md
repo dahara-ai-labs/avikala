@@ -136,6 +136,7 @@ The languages that can be named, with the scripts taken as theirs (Latin letters
 | PaddleOCR-VL-1.8 in GGUF form, the default | 1.82 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
 | `--profile glm-ocr` instead: GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/avikala/mac-engine` |
 | `--profile qwen3.5-4b` instead: Qwen 3.5 4B in GGUF form | 9.10 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
+| `--kind` instead: Kev-4B in GGUF form, for [the kind of a document](#the-kind-of-a-document), with the engine | 3.03 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
 
 It ends by saying where the files are and the command that removes them.
 
@@ -603,6 +604,63 @@ Path("result.md").write_text(to_markdown(result.elements, links), encoding="utf-
 ```
 
 `save_figures` takes the parse's `DocumentConfig` if it was not the default. A caller with less room or less time can hold it to `max_bytes` together and to `max_seconds`, as the app does for its downloads: once the time is up no page is drawn and no picture cut, and what either limit leaves out is in `not_saved` with why. The command takes no such limits. The job API, stored jobs, and limits on size and age there are not covered: the pictures are of the library and the command only.
+
+## The kind of a document
+
+`avikala kind` says what kind of **document** each result is of, to help sort them:
+
+```sh
+avikala setup --kind
+avikala kind invoice.json letter.json
+```
+
+```text
+invoice.json: invoice (0.97)
+letter.json: not known (0.41)
+```
+
+It asks Kev-4B, a small **decision model**, which `setup --kind` downloads: 3.03 GB (Apache-2.0), and the engine if it is not there. Nothing of it is fetched, started or asked unless you ask for it. It runs where [the local engine does](#where-it-runs), with 8 GB of memory or more, and takes about 5.5 GB while it runs. However many results you name, the engine is started once; each then takes about two seconds or less (on an Apple M6 with 32 GB, llama.cpp b13681). The text stays on your computer: it goes to that engine alone.
+
+| Kind | What it covers |
+|---|---|
+| `invoice` | an invoice, a bill, a cash memo or a payment receipt |
+| `statement` | a statement of a bank or card account, with movements and balances |
+| `legal` | a contract, agreement, deed, insurance policy, affidavit, law, regulation or court order |
+| `letter` | a letter or a notice, such as a circular, a memo or a public notice |
+| `form` | a form, blank or filled in |
+| `certificate` | a certificate or an identity paper |
+| `report` | a report of findings or of a period's work |
+| `paper` | a scientific article |
+| `slides` | a presentation slide |
+| `manual` | instructions for use, a user guide or a handbook of procedures |
+| `other` | anything else, such as a quotation, a payslip, an exam paper or a newspaper |
+| `not_known` | the model was not sure enough |
+
+It answers from the first page's text: the first 3,000 characters of the result's Markdown, which can end part way down a page or reach into the next. A kind is given from a probability of 0.60; below that, and for a result with no text, the answer is not known. It is a help for sorting and no proof: a kind can be wrong, and a document's text can be written to sway its own label, though no other.
+
+A filter for one kind should look at `not_known` as well: about one document in four gets it, and some of those are of the kind you want.
+
+`--json` writes a list with, for each file, `file` (its name as you gave it), `document_kind` (always there, `not_known` included), the `probability` of the likeliest kind (`null` where the model gave none), `by` (`model`) and a `version`, which changes when the model, the question or the limit does, so that an answer you kept can be told from one of today.
+
+A result holds neither its document's name nor its SHA-256, and nor does the parse report, so match an answer to its document by the file's name: save each result as the document's name with `.json` after it, as with `avikala parse report.pdf --output report.pdf.json`. The pieces of [the LangChain loader](langchain.md) carry the document's path in `source`, so after `avikala kind --json *.json > ../kinds.json` in the folder of the documents, two lines add the kind to their metadata:
+
+```python
+kinds = {row["file"]: row["document_kind"] for row in json.loads(Path("../kinds.json").read_text())}
+for piece in pieces: piece.metadata["document_kind"] = kinds[piece.metadata["source"] + ".json"]
+```
+
+In Python, without the command:
+
+```python
+from pathlib import Path
+
+from avikala.document_kind import document_kinds
+from avikala.result import Result
+
+results = [Result.model_validate_json(Path("invoice.json").read_bytes())]
+for answer in document_kinds(results):
+    print(answer.document_kind, answer.probability)
+```
 
 ## The parse report
 

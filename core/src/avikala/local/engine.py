@@ -22,8 +22,8 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Generator, Sequence
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Generator, Sequence
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +31,7 @@ import httpx
 from pydantic import SecretStr
 
 from avikala.local import files
-from avikala.local.pins import PINS, PinnedFile, Pins, Recogniser
+from avikala.local.pins import PINS, DecisionModel, PinnedFile, Pins, Recogniser
 from avikala.pipeline import models
 from avikala.pipeline.config import PipelineConfig
 from avikala.pipeline.documents import DocumentConfig
@@ -59,6 +59,11 @@ START_SECONDS = 600.0
 # the profile's token limit, rounded up to a multiple of this.
 _PROMPT_TOKENS = 256
 _CONTEXT_STEP = 4096
+
+# The settings of the decision model, as it was tested: one question at a time,
+# read in one batch. A change of any of these needs a new test.
+_DECIDER_THREADS = 4
+_DECIDER_CONTEXT = 8192
 
 # The engine reads a setting from a variable of these prefixes when the command
 # line does not give it.
@@ -97,8 +102,23 @@ class Local:
     def directory(self) -> Path:
         return self.cache or cache_dir()
 
-    def weights_directory(self, recogniser: Recogniser) -> Path:
-        return self.directory / recogniser.directory / recogniser.revision
+    def weights_directory(self, model: Recogniser | DecisionModel) -> Path:
+        return self.directory / model.directory / model.revision
+
+    @property
+    def decider(self) -> DecisionModel:
+        """The model that says what kind a document is."""
+        if self.pins.decider is None:
+            raise LocalEngineError("there is no model for the kind of a document")
+        return self.pins.decider
+
+    def installed_decider(self) -> list[tuple[PinnedFile, Path]]:
+        """The files of the engine for the decision model, with where each is."""
+        model = self.decider
+        return [
+            (self.pins.engine, self.directory / self.pins.engine.name),
+            (model.weights, self.weights_directory(model) / model.weights.name),
+        ]
 
     def installed(self, name: str) -> list[tuple[PinnedFile, Path]]:
         """The files of the engine for profile ``name``, with where each is."""
@@ -140,23 +160,39 @@ def physical_memory() -> int:
 def unsupported(local: Local, name: str) -> str | None:
     """Why the local engine for profile ``name`` cannot run on this computer, or
     ``None`` if it can."""
+    if (reason := _other_machine(local)) is not None:
+        return reason
+    return _short_of_memory(name, local.pins.recognisers[name].memory_gib)
+
+
+def unsupported_decider(local: Local) -> str | None:
+    """Why the local engine for the decision model cannot run on this computer,
+    or ``None`` if it can."""
+    if (reason := _other_machine(local)) is not None:
+        return reason
+    return _short_of_memory("the kind of a document", local.decider.memory_gib)
+
+
+def _other_machine(local: Local) -> str | None:
     system, machine = platform.system(), platform.machine()
-    if (system, machine) != local.pins.platform:
-        wanted_system, wanted_machine = local.pins.platform
-        wanted = (
-            "an Apple-silicon Mac"
-            if (wanted_system, wanted_machine) == ("Darwin", "arm64")
-            else f"{wanted_system} on {wanted_machine}"
-        )
-        return (
-            f"there is a local engine for {wanted} only, and this is {system} on "
-            f"{machine}"
-        )
-    needed = local.pins.recognisers[name].memory_gib
+    if (system, machine) == local.pins.platform:
+        return None
+    wanted_system, wanted_machine = local.pins.platform
+    wanted = (
+        "an Apple-silicon Mac"
+        if (wanted_system, wanted_machine) == ("Darwin", "arm64")
+        else f"{wanted_system} on {wanted_machine}"
+    )
+    return (
+        f"there is a local engine for {wanted} only, and this is {system} on {machine}"
+    )
+
+
+def _short_of_memory(what: str, needed: int) -> str | None:
     have = physical_memory()
     if have < needed * 2**30:
         return (
-            f"the local engine for {name} needs a computer with at least {needed} "
+            f"the local engine for {what} needs a computer with at least {needed} "
             f"GiB of memory, and this one has {have / 2**30:.0f} GiB"
         )
     return None
@@ -165,7 +201,16 @@ def unsupported(local: Local, name: str) -> str | None:
 def check_installed(local: Local, name: str) -> None:
     """Raise ``LocalEngineError`` unless each file of the engine for profile
     ``name`` is there, with its size and SHA-256."""
-    for pinned, path in local.installed(name):
+    _check(local.installed(name))
+
+
+def check_decider_installed(local: Local) -> None:
+    """``check_installed``, of the decision model."""
+    _check(local.installed_decider())
+
+
+def _check(installed: list[tuple[PinnedFile, Path]]) -> None:
+    for pinned, path in installed:
         if not path.is_file():
             problem = f"{path} is missing"
         elif not files.matches(path, pinned):
@@ -249,6 +294,31 @@ def engine_command(
     return command
 
 
+def decider_command(*, server: Path, weights: Path, port: int) -> list[str]:
+    """The command that serves the decision model whose file is ``weights``."""
+    context = str(_DECIDER_CONTEXT)
+    return [
+        str(server),
+        "--model", str(weights),
+        "--threads", str(_DECIDER_THREADS),
+        "--parallel", "1",
+        # A question is read in one batch, so the batches hold the context.
+        "--ctx-size", context,
+        "--batch-size", context,
+        "--ubatch-size", context,
+        "--n-gpu-layers", "999",
+        "--fit", "off",
+        "--cache-ram", "0",
+        "--host", HOST,
+        "--port", str(port),
+        "--no-webui",
+        "--offline",
+        # As for a recogniser: no web page may ask it, or see what it is asked.
+        "--cors-origins", "localhost",
+        "--no-slots",
+    ]  # fmt: skip
+
+
 def parse_flags(local: Local, name: str) -> dict[str, str]:
     """What a parse with the local engine for profile ``name`` is set to, by the
     flag of ``avikala parse``. The address and the key are the running engine's,
@@ -298,7 +368,6 @@ class RunningEngine:
         return self.process.poll() is not None
 
 
-@contextmanager
 def running(
     local: Local,
     name: str,
@@ -306,7 +375,7 @@ def running(
     timeout: float,
     max_tokens: int | None = None,
     cancelled: threading.Event | None = None,
-) -> Generator[RunningEngine]:
+) -> AbstractContextManager[RunningEngine]:
     """The engine for profile ``name``, whose files ``check_installed`` has
     passed, started on a free port and ready within ``timeout`` seconds.
 
@@ -320,6 +389,57 @@ def running(
     if max_tokens is not None:  # The context has to hold the longer answer.
         profile = profile.model_copy(update={"max_tokens": max_tokens})
     recogniser = local.pins.recognisers[name]
+
+    def command(server: Path, port: int) -> list[str]:
+        written = engine_command(
+            name,
+            profile,
+            server=server,
+            directory=local.weights_directory(recogniser).absolute(),
+            pins=local.pins,
+            port=port,
+        )
+        # The names go in a variable instead, which another user cannot read.
+        alias = written.index("--alias")
+        del written[alias : alias + 2]
+        return written
+
+    return _serving(
+        local,
+        recogniser.served_as,
+        command,
+        timeout=timeout,
+        longer="--wait-ready gives it longer",
+        cancelled=cancelled,
+    )
+
+
+def running_decider(
+    local: Local, *, timeout: float
+) -> AbstractContextManager[RunningEngine]:
+    """``running``, for the decision model, whose files
+    ``check_decider_installed`` has passed."""
+    model = local.decider
+
+    def command(server: Path, port: int) -> list[str]:
+        weights = local.weights_directory(model).absolute() / model.weights.name
+        return decider_command(server=server, weights=weights, port=port)
+
+    return _serving(local, model.served_as, command, timeout=timeout)
+
+
+@contextmanager
+def _serving(
+    local: Local,
+    served_as: str,
+    command_for: Callable[[Path, int], list[str]],
+    *,
+    timeout: float,
+    longer: str | None = None,
+    cancelled: threading.Event | None = None,
+) -> Generator[RunningEngine]:
+    """The engine that ``command_for`` its program and port serves, under the
+    name ``served_as``."""
     key = secrets.token_urlsafe(32)
     # A name that only this engine is given, so that what answers can be told
     # from any other server that has taken the port.
@@ -343,20 +463,10 @@ def running(
     os.close(descriptor)
     log = Path(log_name)
     port = free_port()  # Now, so that it is free for as short a time as can be.
-    command = engine_command(
-        name,
-        profile,
-        server=server,
-        directory=local.weights_directory(recogniser).absolute(),
-        pins=local.pins,
-        port=port,
-    )
-    # The names go in a variable instead, which another user cannot read.
-    alias = command.index("--alias")
-    del command[alias : alias + 2]
+    command = command_for(server, port)
     variables = {
         "LLAMA_API_KEY": key,
-        "LLAMA_ARG_ALIAS": f"{recogniser.served_as},{own_name}",
+        "LLAMA_ARG_ALIAS": f"{served_as},{own_name}",
     }
     owner = os.getpid()
     # In a session of its own, so that Ctrl-C reaches this process alone, which
@@ -372,7 +482,7 @@ def running(
     engine = RunningEngine(f"http://{HOST}:{port}", key, log, process)
     ended_well = False
     try:
-        _wait_until_ready(engine, own_name, timeout, cancelled)
+        _wait_until_ready(engine, own_name, timeout, longer, cancelled)
         yield engine
         ended_well = not (engine.failed or engine.stopped())
     except StartCancelledError:
@@ -404,6 +514,7 @@ def _wait_until_ready(
     engine: RunningEngine,
     own_name: str,
     timeout: float,
+    longer: str | None,
     cancelled: threading.Event | None,
 ) -> None:
     """Return once the engine that was started answers, and no other server:
@@ -436,9 +547,10 @@ def _wait_until_ready(
                     f"or another reason it has written to {engine.log}"
                 )
             if late:
+                hint = f" ({longer})" if longer else ""
                 raise LocalEngineError(
-                    f"the local engine was not ready within {timeout:g} seconds "
-                    f"(--wait-ready gives it longer); what it wrote is in {engine.log}"
+                    f"the local engine was not ready within {timeout:g} seconds"
+                    f"{hint}; what it wrote is in {engine.log}"
                 )
             time.sleep(0.2)
 
