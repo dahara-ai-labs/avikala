@@ -121,6 +121,29 @@ async def _serve(serving: uvicorn.Server, listening: socket.socket) -> None:
             break
 
 
+# So many of the last requests are told of a test that fails.
+_TOLD = 60
+
+
+def _told(
+    answered: list[tuple[str, str, int]],
+    received: list[tuple[str, str, dict[str, str]]],
+) -> list[str]:
+    """The paths that the server received and what it answered, without their
+    headers, which hold the key."""
+    return [
+        f"the server received {len(received)} requests and answered {len(answered)}",
+        *(
+            f"received: {path}{'?' if query else ''}{query}"
+            for path, query, _ in received[-_TOLD:]
+        ),
+        *(
+            f"answered: {method} {path} {status}"
+            for method, path, status in answered[-_TOLD:]
+        ),
+    ]
+
+
 @contextmanager
 def running(
     engine: EngineAddress | None = None,
@@ -207,6 +230,11 @@ def running(
             time.sleep(0.005)
         connections = serving.server_state.connections
         yield Running(port, answered, received, lambda: len(connections))
+    except BaseException:
+        # What a failed test's server had: of a page that did not load, whether
+        # it was asked for and what was answered.
+        print(*_told(answered, received), sep="\n")
+        raise
     finally:
         serving.should_exit = True
         thread.join(30)

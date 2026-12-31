@@ -312,6 +312,10 @@ export function openHome({ container, key, send, give, given }) {
     </section>`;
   }
 
+  /** Whether the app does not answer this page, as when it has stopped or has
+   * another key. */
+  const gone = () => silent || (screen.status === null && screen.cover !== null);
+
   /** What was changed in a document and is not saved yet. */
   const unsaved = () =>
     notSaved().map(({ id, name, saving }) =>
@@ -326,7 +330,9 @@ export function openHome({ container, key, send, give, given }) {
           ? html`<p class="saving quiet" role="status">Saving the changes to
             <bdi>${marked(name)}</bdi>…</p>`
           : html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
-            <p>Changes to <bdi>${marked(name)}</bdi> are not saved yet.
+            <p>Changes to <bdi>${marked(name)}</bdi> are not saved${
+              forgets() && gone() ? ", and cannot be" : " yet"
+            }.
               <a href=${`#doc=${encodeURIComponent(id)}`}>Open it</a> to see them.</p>
           </div>`,
     );
@@ -345,8 +351,7 @@ export function openHome({ container, key, send, give, given }) {
   /** While the app does not answer this page, as when it has stopped or has
    * another key: the way to save what is only in this tab. */
   const wayBack = () => {
-    const gone = silent || (screen.status === null && screen.cover !== null);
-    if (!gone || !notSaved().length) return nothing;
+    if (!gone() || !notSaved().length) return nothing;
     if (forgets())
       return html`<p class="silent notice" role="status">${NOT_TO_BE_SAVED}</p>`;
     return html`<p class="silent notice" role="status">What is not saved is only in

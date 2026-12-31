@@ -879,10 +879,11 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
 
 def _cells_past_the_first(table: Table) -> Iterator[tuple[int, str]]:
     """The text of each cell below the headings, past the first column, with its
-    column."""
+    column: a cell that spans several places once."""
     for row in range(table.header_rows, table.row_count):
         for column in range(1, table.column_count):
-            if (cell := table.at(row, column)) is not None:
+            cell = table.at(row, column)
+            if cell is not None and (cell.row, cell.column) == (row, column):
                 yield column, cell.text
 
 
@@ -896,40 +897,137 @@ def _holds_figures(table: Table) -> bool:
 
 
 def _holds_amounts(table: Table) -> bool:
-    """Whether a column has two amounts or more."""
-    found: set[int] = set()
-    for column, text in _cells_past_the_first(table):
-        if _is_amount(text):
-            if column in found:
-                return True
-            found.add(column)
-    return False
+    """Whether a column has two amounts or more. A column of numbers of something,
+    as of plots or accounts, has none. Four figures with two more after a dot are
+    a code of goods, and no amount, only in a column of codes."""
+    cells = list(_cells_past_the_first(table))
+    headings = {column: _heading(table, column) for column, _ in cells}
+    numbers = {column for column, heading in headings.items() if _says_numbers(heading)}
+    cells = [(column, text) for column, text in cells if column not in numbers]
+    # The columns with an amount that can be nothing else.
+    certain = {column for column, text in cells if _is_amount(text, certainly=True)}
+    found: Counter[int] = Counter()
+    for column, text in cells:
+        if _CODE.fullmatch(text.strip()):
+            # By what heads it; with no heading, by the amounts beside it.
+            heading = headings[column]
+            if _says_codes(heading) if heading else certain - {column}:
+                continue
+        found[column] += _is_amount(text)
+    return any(count > 1 for count in found.values())
+
+
+def _heading(table: Table, column: int) -> str:
+    """What stands over ``column``, in all the rows of headings, but for a title
+    that stands across the whole table."""
+    over = (table.at(row, column) for row in range(table.header_rows))
+    return " ".join(
+        cell.text
+        for cell in over
+        if cell is not None and cell.column_span < table.column_count
+    ).strip()
+
+
+# Four figures, a dot and two more, as a code of goods is written (8471.30), and as
+# an amount with no comma is.
+_CODE = re.compile(r"\d{4}\.\d\d")
+# Words are what is between signs and spaces; the vowel signs of Hindi and Bengali
+# are part of theirs. "HSNCode" is two.
+_BETWEEN_WORDS = re.compile(r"(?:[^\w\u0900-\u0963\u0966-\u09ff]|_)+")
+_JOINED_WORDS = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def _words(heading: str) -> set[str]:
+    plain = unicodedata.normalize("NFC", heading).replace(".", "")
+    plain = _JOINED_WORDS.sub(" ", plain).casefold().replace("a/c", "ac")
+    return set(_BETWEEN_WORDS.split(plain)) - {""}
+
+
+# The words that head a column of codes of goods or services, and those that may
+# stand beside them.
+_CODE_WORDS = frozenset(
+    (
+        *("hs", "hsn", "sac", "code", "codes", "tariff"),
+        *("कोड", "एचएसएन", "एसएसी", "কোড", "এইচএসএন", "এসএসি"),
+    )
+)
+_BESIDE_CODES = frozenset(
+    (
+        *("item", "no", "number", "goods", "services", "of", "head", "heading"),
+        *("gst", "customs", "नं", "संख्या", "নং", "নম্বর"),
+    )
+)
+
+
+def _says_codes(heading: str) -> bool:
+    """Whether a heading names codes and nothing else: "HSN/SAC", "Item No.", and
+    not "HSN / Amount"."""
+    words = _words(heading)
+    named = bool(words & _CODE_WORDS) or {"item", "no"} <= words
+    return named and words <= _CODE_WORDS | _BESIDE_CODES
+
+
+# The words that head a column of numbers of something, which are not to be added.
+_NUMBER_WORDS = frozenset(
+    (
+        *("no", "nos", "number", "numbers", "khasra", "khata", "khatian", "plot"),
+        *("roll", "token", "account", "ac", "invoice", "serial", "sl", "folio"),
+        *("नं", "नंबर", "संख्या", "क्रमांक", "खसरा", "खाता", "रोल", "टोकन"),
+        *("নং", "নম্বর", "নাম্বার", "ক্রমিক", "দাগ", "খতিয়ান", "রোল", "টোকেন"),
+    )
+)
+# And those that name an amount, beside which a number's word says nothing.
+_AMOUNT_WORDS = frozenset(
+    (
+        *("amount", "amounts", "amt", "value", "total", "rate", "price", "mrp"),
+        *("balance", "deposit", "deposits", "withdrawal", "withdrawals", "debit"),
+        *("credit", "charge", "charges", "fee", "fees", "cost", "tax", "salary"),
+        *("wage", "wages", "pay", "paid", "due", "rs", "inr", "tk", "taka"),
+        *("राशि", "रकम", "मूल्य", "कीमत", "दर", "कुल", "शुल्क", "रु", "रुपये"),
+        *("টাকা", "মূল্য", "দর", "মোট", "পরিমাণ", "ফি"),
+    )
+)
+
+
+def _says_numbers(heading: str) -> bool:
+    """Whether a heading names numbers of something, and no amount: "Khasra No.",
+    and not "No. / Amount"."""
+    words = _words(heading)
+    money = any(unicodedata.category(one) == "Sc" for one in heading)
+    return bool(words & _NUMBER_WORDS) and not money and not words & _AMOUNT_WORDS
 
 
 # What is written beside an amount that says it is money, but for a currency sign,
 # and what says to which side of an account it goes.
 _CURRENCY_WORDS = r"(?:rs\.?|inr|tk\.?|usd|eur|gbp|रुपये|रु\.?|টাকা)"
 _CURRENCY = re.compile(
-    rf"^{_CURRENCY_WORDS} *|(?: *{_CURRENCY_WORDS}|/-)$", re.IGNORECASE
+    rf"^{_CURRENCY_WORDS} *|(?: *{_CURRENCY_WORDS}|/[-=](?: only)?)$", re.IGNORECASE
 )
 _SIDE = re.compile(r" *(?:cr|dr)\.?$", re.IGNORECASE)
 _NUMBER = re.compile(r"\d(?:[\d.,' \u00a0]*\d)?")
 _DECIMALS = re.compile(r"([.,])\d{1,2}$")
+# Thousands set apart by commas, as in 1,234,567 or, the Indian way, 12,34,567.
+_GROUPED = re.compile(
+    r"(?:\d{1,3}(?:, ?\d{3})+|\d{1,2}(?:, ?\d\d)+, ?\d{3})(?:\.\d{1,2})?"
+)
 
 
-def _is_amount(text: str) -> bool:
-    """A figure with decimals, or one with a currency sign. Not a percentage, a
-    date or a code."""
+def _is_amount(text: str, *, certainly: bool = False) -> bool:
+    """A figure with decimals, one with thousands set apart, or one with a currency
+    sign. Not a percentage, a date or a code. ``certainly`` leaves out the one that
+    only its decimals show to be an amount."""
     rest, named = _CURRENCY.subn("", _SIDE.sub("", text.strip()))
     signs = {one for one in rest if unicodedata.category(one) == "Sc"}
     rest = "".join(one for one in rest if one not in signs).strip(" ()+-\u2212")
     if not _NUMBER.fullmatch(rest):
         return False
-    if named or signs:
+    if named or signs or _GROUPED.fullmatch(rest):
         return True
     # Decimals, and not one of several parts, as the year of a date is.
     decimals = _DECIMALS.search(rest)
-    return decimals is not None and decimals[1] not in rest[: decimals.start()]
+    if certainly or decimals is None:
+        return False
+    return decimals[1] not in rest[: decimals.start()]
 
 
 # What is said where no sums could be checked for want of a recognised total.

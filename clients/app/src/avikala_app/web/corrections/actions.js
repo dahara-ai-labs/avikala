@@ -27,6 +27,8 @@ export const DONE = {
   unjudged: "The change is kept. Checked again: a total here could not be judged.",
   saving: "Saving the change…",
   unsaved: "The change is not saved yet.",
+  // Of an app that keeps nothing and has stopped: there is nowhere to save it.
+  ended: "The change is not saved, and cannot be.",
 };
 
 /** @param {Desk} desk */

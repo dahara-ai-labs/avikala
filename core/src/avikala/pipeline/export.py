@@ -80,6 +80,9 @@ class SheetTable:
     may_have_lost_a_column: bool = False
     """Whether a finding of the result says that it may have."""
 
+    column_answer: str = ""
+    """What a person answered of that, as the list of tables says it after it."""
+
 
 WHOLE_DOCUMENT = "Whole document"
 """What stands in place of the page of a finding about the whole document."""
@@ -188,6 +191,8 @@ class NumberedTable:
         status = "read in part: see Left out" if self.table.left_out else "read"
         if self.source.may_have_lost_a_column:
             status += "; may have lost a column"
+            if answer := self.source.column_answer:
+                status += f", {answer}"
         return status
 
 

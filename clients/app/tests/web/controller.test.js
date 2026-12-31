@@ -14,7 +14,7 @@ globalThis.document = /** @type {Document} */ (
 const { correcting } = await import(
   "../../src/avikala_app/web/corrections/controller.js"
 );
-const { forget } = await import("../../src/avikala_app/web/corrections/held.js");
+const { forget, hold } = await import("../../src/avikala_app/web/corrections/held.js");
 
 const ELEMENT = {
   id: "q",
@@ -389,4 +389,31 @@ test("a key acts on what is shown, though the window is on its way elsewhere", a
 
   assert.equal(fixes.typing(), true);
   assert.equal(fixes.waiting(), false);
+});
+
+test("of an app that keeps nothing and has stopped, what is held is not said to be saved later", () => {
+  const kept = { state: { unsaved: true }, use() {} };
+  for (const [ended, words] of [
+    [false, /What you changed before is not saved yet/],
+    [true, /What you changed before is not saved, and cannot be\./],
+  ]) {
+    hold("held-one", "d.pdf", "k", kept);
+    const host = {
+      chosen: () => null,
+      redraw() {},
+      say() {},
+      name: () => "d.pdf",
+      ended: () => ended,
+    };
+    const fixes = correcting({
+      send: async () => ({}),
+      key: "k",
+      id: "held-one",
+      host,
+    });
+
+    assert.match(said(fixes.trouble()), words);
+    if (ended) assert.doesNotMatch(said(fixes.trouble()), /not saved yet/);
+    forget("held-one");
+  }
 });
