@@ -6,20 +6,28 @@ import { documentPath } from "../api.js";
 import { live } from "../reading/words.js";
 
 /** @typedef {import("../types.js").Offer} Offer */
-/** @typedef {"xlsx" | "csv" | "markdown" | "markdown_pictures" | "pictures" |
- *   "json" | "corrections"} Kind */
+/** @typedef {"docx" | "html" | "xlsx" | "csv" | "markdown" | "markdown_pictures" |
+ *   "pictures" | "json" | "corrections"} File What the app makes and hands over. */
+/** @typedef {File | "pdf"} Kind A file, or the PDF, which the browser makes. */
 
 /**
  * @typedef {object} Format One row of the files.
  * @property {Kind} kind
  * @property {string} name
  * @property {string} words What it holds, in a sentence.
- * @property {{ kind: "corrections", words: string }} [second] A file that goes
- *   with it.
+ * @property {string | null} [press] What its main button says where it does not
+ *   say "Download"; `null`: there is no button.
+ * @property {{ kind: File, words: string, of: string }} [second] The same
+ *   another way, or a file that goes with it: what its button says, and what a
+ *   screen reader is told after that.
  */
 
-/** @type {Record<Kind, string>} */
+/** @typedef {{ name: string, rows: Format[] }} Group Rows under one heading. */
+
+/** @type {Record<File, string>} */
 const ENDINGS = {
+  docx: "docx",
+  html: "html",
   xlsx: "xlsx",
   csv: "zip",
   markdown: "md",
@@ -38,62 +46,100 @@ const ENDINGS = {
 export const offerable = ({ state, pages }) => !live(state) && pages.length > 0;
 
 /**
- * The files of a document, the tables first as they are what a person with
- * figures came for.
+ * The files of a document, in groups by what a person takes them for: to read and
+ * send, for the figures, and for programs and notes. A row says in a line what it
+ * holds; what is true of every file is said once, above them all.
  *
  * @param {Offer} offer @param {boolean} asRead Whether they are asked for as the
  *   document was read.
- * @returns {Format[]}
+ * @returns {Group[]}
  */
 export function formats(offer, asRead) {
-  const { changes, left, tables, no_excel, no_csv, pictures, pictures_note } = offer;
-  const whose = asRead || !changes ? "" : " and what you changed";
-  /** @type {Format[]} */
-  const made = [];
-  if (tables && !no_excel)
-    made.push({
+  return [
+    { name: "To read and send", rows: reading(offer, asRead) },
+    { name: "The figures", rows: figures(offer) },
+    { name: "For programs and notes", rows: programs(offer) },
+  ].filter((group) => group.rows.length);
+}
+
+/** Word, PDF and the web page, or the PDF alone where the document is more than
+ * one file takes.
+ * @param {Offer} offer @param {boolean} asRead @returns {Format[]} */
+function reading(offer, asRead) {
+  if (offer.no_document) return [pdf(offer, asRead)];
+  return [
+    { kind: "docx", name: "Word", words: "To edit: headings, lists and tables." },
+    pdf(offer, asRead),
+    { kind: "html", name: "Web page", words: "One file for any browser or phone." },
+  ];
+}
+
+/** The browser's own print window, of what the screen shows.
+ * @param {Offer} offer @param {boolean} asRead @returns {Format} */
+function pdf({ changes }, asRead) {
+  const row = { kind: /** @type {const} */ ("pdf"), name: "PDF" };
+  if (asRead && changes)
+    return {
+      ...row,
+      words: "Prints what the screen shows, with your changes: not the text as read.",
+      press: null,
+    };
+  return {
+    ...row,
+    words: "Opens your browser's print window: choose “Save as PDF” there.",
+    press: "Print…",
+  };
+}
+
+/** The tables: Excel, with CSV beside it, or the one of them that can hold them.
+ * @param {Offer} offer @returns {Format[]} */
+function figures({ tables, no_excel, no_csv }) {
+  if (!tables) return [];
+  const sheets = "Each table on its own sheet, with what was found.";
+  if (no_excel)
+    return no_csv
+      ? []
+      : [{ kind: "csv", name: "CSV", words: "The tables as CSV files, in one zip." }];
+  if (no_csv) return [{ kind: "xlsx", name: "Excel", words: sheets }];
+  return [
+    {
       kind: "xlsx",
       name: "Excel",
-      words: `Each table on a sheet of its own, with what was found${whose}.`,
-    });
-  if (tables && !no_csv)
-    made.push({
-      kind: "csv",
-      name: "CSV",
-      words: "The same tables as CSV files, in one zip.",
-    });
-  made.push({
+      words: sheets,
+      second: { kind: "csv", words: "CSV", of: "of the same tables" },
+    },
+  ];
+}
+
+/** The text, its pictures, and the result itself.
+ * @param {Offer} offer @returns {Format[]} */
+function programs({ changes, left, pictures, pictures_note }) {
+  /** @type {Format} */
+  const markdown = {
     kind: "markdown",
     name: "Markdown",
-    words: "The text of every page, in reading order.",
-  });
-  if (pictures)
-    made.push(
-      {
-        kind: "markdown_pictures",
-        name: "Markdown with pictures",
-        words: "The Markdown and a folder of the pictures that it links, in one zip.",
-      },
-      {
-        kind: "pictures",
-        name: "Pictures",
-        words: holding(pictures, Boolean(pictures_note)),
-      },
-    );
-  made.push({
+    words: "Every page's text, in reading order.",
+  };
+  /** @type {Format} */
+  const json = {
     kind: "json",
     name: "JSON",
-    words: "The result as read, for programs. What you did is a file of its own.",
-    ...(changes || left
-      ? {
-          second: {
-            kind: /** @type {const} */ ("corrections"),
-            words: changes ? "Your changes" : "Your answers",
-          },
-        }
-      : {}),
-  });
-  return made;
+    words: "The result as read, for programs.",
+  };
+  if (changes || left)
+    json.second = {
+      kind: "corrections",
+      words: changes ? "Your changes" : "Your answers",
+      of: "as JSON",
+    };
+  if (!pictures) return [markdown, json];
+  markdown.second = {
+    kind: "markdown_pictures",
+    words: "With pictures",
+    of: "of the Markdown, in a zip",
+  };
+  const words = holding(pictures, Boolean(pictures_note));
+  return [markdown, { kind: "pictures", name: "Pictures", words }, json];
 }
 
 /** @param {number} count */
@@ -134,11 +180,12 @@ export function leftOut(header) {
 /**
  * The address of a file, or with no kind of what there is to take.
  *
- * @param {string} id @param {Kind | undefined} kind
- * @param {{ asRead: boolean, unsaved: boolean }} how
+ * @param {string} id @param {File | undefined} kind
+ * @param {{ asRead: boolean, unsaved: boolean, paper?: boolean }} how
  */
-export function addressOf(id, kind, { asRead, unsaved }) {
+export function addressOf(id, kind, { asRead, unsaved, paper }) {
   const said = new URLSearchParams();
+  if (paper) said.set("paper", "1");
   if (asRead && kind !== "json" && kind !== "corrections") said.set("as_read", "1");
   if (unsaved) said.set("unsaved", "1");
   const file = kind ? `/${kind}` : "";
@@ -146,7 +193,7 @@ export function addressOf(id, kind, { asRead, unsaved }) {
 }
 
 /** The name that the answer's `Content-Disposition` gives the file.
- * @param {string | null} header @param {Kind} kind */
+ * @param {string | null} header @param {File} kind */
 export function nameOf(header, kind) {
   const given = /filename\*=UTF-8''([^;]+)$/.exec(header ?? "")?.[1];
   try {

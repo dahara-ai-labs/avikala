@@ -410,26 +410,117 @@ def _markdown_cell(field: str, *, header: bool) -> _Written:
     return _Written(text if parts else field, 1, 1, header, parts)
 
 
-def _from_markdown(markdown: str) -> Table | None:
-    lines = [line.strip() for line in markdown.split("\n")]
-    for at in range(len(lines) - 1):
-        delimiters = _fields(lines[at + 1])
-        if "|" in lines[at] and all(map(_DELIMITER_CELL.fullmatch, delimiters)):
+def markdown_table_lines(
+    lines: Sequence[str], start: int = 0
+) -> tuple[int, int] | None:
+    """Where the first table of ``lines`` of Markdown, from ``start`` on, starts,
+    and the line after its last; ``None`` if they hold none."""
+    for at in range(start, len(lines) - 1):
+        line = lines[at].strip()
+        if "|" in line and all(
+            map(_DELIMITER_CELL.fullmatch, _fields(lines[at + 1].strip()))
+        ):
             break
     else:
         return None
-    body: list[str] = []
-    for line in lines[at + 2 :]:
-        if "|" not in line or len(body) > MAX_ROWS:
-            break
-        body.append(line)
+    end = at + 2
+    while end < len(lines) and "|" in lines[end] and end - at - 2 <= MAX_ROWS:
+        end += 1
+    return at, end
+
+
+def _from_markdown(markdown: str) -> Table | None:
+    lines = [line.strip() for line in markdown.split("\n")]
+    found = markdown_table_lines(lines)
+    if found is None:
+        return None
+    at, end = found
+    body = lines[at + 2 : end]
     rows = [
         [_markdown_cell(field, header=number == 0) for field in _fields(line)]
         for number, line in enumerate([lines[at], *body])
     ]
     # The line between the header and the body is the table's syntax.
-    runs = [*_runs(lines[:at]), *_runs(lines[at + 2 + len(body) :])]
+    runs = [*_runs(lines[:at]), *_runs(lines[end:])]
     return _placed(rows, caption="", left_out=tuple(runs))
+
+
+# The most places that the rows above are followed into, so that a span of
+# thousands in every row takes no longer than a table of as many cells.
+_MOST_FOLLOWED = 10 * MAX_COLUMNS
+
+
+@dataclass(frozen=True)
+class TableLines:
+    """The text of a table that is not laid out, however large it is."""
+
+    before: tuple[str, ...]
+    """The runs of lines that are in no cell and not in the caption."""
+
+    caption: str
+
+    rows: tuple[str, ...]
+    """A line for each row that has a cell, a tab between two places: a cell
+    that spans leaves the places it covers empty, so what stands after it stays
+    in its column. Each cell's text is as ``read_table`` says it, its marks
+    among it."""
+
+
+def read_lines(text: str, text_format: TextFormat) -> TableLines:
+    """The lines of the tables of ``text``. No limit of ``read_table`` holds."""
+    if text_format is TextFormat.HTML:
+        parser = _Rows()
+        parser.feed(reduce_table_html(text))
+        parser.close()
+        return TableLines(
+            before=tuple(
+                "\n".join(_SPACE.sub(" ", _read(line)[0]).strip() for line in run)
+                for run in parser.outside
+            ),
+            caption=_SPACE.sub(" ", _read(parser.caption)[0]).strip(),
+            rows=tuple(_lines_of(parser.rows)),
+        )
+    before: list[str] = []
+    rows: list[str] = []
+    # Of the table being read: its lines so far, and whether the line under
+    # its headings has been passed over. No other line of dashes is one.
+    seen, passed = 0, False
+    for line in text.split("\n"):
+        if "|" not in line:
+            if line.strip():
+                before.append(line.strip())
+            seen, passed = 0, False
+            continue
+        fields = _fields(line)
+        seen += 1
+        if seen > 1 and not passed and all(map(_DELIMITER_CELL.fullmatch, fields)):
+            passed = True
+        else:
+            cells = [_markdown_cell(field, header=False).text for field in fields]
+            rows.append("\t".join(cells))
+    return TableLines(tuple(before), "", tuple(rows))
+
+
+def _lines_of(rows: Sequence[Sequence[_Written]]) -> list[str]:
+    made: list[str] = []
+    # By column, how many rows a cell from above covers there yet.
+    covered: dict[int, int] = {}
+    for given in rows:
+        places: list[str] = []
+        below: dict[int, int] = {}
+        for cell in given:
+            while len(places) in covered and len(places) < _MOST_FOLLOWED:
+                places.append("")
+            start = len(places)
+            places.append(cell.text.replace("\n", " "))
+            wide = min(cell.column_span, max(_MOST_FOLLOWED - start, 1))
+            places += [""] * (wide - 1)
+            if cell.row_span > 1 and start + wide <= _MOST_FOLLOWED:
+                below |= dict.fromkeys(range(start, start + wide), cell.row_span - 1)
+        covered = {at: left - 1 for at, left in covered.items() if left > 1} | below
+        if given:
+            made.append("\t".join(places).rstrip("\t"))
+    return made
 
 
 def _placed(

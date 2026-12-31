@@ -111,6 +111,18 @@ export function session({ send, key, id, changed }) {
       await load();
       return true;
     },
+    /** See that what stands here is what the app keeps, at the same revision.
+     * See `renew` of the saving. */
+    async renew() {
+      await loading;
+      await kept.settled();
+      const found = await kept.renew();
+      if (found === "renewed") {
+        made = history(kept.state.entries);
+        tell();
+      }
+      return found;
+    },
     settled: () => kept.settled(),
     stamp: () => kept.stamp(),
     maybe: () => kept.maybe(),

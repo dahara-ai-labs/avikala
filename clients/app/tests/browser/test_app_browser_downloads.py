@@ -121,7 +121,7 @@ def test_the_wrong_figure_is_put_right_and_the_document_taken_away(
         assert name == "delivery-note-4471.xlsx"
         assert read_xlsx(workbook)["Table 1"].value("D9") == 48
         assert formulas(workbook) == []
-        name, zipped = _take(page, "csv")
+        name, zipped = _take(page, "xlsx", "CSV of the same tables")
         assert name == "delivery-note-4471 (CSV).zip"
         with zipfile.ZipFile(io.BytesIO(zipped)) as held:
             assert "corrections.csv" in held.namelist()
@@ -152,7 +152,7 @@ def test_a_sound_invoice_has_nothing_marked_and_offers_what_it_holds(
         page.get_by_role("button", name="Download").click()
         dialog = page.locator("dialog.take")
 
-        expect(dialog.locator("li[data-format]")).to_have_count(4)
+        expect(dialog.locator("li[data-format]")).to_have_count(6)
         expect(dialog.locator(".before")).not_to_contain_text("does not add up")
         # No button for what the app does not have.
         expect(dialog).not_to_contain_text(re.compile("balance|statement check", re.I))
@@ -174,7 +174,8 @@ def test_a_document_with_no_table_offers_no_excel_file(
         page.get_by_role("button", name="Download").click()
         dialog = page.locator("dialog.take")
 
-        expect(dialog.locator("li[data-format]")).to_have_count(2)
+        # Word, the PDF, the web page, the Markdown and the JSON.
+        expect(dialog.locator("li[data-format]")).to_have_count(5)
         expect(dialog).to_contain_text("No table was read")
         _clean(tab, app)
 
@@ -189,7 +190,7 @@ def test_by_keyboard_alone(open_tab: Open, browser_name: str) -> None:
         button.focus()
         page.keyboard.press("Enter")
         dialog = page.locator("dialog.take")
-        expect(dialog.locator("li[data-format]")).to_have_count(4)
+        expect(dialog.locator("li[data-format]")).to_have_count(6)
         # A file is taken with Tab and Enter, and the screen is left with Escape.
         for _ in range(12):
             if page.evaluate(
@@ -242,7 +243,7 @@ def test_the_screen_fits_and_reads(
         shoot(tab, screenshots(browser_name, f"download-{width}-{scheme}-before"))
         page.get_by_role("button", name="Download", exact=True).click()
         dialog = page.locator("dialog.take")
-        expect(dialog.locator("li[data-format]")).to_have_count(4)
+        expect(dialog.locator("li[data-format]")).to_have_count(6)
 
         assert dialog.evaluate("(box) => box.scrollWidth <= box.clientWidth")
         assert page.evaluate(
@@ -401,3 +402,100 @@ def test_a_double_click_on_download_opens_one_screen(
         page.get_by_role("button", name="Download").click()
         expect(page.locator("dialog.take")).to_have_count(1)
         _clean(tab, app)
+
+
+def _everything(folder: Path) -> tuple[Path, Path]:
+    """A document with all that gives a row: a table, a picture and a part that
+    was not read."""
+    table = (
+        "<table><tr><td>Item</td><td>Sum</td></tr>"
+        "<tr><td>Tea</td><td>4</td></tr></table>"
+    )
+    elements = [
+        element(1, type="paragraph", text="A line."),
+        element(2, type="table", text=table, text_format="html"),
+        element(3, type="figure", text="", layout_label="chart"),
+        element(4, status="failed"),
+    ]
+    return files(folder, plain_pages(1), elements)
+
+
+# Each row of the files, and the screen it stands on: how high its foot is.
+_FEET = """(dialog) => [...dialog.querySelectorAll('li[data-format]')].map(
+  (row) => [row.dataset.format, row.getBoundingClientRect().bottom])"""
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (390, 844)], ids=["wide", "phone"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_what_there_is_to_take_is_seen_at_one_look(
+    open_tab: Open,
+    tmp_path: Path,
+    browser_name: str,
+    size: tuple[int, int],
+    scheme: str,
+) -> None:
+    width, height = size
+    tab = open_tab(width=width, height=height, color_scheme=scheme)
+    with running(opened=_everything(tmp_path)) as app:
+        page = _open(tab, app, "opened")
+        page.get_by_role("button", name="Download", exact=True).click()
+        dialog = page.locator("dialog.take")
+        expect(dialog.locator("li[data-format]")).to_have_count(7)
+        typefaces_in(page)
+        shoot(tab, screenshots(browser_name, f"take-all-{width}-{scheme}"))
+
+        feet = dict(dialog.evaluate(_FEET))
+        assert list(feet) == [
+            "docx",
+            "pdf",
+            "html",
+            "xlsx",
+            "markdown",
+            "pictures",
+            "json",
+        ]
+        if width == 1280:
+            # All of them, without scrolling.
+            assert max(feet.values()) <= height - 16, feet
+        else:
+            # The first group whole, and the second begun.
+            assert feet["html"] <= height, feet
+            top = dialog.locator('li[data-format="xlsx"]').bounding_box()
+            assert top
+            assert top["y"] < height, top
+        assert dialog.evaluate("(box) => box.scrollWidth <= box.clientWidth")
+        assert_no_finding_of_axe(tab)
+        _clean(tab, app)
+
+
+def test_the_word_file_and_the_web_page_are_taken_and_open_quietly(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(opened=_everything(tmp_path)) as app:
+        page = _open(tab, app, "opened")
+        page.get_by_role("button", name="Download", exact=True).click()
+        dialog = page.locator("dialog.take")
+
+        name, word = _take(page, "docx")
+        assert name == "statement.docx"
+        with zipfile.ZipFile(io.BytesIO(word)) as held:
+            assert "word/document.xml" in held.namelist()
+        expect(dialog.locator(".saved")).to_contain_text("statement.docx")
+        name, web = _take(page, "html")
+        assert name == "statement.html"
+        _clean(tab, app)
+
+    # The web page on its own, with nothing to fetch and nothing to run.
+    saved = tmp_path / name
+    saved.write_bytes(web)
+    alone = open_tab().page
+    asked: list[str] = []
+    alone.on("request", lambda request: asked.append(request.url))
+    alone.goto(saved.as_uri())
+    expect(alone.locator("body")).to_contain_text("A line.")
+    expect(alone.locator("table")).to_be_visible()
+    expect(alone.locator("img")).to_have_count(1)
+    assert alone.locator("img").evaluate("(one) => one.naturalWidth > 0")
+    assert [url for url in asked if not url.startswith(("file:", "data:"))] == []
+    assert alone.locator("script").count() == 0

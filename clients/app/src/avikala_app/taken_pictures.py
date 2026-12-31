@@ -11,7 +11,7 @@ import hashlib
 import io
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +31,9 @@ from avikala.result import Element, Result
 FOLDER = "figures"
 # Above so many, it is said beforehand that a file may not take them all.
 _MANY = 200
+# The most that the pictures of a Word file or a web page take together: the web
+# page writes them as text, a third longer.
+DOCUMENT_BYTES = 200 * 1024**2
 
 _SAMPLE = "A sample holds only pictures of its pages."
 
@@ -153,6 +156,92 @@ class Taken:
     """How many are not in it, by why, as ``figures.json`` says it."""
 
 
+def _saved(
+    source: Source,
+    result: Result,
+    folder: Path,
+    *,
+    unread: Mapping[str, str],
+    max_bytes: int,
+) -> tuple[Figures, Figures, int]:
+    """Cut the pictures of ``result`` into ``folder``, within the limits. Those of
+    the parts ``unread``, each with why, are not cut, as the text does not show
+    them, and are named with the others that are not there. What was saved, what
+    ``figures.json`` holds, and how many pictures the document has."""
+    of = pictured(result)
+    held_back = tuple(
+        UnsavedFigure(element_id=one.id, page=one.page, reason=unread[one.id])
+        for one in of
+        if one.id in unread
+    )
+    shown = tuple(one for one in result.elements if one.id not in unread)
+    saved = save_figures(
+        source.read(),
+        result.model_copy(update={"elements": shown}),
+        folder,
+        source.config,
+        max_bytes=max_bytes,
+        max_seconds=source.max_seconds,
+    )
+    missing = (*saved.not_saved, *held_back)
+    return saved, Figures(figures=saved.figures, not_saved=missing), len(of)
+
+
+class _Cut(Mapping[str, bytes]):
+    """The pictures cut into a folder, by their element's ID, each read from
+    there only as it is asked for, so that they are never all held at once."""
+
+    def __init__(self, folder: Path, names: Mapping[str, str]) -> None:
+        self._folder = folder
+        self._names = names
+
+    def __getitem__(self, identifier: str) -> bytes:
+        return (self._folder / self._names[identifier]).read_bytes()
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._names)
+
+    def __len__(self) -> int:
+        return len(self._names)
+
+
+@dataclass(frozen=True)
+class Cut:
+    """The pictures of a file that holds them itself, and how many it holds."""
+
+    pictures: Mapping[str, bytes]
+    saved: int
+    of: int
+    not_in: Mapping[str, int]
+    """How many are not in it, by why."""
+
+
+def cut(
+    source: Source,
+    result: Result,
+    elements: Sequence[Element],
+    *,
+    unread: Mapping[str, str],
+) -> Cut:
+    """The pictures that a file of ``elements``, those of ``result`` as they are
+    written, puts inside itself."""
+    folder = source.cut_into
+    saved, listed, of = _saved(
+        source,
+        result.model_copy(update={"elements": tuple(elements)}),
+        folder,
+        unread=unread,
+        max_bytes=min(source.max_bytes, DOCUMENT_BYTES),
+    )
+    names = {one.element_id: one.file for one in saved.figures}
+    return Cut(
+        _Cut(folder, names),
+        len(saved.figures),
+        of,
+        Counter(one.reason for one in listed.not_saved),
+    )
+
+
 def zipped(
     source: Source,
     result: Result,
@@ -167,25 +256,12 @@ def zipped(
     pictures that are not there. The pictures of the parts ``unread``, each with
     why, are not cut, as the text does not show them, and are named with the
     others that are not there."""
-    of = pictured(result)
-    held_back = tuple(
-        UnsavedFigure(element_id=one.id, page=one.page, reason=unread[one.id])
-        for one in of
-        if one.id in unread
-    )
     root = source.cut_into
     folder = root / FOLDER if markdown else root
-    shown = tuple(one for one in result.elements if one.id not in unread)
-    saved = save_figures(
-        source.read(),
-        result.model_copy(update={"elements": shown}),
-        folder,
-        source.config,
-        max_bytes=source.max_bytes,
-        max_seconds=source.max_seconds,
+    saved, listed, of = _saved(
+        source, result, folder, unread=unread, max_bytes=source.max_bytes
     )
-    missing = (*saved.not_saved, *held_back)
-    listed = Figures(figures=saved.figures, not_saved=missing)
+    missing = listed.not_saved
     # As the pipeline writes it.
     manifest = (listed.model_dump_json(indent=2) + "\n").encode()
     held = io.BytesIO()
@@ -193,7 +269,7 @@ def zipped(
         if markdown:
             links = figure_links(saved, folder, root / name)
             said = (
-                f"{len(saved.figures):,} of {len(of):,} pictures are in the folder "
+                f"{len(saved.figures):,} of {of:,} pictures are in the folder "
                 f"{FOLDER}; {MANIFEST} there names the rest, with why."
                 if missing
                 else None
@@ -209,7 +285,7 @@ def zipped(
     return Taken(
         held.getvalue(),
         len(saved.figures),
-        len(of),
+        of,
         Counter(one.reason for one in missing),
     )
 

@@ -656,7 +656,15 @@ class NotSaved(Shape):
 
 
 type DownloadKind = Literal[
-    "xlsx", "csv", "markdown", "json", "corrections", "pictures", "markdown_pictures"
+    "docx",
+    "html",
+    "xlsx",
+    "csv",
+    "markdown",
+    "json",
+    "corrections",
+    "pictures",
+    "markdown_pictures",
 ]
 
 
@@ -676,10 +684,38 @@ class Line(Shape):
     text: str
 
 
+class PaperPlace(Shape):
+    """A mark as the last sheet of a printed document lists it, and where on the
+    screen's text its number stands."""
+
+    words: str
+    """What was found, where, and what a person did about it, if anything."""
+    page: Count | None = None
+    """Absent for one of the whole document, and for a line that counts the
+    rest."""
+    element: str | None = None
+    block: Count | None = None
+    row: Count | None = None
+    """As read, as the screen numbers its rows."""
+    column: Count | None = None
+    added: str | None = None
+    """The row that a person added, where it is one."""
+
+
 class Offer(Shape):
     """``GET /api/documents/{id}/downloads``: what there is to take away, and
     what the files of each version say of themselves."""
 
+    paper: str | None = None
+    """What a PDF printed of the document is called, without its ending."""
+    result: str | None = None
+    """Of which reading this is said: ``sha256:`` and the hash of its result."""
+    revision: Count | None = None
+    """At which revision of the person's changes."""
+    language: str | None = None
+    """In which named language its findings of a language are."""
+    places: list[PaperPlace] = []
+    """For paper alone: the marks that the last sheet lists, in their order."""
     changes: int
     """Places that were changed and rows that were added; where it is 0, there is
     only one version."""
@@ -689,6 +725,9 @@ class Offer(Shape):
     """Of the files with the person's changes in them."""
     read: list[Line]
     """Of the files as the document was read."""
+    no_document: str | None = None
+    """Why the document is more than a Word file or a web page takes, where it
+    is."""
     no_excel: str | None = None
     """Why the tables are more than an Excel file takes, where they are."""
     no_csv: str | None = None

@@ -22,7 +22,9 @@ import { notSaved, stillThere } from "./corrections/held.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { openDownloads } from "./downloads/downloads.js";
+import { fitForPaper } from "./downloads/fit.js";
 import { offerable } from "./downloads/model.js";
+import { paper } from "./downloads/paper.js";
 import { figures } from "./figure/figure.js";
 import { pictureTaking } from "./figure/take.js";
 import { isPicture, pictureWidth, shownWidth } from "./figure/words.js";
@@ -198,6 +200,8 @@ export function openViewer({
   /** @type {"stopped" | "no_key" | null} Why the app no longer answers. */
   let lost = null;
   let printing = false;
+  // Whether every text is kept for the PDF that the app's button makes.
+  let holding = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let looking;
   // How often a call failed while the app answered.
@@ -966,6 +970,68 @@ export function openViewer({
     };
   }
 
+  // What brings all of the document before it is printed.
+  const sheets = paper({
+    count: () => frames.length,
+    page: async (number) => {
+      const read = await ensure(number);
+      return Boolean(read) && !unread.has(number) && !stale.has(number);
+    },
+    lost: () => lost !== null,
+    unshown: () => !fixes.shown(),
+    fresh: async () => {
+      // Another window may have read it again, or saved a change.
+      await follower.now();
+      if (!ended()) return "It is being read again, so nothing was printed.";
+      const why = await fixes.current();
+      if (why) return why;
+      // Every page is asked for anew, with what is now found on it.
+      for (const frame of frames) stale.add(frame.number);
+      return "";
+    },
+    stamp: () => fixes.stamp(),
+    hold: () => {
+      holding = true;
+      pictures.keepAll(true);
+      for (const frame of frames) {
+        settle(frame);
+        drawFigures(frame);
+      }
+    },
+    release: () => {
+      holding = false;
+      pictures.keepAll(false);
+      if (!leaving.signal.aborted) for (const frame of frames) settle(frame);
+    },
+    unpictured: () =>
+      frames.find(
+        (frame) =>
+          unpictured(frame) && data.get(frame.number)?.elements.some(isPicture),
+      )?.number,
+    texts: () => one(".texts"),
+    at: ({ page, element, block, row, column, added }) => {
+      const read = page === undefined ? undefined : data.get(page);
+      const at = read?.elements.findIndex((one) => one.id === element) ?? -1;
+      const part = one(".texts").querySelector(
+        `.part[data-page="${page}"][data-at="${at}"]`,
+      );
+      // Where it is about no cell, its number stands after the part's last words.
+      if (!part || block === undefined)
+        return (
+          [...(part?.querySelectorAll(".part-failed > *, .block > *") ?? [])].at(-1) ??
+          part
+        );
+      if (column !== undefined && (row !== undefined || added !== undefined))
+        return cellNode(part, { block, row: row ?? 0, column, added }) ?? part;
+      return (
+        (row === undefined ? null : rowNode(part, { block, row })?.cells[0]) ?? part
+      );
+    },
+    retitle: () => {
+      if (!leaving.signal.aborted) titled();
+    },
+  });
+
   // The screen is on its way, so that a second press opens no other.
   let taking = false;
 
@@ -988,6 +1054,7 @@ export function openViewer({
       id,
       name: shown.name,
       unsaved: () => fixes.unsaved(),
+      print: sheets.print,
       left: leaving.signal,
     });
   }
@@ -1770,7 +1837,7 @@ export function openViewer({
   function settle(frame) {
     const held = (chosen?.page ?? current?.page) === frame.number;
     const paper = held || frame.paperNear;
-    const text = held || frame.textNear || printing;
+    const text = held || frame.textNear || printing || holding;
     if (paper && !frame.paperFilled) drawPaper(frame);
     else if (!paper && frame.paperFilled) emptyPaper(frame);
     if (text && !frame.textFilled) drawText(frame);
@@ -1782,6 +1849,8 @@ export function openViewer({
   function forPaper(now) {
     printing = now;
     for (const frame of frames) settle(frame);
+    // Paper cannot scroll: what is wider than it is made to fit.
+    if (now) fitForPaper(one(".texts"));
   }
 
   /** @param {Frame} frame @param {boolean} near */
@@ -1935,7 +2004,10 @@ export function openViewer({
   function want(image, number, wide, thumb = false, figure = false) {
     // A figure is cut from a picture at least as wide, such as the page's own.
     const asked = { page: number, width: wide, thumb, atLeast: figure };
+    // What a picture for paper waits on: that it is there, or that it failed.
+    delete image.dataset.failed;
     pictures.show(image, asked, (url, why) => {
+      if (why) image.dataset.failed = why;
       if (url) {
         image.src = url;
         image.hidden = false;
@@ -2240,10 +2312,10 @@ export function openViewer({
       const crop = /** @type {HTMLElement} */ (image.parentElement);
       crop.style.setProperty("width", `min(100%, ${shownWidth(box, frame)}px)`);
       placeCrop(image, box, frame);
-      wide = Math.max(
-        wide,
-        pictureWidth(crop.clientWidth || 1, box[2] - box[0], devicePixelRatio),
-      );
+      // Where the text is not on screen, as one mark at a time, a picture for
+      // paper is still cut as wide as it is shown.
+      const shownAt = crop.clientWidth || (holding ? shownWidth(box, frame) : 1);
+      wide = Math.max(wide, pictureWidth(shownAt, box[2] - box[0], devicePixelRatio));
     }
     for (const { image } of found) {
       // While the app does not answer, only what is held already can be shown.
@@ -3478,6 +3550,7 @@ export function openViewer({
 
   return {
     leave: () => {
+      sheets.release();
       fixes.close();
       leaving.abort();
       follower.stop();

@@ -213,7 +213,7 @@ Flags and `AVIKALA_*` variables, and nothing else. A flag wins over its variable
 | `--overall-timeout` | `AVIKALA_OVERALL_TIMEOUT` | 300 | Seconds one recognition request may take, its retries and redirects included. |
 | `--report` | `AVIKALA_REPORT` | off | `1`, `true`, `yes` or `on`, or `0`, `false`, `no` or `off`. |
 
-`--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)), `--tables` and `--tables-csv` ([the tables as files](export.md)) and the document itself have no variable. Two of them that would write one thing over another, as `--output`, `--markdown` or `--tables` naming the same file, however spelled, are refused before the parse.
+`--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)), `--tables` and `--tables-csv` ([the tables as files](export.md)), `--html`, `--docx` and `--page-breaks` ([the whole document](export.md#the-whole-document-as-html-or-word)) and the document itself have no variable. Two of them that would write one thing over another, as `--output`, `--markdown` or `--tables` naming the same file, however spelled, are refused before the parse.
 
 - **Headers can be secrets**, such as the credentials of an authenticating proxy, so prefer the variable, which holds one header a line and keeps them off the command line. If any `--engine-header` is given, the variable is not read. A value is never quoted in an error, and the report masks every one. A header with nothing after its colon is a usage error, and a document that cannot be read is reported without its path, because a value left out of the quotes can be read as the document. An argument the command does not recognise can be a header that was mistyped or not quoted, so it is named by its flag alone, or not at all.
 - **A single-stage pipeline** detects no layout and crops nothing, so it refuses `--models-dir`. `AVIKALA_MODELS_DIR` can stay set: a single-stage parse does not read it.
@@ -330,7 +330,7 @@ The tokens reach the client with no request field and no engine flag, so the req
 | Exit code | Outcome | What is written |
 |---|---|---|
 | 0 | `succeeded`: no element failed. A blank document is one, with no elements. | The result. |
-| 3 | `partial`: at least one element failed and at least one that was sent was read. Or, with `--figures`, a picture, `figures.json` or the Markdown file's links could not be saved. | The result, in which a failed element has `status` `failed`, a message and no text. |
+| 3 | `partial`: at least one element failed and at least one that was sent was read. Or, with `--figures`, a picture, `figures.json` or the Markdown file's links could not be saved; or, with `--html` or `--docx`, a picture could not be put into the file. | The result, in which a failed element has `status` `failed`, a message and no text. |
 | 1 | `failed`: the document was refused, or an element failed and nothing that was sent was read. | The code and a message on standard error, and no result. |
 | 1 | The parse could not be made: the file could not be read or written, the weights are missing, the engine was not ready in time, or the local engine could not be started or stopped during the parse. | A message on standard error, and no result. |
 | 130 | Stopped with Ctrl-C. | No result. With `--figures`, a stop while the pictures are saved leaves the result and the Markdown, which are written first. |
