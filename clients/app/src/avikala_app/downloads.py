@@ -349,6 +349,7 @@ class Downloads:
             ],
             "gaps": held.gaps.model_dump(mode="json", exclude_none=True),
             "unsaved": request.query_params.get("unsaved") == "1",
+            "paper": request.query_params.get("paper") == "1",
             "earlier": earlier,
             "unreadable": kept is None,
         }

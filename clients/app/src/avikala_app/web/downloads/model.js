@@ -181,10 +181,11 @@ export function leftOut(header) {
  * The address of a file, or with no kind of what there is to take.
  *
  * @param {string} id @param {File | undefined} kind
- * @param {{ asRead: boolean, unsaved: boolean }} how
+ * @param {{ asRead: boolean, unsaved: boolean, paper?: boolean }} how
  */
-export function addressOf(id, kind, { asRead, unsaved }) {
+export function addressOf(id, kind, { asRead, unsaved, paper }) {
   const said = new URLSearchParams();
+  if (paper) said.set("paper", "1");
   if (asRead && kind !== "json" && kind !== "corrections") said.set("as_read", "1");
   if (unsaved) said.set("unsaved", "1");
   const file = kind ? `/${kind}` : "";

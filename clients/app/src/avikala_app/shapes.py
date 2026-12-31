@@ -606,6 +606,24 @@ class Line(Shape):
     text: str
 
 
+class PaperPlace(Shape):
+    """A mark as the last sheet of a printed document lists it, and where on the
+    screen's text its number stands."""
+
+    words: str
+    """What was found, where, and what a person did about it, if anything."""
+    page: Count | None = None
+    """Absent for one of the whole document, and for a line that counts the
+    rest."""
+    element: str | None = None
+    block: Count | None = None
+    row: Count | None = None
+    """As read, as the screen numbers its rows."""
+    column: Count | None = None
+    added: str | None = None
+    """The row that a person added, where it is one."""
+
+
 class Offer(Shape):
     """``GET /api/documents/{id}/downloads``: what there is to take away, and
     what the files of each version say of themselves."""
@@ -618,6 +636,8 @@ class Offer(Shape):
     """At which revision of the person's changes."""
     language: str | None = None
     """In which named language its findings of a language are."""
+    places: list[PaperPlace] = []
+    """For paper alone: the marks that the last sheet lists, in their order."""
     changes: int
     """Places that were changed and rows that were added; where it is 0, there is
     only one version."""

@@ -13,6 +13,7 @@ import { fitForPaper } from "./fit.js";
 
 /** @typedef {import("../types.js").Line} Line */
 /** @typedef {import("../types.js").Offer} Offer */
+/** @typedef {import("../types.js").PaperPlace} PaperPlace */
 
 // How often the pictures on their way are looked at.
 const LOOKED = 60;
@@ -83,6 +84,8 @@ async function pictured(images, sheets, signal, told) {
  * @property {() => number | undefined} unpictured The first page with a picture
  *   that cannot be cut, as the page cannot be drawn.
  * @property {() => HTMLElement} texts Where the pages' texts stand.
+ * @property {(place: PaperPlace) => Element | null} at What of those texts a
+ *   listed mark is about: a cell, a row or a part; `null` where none is shown.
  * @property {() => void} retitle Give the window its own title back.
  */
 
@@ -95,6 +98,30 @@ const same = (one, other) =>
   one.result === other.result &&
   one.revision === other.revision &&
   one.language === other.language;
+
+/**
+ * The marks on the last sheet, and at what each is about the number it has there.
+ *
+ * @param {Sheets} sheets @param {PaperPlace[]} places
+ */
+function listed(sheets, places) {
+  const section = document.createElement("section");
+  section.className = "paper-places";
+  for (const [at, place] of places.entries()) {
+    const node = /** @type {HTMLElement | null} */ (sheets.at(place));
+    if (!node) continue;
+    const before = node.dataset.paperRef;
+    node.dataset.paperRef = before ? `${before}, ${at + 1}` : `${at + 1}`;
+  }
+  render(
+    html`<h2>Places to look at</h2><ol>${places.map(
+      (place) => html`<li dir="auto">${place.words}</li>`,
+    )}</ol>`,
+    section,
+  );
+  sheets.texts().append(section);
+  return section;
+}
 
 /** @param {Sheets} sheets */
 export function paper(sheets) {
@@ -156,8 +183,15 @@ export function paper(sheets) {
     }
     const notes = document.createElement("section");
     notes.className = "paper-notes";
+    /** @type {HTMLElement | undefined} */
+    let places;
     held = () => {
       notes.remove();
+      places?.remove();
+      for (const node of sheets.texts().querySelectorAll("[data-paper-ref]"))
+        delete (/** @type {HTMLElement} */ (node).dataset.paperRef);
+      for (const node of sheets.texts().querySelectorAll("[data-too-wide]"))
+        delete (/** @type {HTMLElement} */ (node).dataset.tooWide);
       sheets.release();
       sheets.retitle();
     };
@@ -189,6 +223,7 @@ export function paper(sheets) {
     }
     render(html`<h2>Read by Avikala</h2><ul>${found.changed.map(said)}</ul>`, notes);
     sheets.texts().prepend(notes);
+    if (found.places?.length) places = listed(sheets, found.places);
     document.title = found.paper ?? name;
     fitForPaper(sheets.texts());
     window.print();

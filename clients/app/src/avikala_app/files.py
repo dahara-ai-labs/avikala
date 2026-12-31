@@ -94,6 +94,7 @@ from avikala_app.shapes import (
     LookedAt,
     Offer,
     Page,
+    PaperPlace,
     RowAdded,
     Shape,
     SourceBlock,
@@ -136,6 +137,8 @@ class Asked(Shape):
     gaps: Gaps = Field(default_factory=Gaps)
     unsaved: bool = False
     """Changes made on the screen are not saved, and so are in no file."""
+    paper: bool = False
+    """What is said is for the printed document, which shows the screen."""
     earlier: bool = False
     """Changes of an earlier reading are not on this one."""
     unreadable: bool = False
@@ -620,6 +623,14 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
     if asked.unreadable:
         said = "The file of your changes cannot be read, so none of them is in it."
         made.append(Line(kind="failed", text=said))
+    elif asked.paper and asked.unsaved:
+        # What is printed is what is on the screen: one sentence, not two that
+        # say against each other.
+        said = (
+            "With your changes, some of them not yet saved; the marks are those of "
+            "what is saved."
+        )
+        made.append(Line(kind="failed", text=said))
     elif as_read and changes:
         what = "change is" if changes == 1 else f"{changes:,} changes are"
         made.append(Line(kind="corrected", text=f"As read: your {what} not in it."))
@@ -628,7 +639,7 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
         made.append(Line(kind="corrected", text=f"With your {what}."))
     else:
         made.append(Line(kind="none", text="As read, with no changes of yours."))
-    if asked.unsaved:
+    if asked.unsaved and not asked.paper:
         said = "Changes made on the screen that are not saved are not in it."
         made.append(Line(kind="failed", text=said))
     made += _not_read(taken, as_read=as_read)
@@ -643,6 +654,9 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
     if asked.earlier:
         said = "Changes of an earlier reading of the document are not in it."
         made.append(Line(kind="corrected", text=said))
+    if asked.paper and taken.standing(as_read=as_read):
+        said = "The places to look at are listed on the last page."
+        made.append(Line(kind="none", text=said))
     return made
 
 
@@ -657,6 +671,7 @@ def offer(taken: Taken) -> Offer:
         changes=len(taken.values),
         left=len(taken.left),
         changed=lines(taken, as_read=False),
+        places=_paper_places(taken) if taken.asked.paper else [],
         read=lines(taken, as_read=True),
         tables=tables,
         **taken_pictures.offered(
@@ -806,6 +821,63 @@ def _at(finding: Finding, elements: Mapping[str, Element]) -> str:
     return ", ".join(said)
 
 
+def _line(one: corrected.Standing, named: Callable[[Finding], str]) -> str:
+    """What was found, or what a person did about it, its place and the reason."""
+    if one.state == "open":
+        said = _KIND_WORDS[one.finding.kind]
+        if one.new:
+            said = f"Found after your changes. {said}"
+    else:
+        said = _ANSWERED[one.state]
+    return f"{said}, {named(one.finding)}: {one.finding.reason}"
+
+
+def _paper_places(taken: Taken) -> list[PaperPlace]:
+    """The marks as the last sheet lists them: what is still open, the most
+    pressing first, then what was answered; each with its place as the screen
+    numbers it, so that its number can stand there."""
+    named = Places(_elements(taken, as_read=False)).of
+    # The same findings twice: as the screen numbers their rows, and as the
+    # written tables do, which the words speak of.
+    pairs = list(
+        zip(
+            taken.standing(as_read=False),
+            _as_written(taken, as_read=False),
+            strict=True,
+        )
+    )
+    still = sorted(
+        (pair for pair in pairs if pair[1].state == "open"),
+        key=lambda pair: list(_KIND_WORDS).index(pair[1].finding.kind),
+    )
+    done = [pair for pair in pairs if pair[1].state != "open"]
+    made: list[PaperPlace] = []
+    for listed, more in (
+        (still, "places still marked"),
+        (done, "places that you answered"),
+    ):
+        for screen, written in listed[:_ANSWERS_WRITTEN]:
+            finding = screen.finding
+            words = _line(written, named)
+            if finding.whole_document:
+                made.append(PaperPlace(words=words))
+                continue
+            made.append(
+                PaperPlace(
+                    words=words,
+                    page=finding.page,
+                    element=finding.element,
+                    block=finding.block,
+                    row=finding.rows[0] if finding.rows else None,
+                    column=finding.columns[0] if finding.columns else None,
+                    added=finding.rows_added[0] if finding.rows_added else None,
+                )
+            )
+        if (rest := len(listed) - _ANSWERS_WRITTEN) > 0:
+            made.append(PaperPlace(words=f"And {rest:,} more {more}."))
+    return made
+
+
 def _listed(
     found: Sequence[corrected.Standing], named: Callable[[Finding], str], more: str
 ) -> list[str]:
@@ -813,14 +885,7 @@ def _listed(
     and the rest counted."""
     made: list[str] = []
     for one in found[:_ANSWERS_WRITTEN]:
-        if one.state == "open":
-            said = _KIND_WORDS[one.finding.kind]
-            if one.new:
-                said = f"Found after your changes. {said}"
-        else:
-            said = _ANSWERED[one.state]
-        place = named(one.finding)
-        made.append(f"{said}, {place}: {one.finding.reason}")
+        made.append(_line(one, named))
     if (rest := len(found) - _ANSWERS_WRITTEN) > 0:
         made.append(f"And {rest:,} more {more}.")
     return made

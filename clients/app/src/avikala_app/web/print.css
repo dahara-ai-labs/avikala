@@ -1,8 +1,10 @@
 /* On paper: what was read, page after page, by day's colours and with its marks, and
    nothing of the desk. The last of the style files, as it undoes the others. */
 
-/* What only paper shows: the notes of the PDF that the app's button makes. */
-.paper-notes {
+/* What only paper shows: the notes of the PDF that the app's button makes, and
+   the places that its last sheet lists. */
+.paper-notes,
+.paper-places {
   display: none;
 }
 
@@ -116,6 +118,61 @@
       align-items: start;
       overflow-wrap: anywhere;
       break-inside: avoid;
+    }
+  }
+
+  .paper-places {
+    display: block;
+    break-before: page;
+
+    h2 {
+      margin-bottom: 8px;
+      font-size: var(--text-m);
+      font-weight: 600;
+    }
+
+    ol {
+      display: grid;
+      gap: 6px;
+      margin: 0;
+      padding-inline-start: 2.2em;
+    }
+
+    li {
+      overflow-wrap: anywhere;
+      break-inside: avoid;
+    }
+  }
+
+  /* The number that a mark has in the list on the last sheet. */
+  .read [data-paper-ref]::after {
+    content: " " attr(data-paper-ref);
+    font-size: 0.75em;
+    font-weight: 700;
+    vertical-align: super;
+  }
+
+  /* Of a table or a formula that is printed too small to read, said beside it. */
+  .read [data-too-wide]::before {
+    content: attr(data-too-wide);
+    display: block;
+    margin-bottom: 4px;
+    font-size: var(--text-m);
+    font-weight: 600;
+  }
+
+  /* What is chosen on the screen is nothing on paper. */
+  :root:root .read {
+    .part.chosen,
+    .part.hover,
+    .part.chosen .part-failed,
+    table.grid .current {
+      box-shadow: none;
+      outline: 0;
+    }
+
+    tr.current-row > * {
+      background: none;
     }
   }
 

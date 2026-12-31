@@ -95,7 +95,7 @@ A switch in the masthead, or the key V, leads from one to the other. The correct
 
 On a phone there are three tabs: the text, the page, and one at a time. A mark's panel takes less than half of the screen, so that the row in question is seen whole above it: the name, the reason, one strip of the page twice as large, with the half that holds the named cell, and the buttons. Where a row is missing, and while a cell or a row is typed, both halves are shown, one under the other, as the date and the words are to be copied from the page too; the panel is then up to three fifths of the screen, and the row being typed stays above it. In a window less than 700 px high the strip is left out, but for these two halves, and in one less than 600 px high, as of a phone held sideways, they are too: what is to be copied is then under "Show larger" or on the page's own tab. Below 520 px the panel may be three fifths of the screen at any mark. What is done less often is in a menu at the end of that line. The theme and the keys are behind the three dots. In "One at a time" the picture is in two halves, the row's name above and its figures below.
 
-On paper, printing gives what was read, by day's colours, with its marks and without the desk; a table wider than the sheet is printed smaller, as paper cannot scroll.
+On paper, printing gives what was read, by day's colours, with its marks and without the desk; a table wider than the sheet is printed smaller, as paper cannot scroll, and one that would print below 6 pt says so beside it. Paper says what is wrong too: the app's PDF lists the places to look at on its last sheet, each with a small number at its cell or words, and nothing chosen on the screen is outlined.
 
 ## Rules of behaviour
 

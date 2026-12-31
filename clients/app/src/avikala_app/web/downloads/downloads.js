@@ -50,6 +50,11 @@ export async function whyRefused(answer, id, send, asking) {
   return listed.deleted?.includes(id) ? DELETED : refusal(answer);
 }
 
+// Two presses closer than this are one, in milliseconds.
+const DOUBLE = 500;
+// Why printing was given up: by a press of the button.
+const STOPPED = "stopped";
+
 /** One line of what is said of a file. @param {Line} line */
 export const said = ({ kind, text }) =>
   html`<li>${kind === "none" ? html`<span class="sign"></span>` : sign(kind)}<span
@@ -157,26 +162,22 @@ export function openDownloads({ key, send, id, name, unsaved, print, left }) {
   /** What stands on paper is what stands on the screen, so it says what the
    * files with the changes say, as they would now. */
   async function lines() {
-    const how = { asRead: false, unsaved: false };
+    const how = { asRead: false, unsaved: unsaved(), paper: true };
     const answer = await send(addressOf(id, undefined, how), asking());
     if (!answer.ok) return whyRefused(answer, id, send, asking());
-    const found = /** @type {Offer} */ (await answer.json());
-    const changed = unsaved()
-      ? [
-          ...found.changed,
-          {
-            kind: /** @type {const} */ ("failed"),
-            text: "Changes in it that the app has not saved are in it too.",
-          },
-        ]
-      : found.changed;
-    return { ...found, changed };
+    return /** @type {Offer} */ (await answer.json());
   }
+
+  // When the print button was last pressed.
+  let pressed = Number.NEGATIVE_INFINITY;
 
   /** Bring all of the document and open the print window; a press while it is
    * brought stops it. */
   async function toPaper() {
-    if (printing) return printing.abort();
+    // A double click is one press.
+    if (performance.now() - pressed < DOUBLE) return;
+    pressed = performance.now();
+    if (printing) return printing.abort(STOPPED);
     if (making) return;
     const stop = new AbortController();
     printing = stop;
@@ -204,7 +205,8 @@ export function openDownloads({ key, send, id, name, unsaved, print, left }) {
         name,
       });
     } catch (error) {
-      if (!stop.signal.aborted)
+      if (stop.signal.reason === STOPPED) words = "Nothing was printed.";
+      else if (!stop.signal.aborted)
         words =
           error instanceof NotPrinted
             ? error.message

@@ -254,11 +254,22 @@
  *   | "corrected" | "none"} kind
  * @property {string} text
  *
+ * @typedef {object} PaperPlace A mark as the last printed sheet lists it, and
+ *   where its number stands.
+ * @property {string} words
+ * @property {number} [page]
+ * @property {string} [element]
+ * @property {number} [block]
+ * @property {number} [row] As the screen numbers its rows.
+ * @property {number} [column]
+ * @property {string} [added] The row that a person added, where it is one.
+ *
  * @typedef {object} Offer What there is to take away of a document.
  * @property {string} [paper] What a PDF printed of it is called.
  * @property {string} [result] Of which reading this is said.
  * @property {number} [revision] At which revision of the person's changes.
  * @property {string} [language] In which named language its findings of one are.
+ * @property {PaperPlace[]} [places] For paper: the marks that the last sheet lists.
  * @property {number} changes
  * @property {number} left
  * @property {Line[]} changed

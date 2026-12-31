@@ -20,10 +20,11 @@ from browser.viewer_support import (
     open_document,
     screenshots,
     shoot,
+    to_next_mark,
 )
 from findings_support import change, corrected, put
 from marks_support import finding, paragraph, recording
-from opened_support import element, plain_pages, result_of
+from opened_support import element, files, plain_pages, result_of
 from webapp_support import running
 
 _PAGES = 40
@@ -209,6 +210,7 @@ def test_a_page_that_cannot_be_had_stops_it_with_the_reason(
 
         # Had again, it prints.
         page.unroute("**/api/documents/written/pages/23")
+        page.wait_for_timeout(600)
         button.click()
         page.wait_for_function("() => window.__printed.length === 1")
         expect(row.get_by_role("alert")).to_have_count(0)
@@ -260,10 +262,12 @@ def test_it_can_be_stopped_while_the_pages_are_on_their_way(
         expect(row.locator(".getting")).to_contain_text("Getting page 23 of 40…")
         expect(button).to_contain_text("Stop")
         if how == "Stop":
+            # Not at once: a second press within half a second is no press.
+            page.wait_for_timeout(600)
             button.click()
             expect(button).to_contain_text("Print…")
             expect(row.locator(".getting")).to_have_count(0)
-            expect(row.get_by_role("alert")).to_have_count(0)
+            expect(row.get_by_role("alert")).to_have_text("Nothing was printed.")
         else:
             screen.get_by_role("button", name="Close").click()
             expect(screen).to_have_count(0)
@@ -433,6 +437,7 @@ def test_a_change_saved_while_the_pages_are_gathered_stops_the_print(
         expect(page.locator(".paper-notes")).to_have_count(0)
 
         # Pressed again, the change is on the paper.
+        page.wait_for_timeout(600)
         _press_print(screen)
         page.wait_for_function("() => window.__printed.length === 1")
         [printed] = page.evaluate("window.__printed")
@@ -510,3 +515,188 @@ def test_another_reading_or_language_stops_the_print(
 
         expect(_why_not(screen)).to_have_text(f"{why}, so nothing was printed.")
         assert page.evaluate("window.__printed") == []
+
+
+_PAPER = """
+window.__printed = [];
+window.print = () => {
+  const texts = document.querySelector(".texts");
+  window.__printed.push({
+    notes: texts.querySelector(".paper-notes")?.innerText,
+    places: [...texts.querySelectorAll(".paper-places li")].map((one) => one.innerText),
+    refs: [...texts.querySelectorAll("[data-paper-ref]")].map(
+      (node) => [node.tagName, node.dataset.paperRef, node.textContent]),
+    wide: [...texts.querySelectorAll("[data-too-wide]")].map(
+      (node) => node.dataset.tooWide),
+    last: texts.lastElementChild?.className,
+  });
+};
+"""
+
+
+def _sums(*rows: str) -> str:
+    head = "<tr><th>Item</th><th>Sum</th></tr>"
+    return f"<table>{head}{''.join(rows)}</table>"
+
+
+def _row(name: str, amount: str) -> str:
+    return f"<tr><td>{name}</td><td>{amount}</td></tr>"
+
+
+def _written(folder: Path, *tables: str) -> tuple[Path, Path]:
+    elements = [
+        element(number, type="table", text=text, text_format="html")
+        for number, text in enumerate(tables, 1)
+    ]
+    return files(folder, plain_pages(1), elements)
+
+
+def _printed(page: Page) -> dict[str, Any]:
+    _press_print(_screen_of_files(page))
+    page.wait_for_function("() => window.__printed.length === 1")
+    [printed] = page.evaluate("window.__printed")
+    return printed
+
+
+def test_each_mark_is_listed_on_the_last_sheet_with_a_number_at_its_cell(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    wrong = _sums(_row("Tea", "4"), _row("Coffee", "3"), _row("Total", "250"))
+    with running(opened=_written(tmp_path, wrong)) as app:
+        tab.page.add_init_script(_PAPER)
+        page = open_document(tab, app, "opened")
+        printed = _printed(page)
+
+        first, second = printed["places"]
+        assert first.startswith("Does not add up, page 1, table, Total")
+        assert "read as 250" in first
+        assert second.startswith("Could not be judged, page 1, table, ")
+        assert ["TD", "1", "Does not add up: 250"] in printed["refs"]
+        assert "The places to look at are listed on the last page." in printed["notes"]
+        assert printed["last"] == "paper-places"
+        page.emulate_media(media="print")
+        expect(page.locator(".paper-places")).to_be_visible()
+        # The number is drawn after the figure.
+        first_ref = page.locator('[data-paper-ref="1"]')
+        assert "1" in first_ref.evaluate(
+            "(node) => getComputedStyle(node, '::after').content"
+        )
+        page.emulate_media(media="screen")
+        page.keyboard.press("Shift")
+        expect(page.locator(".paper-places")).to_have_count(0)
+        expect(page.locator("[data-paper-ref]")).to_have_count(0)
+
+
+def test_a_total_left_as_read_still_says_so_on_paper(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    wrong = _sums(_row("Tea", "4"), _row("Coffee", "3"), _row("Total", "250"))
+    with running(opened=_written(tmp_path, wrong), folder=tmp_path / "kept") as app:
+        tab.page.add_init_script(_PAPER)
+        page = open_document(tab, app, "opened")
+        to_next_mark(page)
+        page.get_by_role("button", name="Right as read").click()
+        expect(page.locator(".saving")).to_have_text("Saved")
+        printed = _printed(page)
+
+        [left] = [
+            one for one in printed["places"] if one.startswith("Left as read by you")
+        ]
+        assert "page 1, table, Total" in left
+        assert "read as 250" in left
+
+
+def test_with_a_change_that_is_not_saved_the_paper_says_one_true_thing(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+
+    def lost(route: Route) -> None:
+        if route.request.method == "PUT":
+            route.abort()
+        else:
+            route.continue_()
+
+    with running(folder=tmp_path) as app:
+        tab.page.add_init_script(_PAPER)
+        tab.page.route("**/corrections", lost)
+        page = open_document(tab, app, "delivery")
+        _change_the_count(page, "48")
+        expect(page.locator(".unsaved")).to_be_visible()
+        printed = _printed(page)
+
+        said = printed["notes"]
+        assert "With your changes, some of them not yet saved" in said
+        assert "no changes of yours" not in said
+        assert "not in it" not in said
+
+
+def test_two_presses_at_once_are_one_and_a_stop_says_nothing_was_printed(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    held: list[Route] = []
+    going: list[bool] = []
+
+    def hold(route: Route) -> None:
+        if going:
+            route.continue_()
+        else:
+            held.append(route)
+
+    with running(samples=_long(tmp_path)) as app:
+        tab.page.add_init_script(_PRINTER)
+        tab.page.route("**/api/documents/written/pages/23", hold)
+        page = open_document(tab, app, "written")
+        screen = _screen_of_files(page)
+        button = screen.locator('li[data-format="pdf"] .button.main')
+
+        button.dblclick()
+
+        row = screen.locator('li[data-format="pdf"]')
+        expect(row.locator(".getting")).to_contain_text("Getting page 23 of 40…")
+        expect(button).to_contain_text("Stop")
+        page.wait_for_timeout(600)
+        button.click()
+        expect(_why_not(screen)).to_have_text("Nothing was printed.")
+        expect(button).to_contain_text("Print…")
+        going.append(True)
+        for route in held:
+            route.continue_()
+
+
+def test_the_outline_of_what_is_chosen_is_not_printed(open_tab: Open) -> None:
+    tab = open_tab()
+    with running() as app:
+        tab.page.add_init_script(_PAPER)
+        page = open_document(tab, app, "delivery")
+        page.locator('.part tr[data-row="4"] td[data-column="4"]').click()
+        expect(page.locator(".part.chosen")).to_have_count(1)
+        _printed(page)
+        page.emulate_media(media="print")
+        for chosen in (".part.chosen", ".read td.current"):
+            for node in page.locator(chosen).all():
+                styles = node.evaluate(
+                    "(node) => [getComputedStyle(node).boxShadow,"
+                    " getComputedStyle(node).outlineStyle]"
+                )
+                assert styles == ["none", "none"], chosen
+
+
+def test_a_table_too_wide_for_paper_says_so(open_tab: Open, tmp_path: Path) -> None:
+    tab = open_tab()
+    cells = "".join(f"<td>{number * 1111111},00</td>" for number in range(1, 30))
+    wide = f"<table><tr>{cells}</tr></table>"
+    narrow = _sums(_row("Tea", "4"))
+    with running(opened=_written(tmp_path, wide, narrow)) as app:
+        tab.page.add_init_script(_PAPER)
+        page = open_document(tab, app, "opened")
+        printed = _printed(page)
+
+        assert printed["wide"] == [
+            "This table is too wide for paper: the Excel file has all of it."
+        ]
+        page.keyboard.press("Shift")
+        expect(page.locator("[data-too-wide]")).to_have_count(0)

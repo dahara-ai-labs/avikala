@@ -876,6 +876,24 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
           unpictured(frame) && data.get(frame.number)?.elements.some(isPicture),
       )?.number,
     texts: () => one(".texts"),
+    at: ({ page, element, block, row, column, added }) => {
+      const read = page === undefined ? undefined : data.get(page);
+      const at = read?.elements.findIndex((one) => one.id === element) ?? -1;
+      const part = one(".texts").querySelector(
+        `.part[data-page="${page}"][data-at="${at}"]`,
+      );
+      // Where it is about no cell, its number stands after the part's last words.
+      if (!part || block === undefined)
+        return (
+          [...(part?.querySelectorAll(".part-failed > *, .block > *") ?? [])].at(-1) ??
+          part
+        );
+      if (column !== undefined && (row !== undefined || added !== undefined))
+        return cellNode(part, { block, row: row ?? 0, column, added }) ?? part;
+      return (
+        (row === undefined ? null : rowNode(part, { block, row })?.cells[0]) ?? part
+      );
+    },
     retitle: () => {
       if (!leaving.signal.aborted) titled();
     },
