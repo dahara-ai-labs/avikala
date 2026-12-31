@@ -906,9 +906,11 @@ export function correcting({ send, key, id, host }) {
     if (!state) {
       // Opened while the document is read, with what was not saved before.
       if (!notSaved().some((one) => one.id === id)) return nothing;
+      const held = host.ended()
+        ? "What you changed before is not saved, and cannot be."
+        : "What you changed before is not saved yet. It is held while the document is read.";
       return html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
-        <p>What you changed before is not saved yet. It is held while the
-          document is read.</p></div>`;
+        <p>${held}</p></div>`;
     }
     const said = (/** @type {unknown} */ words, /** @type {unknown} */ ways) =>
       html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
