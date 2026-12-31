@@ -320,7 +320,13 @@ export function correcting({ send, key, id, host }) {
 
   /** How far the change just made has got. @returns {keyof typeof DONE} */
   const progress = () =>
-    saved() ? outcome() : kept?.state.status === "saving" ? "saving" : "unsaved";
+    saved()
+      ? outcome()
+      : kept?.state.status === "saving"
+        ? "saving"
+        : host.ended()
+          ? "ended"
+          : "unsaved";
 
   /**
    * What is typed has one owner at every moment: the open field, the changes, or

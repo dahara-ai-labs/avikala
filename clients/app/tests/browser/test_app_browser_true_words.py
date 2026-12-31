@@ -150,10 +150,15 @@ def test_a_page_of_an_app_that_keeps_nothing_offers_no_way_to_save(
         expect(said).not_to_contain_text("--port")
 
     says_so(page.locator("p.lost"))
-    # No way is offered that cannot lead anywhere.
+    # No way is offered that cannot lead anywhere, and nothing is said to be on
+    # its way to being saved.
     expect(page.get_by_role("button", name="Try again")).to_have_count(0)
+    expect(page.locator(".dock")).to_contain_text("not saved, and cannot be")
+    expect(page.locator("body")).not_to_contain_text("not saved yet")
     page.get_by_role("link", name="Documents").first.click()
     says_so(page.locator(".home"))
+    expect(page.locator(".home")).to_contain_text("are not saved, and cannot be")
+    expect(page.locator("body")).not_to_contain_text("not saved yet")
 
 
 def test_a_stopped_app_that_was_given_a_document_is_started_with_it(
