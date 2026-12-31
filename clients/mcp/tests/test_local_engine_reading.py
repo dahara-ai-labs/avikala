@@ -576,6 +576,6 @@ def test_the_named_language_reaches_the_pipeline(workspace: Path, local: Local) 
         finally:
             await reader.close()
         checks = [check["id"] for check in answer["checks"]]  # type: ignore[index]
-        assert checks == ["lost_column", "language_script"]
+        assert checks == ["lost_column", "language_script", "unsure_reading"]
 
     anyio.run(read)

@@ -135,6 +135,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(401, {})
         if self.path == "/v1/systemone":
             return self.decide(json.loads(sent))
+        asked = json.loads(sent)
         if mode == "die":
             os._exit(9)
         if mode == "slow":
@@ -145,6 +146,9 @@ class Handler(BaseHTTPRequestHandler):
             read = "| a | b |\n|---|---|\n| 1 | 2 |"
         message = {"role": "assistant", "content": read}
         choice = {"index": 0, "finish_reason": "stop", "message": message}
+        if asked.get("logprobs"):
+            # As llama-server when asked, and sure of every token.
+            choice["logprobs"] = {"content": [{"token": read, "logprob": 0.0}]}
         usage = {"prompt_tokens": 1, "completion_tokens": 1}
         self.answer(200, {"choices": [choice], "usage": usage})
 
