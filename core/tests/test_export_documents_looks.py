@@ -168,6 +168,14 @@ def test_word_cells_have_room_and_a_wide_table_fills_the_text() -> None:
     assert (width.get(f"{W}w"), width.get(f"{W}type")) == (str(TEXT_WIDTH), "dxa")
 
 
+def test_an_empty_place_of_a_word_table_is_as_high_as_its_cells() -> None:
+    _, document = table(table_html(["a", "b"], ["c"]))
+    for cell in word_table(document).iter(f"{W}tc"):
+        style = cell.find(f"{W}p/{W}pPr/{W}pStyle")
+        assert style is not None
+        assert style.get(f"{W}val") == "Cell"
+
+
 def widths(document: bytes) -> list[int]:
     columns = word_table(document).findall(f"{W}tblGrid/{W}gridCol")
     return [int(column.get(f"{W}w", "0")) for column in columns]
@@ -195,7 +203,8 @@ def test_word_names_its_fonts_and_holds_none() -> None:
     ):
         assert f'<w:font w:name="{name}"><w:altName w:val="{other}"/>' in fonts
     styles = held["word/styles.xml"].decode()
-    assert 'w:ascii="Arial"' in styles
+    normal = styles[styles.index('w:styleId="Normal"') :]
+    assert 'w:ascii="Arial"' in normal[: normal.index("</w:style>")]
     xml = held["word/document.xml"].decode()
     for font in ("Mangal", "Vrinda", "Arial"):
         assert f'<w:rFonts w:cs="{font}"/>' in xml

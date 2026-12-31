@@ -436,6 +436,8 @@ class _Writer:
             + "".join(f'<w:gridCol w:w="{width}"/>' for width in widths)
             + "</w:tblGrid>"
         )
+        # Of the cells' style, or its row would be as high as a paragraph.
+        empty = _wrapped("", style, right_to_left=False)
         for number in range(table.row_count):
             repeated = "<w:tblHeader/>" if number < head else ""
             row = [f"<w:tr><w:trPr><w:cantSplit/>{repeated}</w:trPr>"]
@@ -443,7 +445,7 @@ class _Writer:
             while column < columns:
                 cell = table.at(number, column)
                 if cell is None:
-                    row.append(_cell("<w:p/>", widths[column], 1, ""))
+                    row.append(_cell(empty, widths[column], 1, ""))
                     column += 1
                     continue
                 if (cell.row, cell.column) == (number, column):
@@ -458,7 +460,7 @@ class _Writer:
                         cell, style, header=header, at_right=at_right
                     )
                 else:  # Under a cell that runs down from above.
-                    merge, inner = "continue", "<w:p/>"
+                    merge, inner = "continue", empty
                 width = sum(widths[column : column + cell.column_span])
                 row.append(_cell(inner, width, cell.column_span, merge))
                 column = cell.column + cell.column_span
@@ -685,7 +687,9 @@ def _styles(language: str | None) -> str:
         '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="264" '
         'w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
         '<w:style w:type="paragraph" w:default="1" w:styleId="Normal">'
-        '<w:name w:val="Normal"/><w:qFormat/></w:style>'
+        # Said again here: Quick Look takes no font from the defaults.
+        '<w:name w:val="Normal"/><w:qFormat/>'
+        '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>'
         + headings
         + _style("Caption", "caption", run=f"<w:i/><w:iCs/>{_QUIET}{_size(10)}")
         + _style(
