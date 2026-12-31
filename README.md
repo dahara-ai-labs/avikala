@@ -422,11 +422,11 @@ Three models have a profile: PaddleOCR-VL-1.8, the default, GLM-OCR and Qwen 3.5
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/numbers-dark.svg">
-  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 40 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
+  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 41 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
 </picture>
 
 <!-- gen:sources -->
-<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 40 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
+<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 41 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
 <!-- /gen:sources -->
 
 ---
@@ -510,12 +510,12 @@ The aim is the lowest measured cost per accurately read page among open self-hos
 ## 09 · Status
 
 > <!-- gen:status -->
-> **Where it stands, 2026-12-30.** Milestones 1 to 4, 7 to 9 and 16 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`, `v0.8.1`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), and milestone 15, Decisions (track A), are current.
+> **Where it stands, 2026-12-30.** Milestones 1 to 4, 7 to 9 and 16 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`, `v0.8.1`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), milestone 15, Decisions (track A), and milestone 18, Details (track A), are current.
 > <!-- /gen:status -->
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/milestones-dark.svg">
-  <img alt="Figure 7, status by milestone as of 2026-12-30: 8 of 16 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: done (v0.8.1). Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
+  <img alt="Figure 7, status by milestone as of 2026-12-30: 8 of 17 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16 then 18; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: done (v0.8.1); 18 Details: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
 </picture>
 
 The app, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/daharalabs/avikala/milestones) are the live record.
@@ -584,6 +584,7 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 | Use the app | [The app](docs/app.md) |
 | Use the command, its options and exit codes | [The pipeline](docs/pipeline.md) |
 | Take tables to Excel or CSV, and check their sums | [Tables to Excel and CSV](docs/export.md), [checking tables](docs/table-check.md) |
+| List the dates and the numbers with a check digit that a result states; a date can be somebody's birth date where nothing near it says so | [Details of a document](docs/details.md) (`avikala details`, from the next release) |
 | Connect an assistant | [The MCP tool](docs/mcp.md) |
 | Use it from LangChain | [The LangChain loader](docs/langchain.md) |
 | Run the service | [Kubernetes](docs/kubernetes.md), [API](docs/api.md), [worker](docs/worker.md), [job store](docs/job-store.md), [Modal](docs/modal.md) |
@@ -595,7 +596,7 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 | Document | What it holds |
 |---|---|
 | [Glossary](GLOSSARY.md) | The project's vocabulary |
-| [Milestone plan](plans/02-milestones.md) | The sixteen milestones: their order, scope and the evidence that ends each one; the breakdown of each is beside it in [`plans/`](plans/) |
+| [Milestone plan](plans/02-milestones.md) | The seventeen milestones: their order, scope and the evidence that ends each one; the breakdown of each is beside it in [`plans/`](plans/) |
 | [Settled decisions](plans/01-decisions.md), [decision records](docs/adr/) | Every design decision agreed so far, and why the surprising ones were made |
 | [Deviations from the reference](docs/deviations.md), [reference analysis](plans/00-reference-analysis.md) | Where this project deliberately differs, and the study behind it |
 | [Benchmarks](docs/benchmarks.md), [result files](results/README.md), [failure set](docs/failure-set.md) | How it is measured, what a run records, and our own test pages |
