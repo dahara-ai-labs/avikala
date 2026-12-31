@@ -48,6 +48,10 @@ _Avoid_: chunk, segment, result item
 What the LangChain loader gives: a document, a page or an element, with its text and metadata. LangChain calls it a `Document`; here a document is the file that is read.
 _Avoid_: document (for a piece), chunk
 
+**Detail**:
+Something a **document** states, taken out with its place, as printed and, where it can mean only one thing, as a value: a date, a number with a check digit, an address, the script of a part. A count of what is on a page is not one. It says what the document says, not that it is true. Its mark, `proved`, `as_read` or `unsure`, says how sure it is, and is not the mark of a part that was not read. A value **known to be personal**, such as a labelled birth date, is left out unless asked for; a date with no such label can still be somebody's birth date.
+_Avoid_: fact, field, entity, metadata (what LangChain calls what it files a **piece** by)
+
 **Finding**:
 What a check says about one place in a result, or about the whole document, that a person should look at: which check, where, and why. In a result it says that something is doubtful, does not add up or could not be judged, never that the rest is correct. The app shows the parts that failed as findings too.
 _Avoid_: error, warning, issue, flag, alert
