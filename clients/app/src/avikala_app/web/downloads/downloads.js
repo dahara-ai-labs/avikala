@@ -191,7 +191,8 @@ export function openDownloads({ key, send, id, name, unsaved, print, left }) {
     /** What is said of the files now, or why that cannot be had. */
     const look = async () => {
       const found = await lines();
-      if (typeof found === "string") throw new NotPrinted(found);
+      if (typeof found === "string")
+        throw new NotPrinted(`${found.replace(/\.$/, "")}, so nothing was printed.`);
       return found;
     };
     try {

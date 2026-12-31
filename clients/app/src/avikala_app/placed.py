@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from avikala.pipeline.numbers import is_blank, read_number
 from avikala.pipeline.table_grid import Table
-from avikala.result import Element, ElementType
+from avikala.result import Element, ElementStatus, ElementType
 from avikala_app.content import drawn
 from avikala_app.shapes import Finding
 
@@ -31,6 +31,20 @@ _NAMES = {
 _UNQUOTED = frozenset({ElementType.TABLE, ElementType.FORMULA, ElementType.FIGURE})
 # So much of a cell or of a beginning names a place.
 _SHORT = 40
+_ORDINALS = (
+    *("first", "second", "third", "fourth", "fifth"),
+    *("sixth", "seventh", "eighth", "ninth", "tenth"),
+)
+
+
+def _ordinal(number: int) -> str:
+    """``number``, from 1, as a word, or with its ending past the tenth."""
+    if number <= len(_ORDINALS):
+        return _ORDINALS[number - 1]
+    ending = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    if number % 100 in (11, 12, 13):
+        ending = "th"
+    return f"{number}{ending}"
 
 
 def _short(text: str) -> str:
@@ -59,7 +73,9 @@ class Places:
             return said[0]
         block = finding.block or 0
         table = self._tables(element).get(block)
-        if table is None:
+        if table is None and element.status is ElementStatus.FAILED:
+            said.append(self._unread(element))
+        elif table is None:
             said.append(_NAMES[element.type])
             text = (element.text or "").lstrip("#>*-_ \n")
             if element.type not in _UNQUOTED and text.strip():
@@ -70,6 +86,19 @@ class Places:
         if finding.rows_added:
             said.append("an added row")
         return ", ".join(said)
+
+    def _unread(self, element: Element) -> str:
+        """What a part that was not read is, and which one where the page has
+        several of its kind: it has no words to be told by."""
+        name = _NAMES[element.type]
+        alike = [
+            one.id
+            for one in self._pages[element.page]
+            if one.status is ElementStatus.FAILED and one.type is element.type
+        ]
+        if len(alike) < 2:
+            return name
+        return f"the {_ordinal(alike.index(element.id) + 1)} {name} not read"
 
     def _tables(self, element: Element) -> dict[int, Table]:
         """The tables that the element is drawn with, by their blocks."""
