@@ -261,6 +261,7 @@
  * @property {Line[]} changed
  * @property {Line[]} read
  * @property {number} tables
+ * @property {string} [no_document] Why there is no Word file and no web page.
  * @property {string} [no_excel] Why there is no Excel file of them.
  * @property {string} [no_csv] Why there are no CSV files of them.
  * @property {number} [pictures] How many pictures can be taken away.

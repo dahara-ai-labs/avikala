@@ -6,8 +6,8 @@ import { documentPath } from "../api.js";
 import { live } from "../reading/words.js";
 
 /** @typedef {import("../types.js").Offer} Offer */
-/** @typedef {"xlsx" | "csv" | "markdown" | "markdown_pictures" | "pictures" |
- *   "json" | "corrections"} File What the app makes and hands over. */
+/** @typedef {"docx" | "html" | "xlsx" | "csv" | "markdown" | "markdown_pictures" |
+ *   "pictures" | "json" | "corrections"} File What the app makes and hands over. */
 /** @typedef {File | "pdf"} Kind A file, or the PDF, which the browser makes. */
 
 /**
@@ -26,6 +26,8 @@ import { live } from "../reading/words.js";
 
 /** @type {Record<File, string>} */
 const ENDINGS = {
+  docx: "docx",
+  html: "html",
   xlsx: "xlsx",
   csv: "zip",
   markdown: "md",
@@ -45,7 +47,8 @@ export const offerable = ({ state, pages }) => !live(state) && pages.length > 0;
 
 /**
  * The files of a document, in groups by what a person takes them for: to read and
- * send, for the figures, and for programs and notes.
+ * send, for the figures, and for programs and notes. A row says in a line what it
+ * holds; what is true of every file is said once, above them all.
  *
  * @param {Offer} offer @param {boolean} asRead Whether they are asked for as the
  *   document was read.
@@ -53,10 +56,22 @@ export const offerable = ({ state, pages }) => !live(state) && pages.length > 0;
  */
 export function formats(offer, asRead) {
   return [
-    { name: "To read and send", rows: [pdf(offer, asRead)] },
-    { name: "The figures", rows: figures(offer, asRead) },
+    { name: "To read and send", rows: reading(offer, asRead) },
+    { name: "The figures", rows: figures(offer) },
     { name: "For programs and notes", rows: programs(offer) },
   ].filter((group) => group.rows.length);
+}
+
+/** Word, PDF and the web page, or the PDF alone where the document is more than
+ * one file takes.
+ * @param {Offer} offer @param {boolean} asRead @returns {Format[]} */
+function reading(offer, asRead) {
+  if (offer.no_document) return [pdf(offer, asRead)];
+  return [
+    { kind: "docx", name: "Word", words: "To edit: headings, lists and tables." },
+    pdf(offer, asRead),
+    { kind: "html", name: "Web page", words: "One file for any browser or phone." },
+  ];
 }
 
 /** The browser's own print window, of what the screen shows.
@@ -66,24 +81,21 @@ function pdf({ changes }, asRead) {
   if (asRead && changes)
     return {
       ...row,
-      words:
-        "Printing gives what the screen shows, with your changes, so there is none of the document as read.",
+      words: "Prints what the screen shows, with your changes: not the text as read.",
       press: null,
     };
-  const whose = changes ? ", with your changes" : "";
   return {
     ...row,
-    words: `Your browser's print window opens: choose “Save as PDF” there. It prints what the screen shows${whose}.`,
+    words: "Opens your browser's print window: choose “Save as PDF” there.",
     press: "Print…",
   };
 }
 
 /** The tables: Excel, with CSV beside it, or the one of them that can hold them.
- * @param {Offer} offer @param {boolean} asRead @returns {Format[]} */
-function figures({ changes, tables, no_excel, no_csv }, asRead) {
+ * @param {Offer} offer @returns {Format[]} */
+function figures({ tables, no_excel, no_csv }) {
   if (!tables) return [];
-  const whose = asRead || !changes ? "" : " and what you changed";
-  const sheets = `Each table on a sheet of its own, with what was found${whose}.`;
+  const sheets = "Each table on its own sheet, with what was found.";
   if (no_excel)
     return no_csv
       ? []
@@ -93,7 +105,7 @@ function figures({ changes, tables, no_excel, no_csv }, asRead) {
     {
       kind: "xlsx",
       name: "Excel",
-      words: `${sheets} CSV is the same tables as CSV files, in one zip.`,
+      words: sheets,
       second: { kind: "csv", words: "CSV", of: "of the same tables" },
     },
   ];
@@ -106,13 +118,13 @@ function programs({ changes, left, pictures, pictures_note }) {
   const markdown = {
     kind: "markdown",
     name: "Markdown",
-    words: "The text of every page, in reading order.",
+    words: "Every page's text, in reading order.",
   };
   /** @type {Format} */
   const json = {
     kind: "json",
     name: "JSON",
-    words: "The result as read, for programs. What you did is a file of its own.",
+    words: "The result as read, for programs.",
   };
   if (changes || left)
     json.second = {
@@ -121,8 +133,6 @@ function programs({ changes, left, pictures, pictures_note }) {
       of: "as JSON",
     };
   if (!pictures) return [markdown, json];
-  markdown.words +=
-    " With pictures: also a folder of the pictures that it links, in one zip.";
   markdown.second = {
     kind: "markdown_pictures",
     words: "With pictures",

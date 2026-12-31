@@ -1,13 +1,14 @@
 /* Taking a document away (DESIGN.md): a sheet of its own over the desk, read from
-   the top: what the files will not hold, then the files as a list of contents. */
+   the top: what the files will not hold, then the files as a list of contents, set
+   close, so that what there is is seen at one look. */
 
 dialog.take {
   box-sizing: border-box;
-  width: min(640px, 100vw - 32px);
+  width: min(680px, 100vw - 32px);
   /* As high as it will be, so that it does not grow once it knows what it holds. */
-  min-height: min(700px, 100dvh - 32px);
+  min-height: min(720px, 100dvh - 32px);
   max-height: min(900px, 100dvh - 32px);
-  padding: 0 36px 32px;
+  padding: 0 32px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
 
@@ -16,22 +17,22 @@ dialog.take {
     top: 0;
     z-index: 1;
     display: flex;
-    align-items: start;
+    align-items: center;
     justify-content: space-between;
     gap: var(--s3);
-    margin-inline: -36px;
-    padding: 30px 28px 0 36px;
+    margin-inline: -32px;
+    padding: 16px 20px 0 32px;
     background: var(--raised);
   }
 
   h2 {
-    font: 3rem / 1 var(--display);
-    letter-spacing: -0.03em;
+    font: 2rem / 1.1 var(--display);
+    letter-spacing: -0.025em;
     text-wrap: balance;
   }
 
   .of {
-    margin-top: 8px;
+    margin-top: 2px;
     overflow-wrap: anywhere;
   }
 
@@ -40,31 +41,33 @@ dialog.take {
   }
 
   .version {
-    margin-top: var(--s4);
+    margin-top: var(--s3);
   }
 
   .trouble {
     display: flex;
     gap: var(--s2);
-    margin-top: var(--s4);
-    padding: var(--s3) var(--s4);
+    margin-top: var(--s3);
+    padding: var(--s2) var(--s4);
     border-radius: var(--soft);
   }
 
   .before {
     --knock: var(--well);
-    margin-top: 22px;
-    padding: 18px 20px 20px;
+    margin-top: var(--s3);
+    padding: 10px 16px 12px;
     border-radius: var(--soft);
     background: var(--well);
+    font-size: var(--text-m);
+    line-height: 1.4;
 
     h3 {
-      margin-bottom: var(--s2);
+      margin-bottom: 4px;
     }
 
     ul {
       display: grid;
-      gap: 6px;
+      gap: 3px;
       padding: 0;
     }
 
@@ -77,17 +80,17 @@ dialog.take {
     }
 
     .sign {
-      margin-top: 2px;
+      margin-top: 1px;
     }
   }
 
-  /* The files in three groups, each under a small heading. */
+  /* The files in three groups, each under a small heading with one line. */
   .group {
-    margin-top: var(--s5);
+    margin-top: var(--s3);
 
     > h3 {
-      padding-bottom: 6px;
-      border-bottom: 1px solid var(--line-strong);
+      padding-bottom: 3px;
+      border-bottom: 1px solid var(--line);
       font-size: var(--text-s);
       color: var(--ink-2);
     }
@@ -96,70 +99,61 @@ dialog.take {
   .formats {
     padding: 0;
 
+    /* The button stands on the name's line, the words close under the name. */
     li {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
-      justify-content: space-between;
-      gap: var(--s4);
-      padding: 16px 0;
-    }
-
-    li + li {
-      border-top: 1px solid var(--line);
-    }
-
-    /* The words give way to the button, which stays beside them. */
-    li > div:first-child {
-      flex: 1 1 0;
-      min-width: 0;
-    }
-
-    /* How far the PDF is, under its button. */
-    .getting {
-      flex-basis: 100%;
-      max-width: none;
-      margin-top: 0;
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* Why this file could not be had, under its button. */
-    .trouble {
-      scroll-margin: var(--s2);
-      flex-basis: 100%;
-      max-width: none;
-      margin-top: 0;
+      column-gap: var(--s4);
+      padding-top: 6px;
     }
 
     h4 {
-      font: var(--head-s) / 1.15 var(--display);
-      letter-spacing: -0.012em;
+      margin: 0;
+      font: 1.1875rem / 1.2 var(--display);
+      letter-spacing: -0.008em;
     }
 
     p {
-      margin-top: 2px;
-      max-width: 30em;
       color: var(--ink-2);
+      font-size: var(--text-m);
+      line-height: 1.35;
+    }
+
+    /* How far the PDF is, and why a file could not be had, under its row. */
+    .getting {
+      grid-column: 1 / -1;
+      max-width: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .trouble {
+      grid-column: 1 / -1;
+      scroll-margin: var(--s2);
+      max-width: none;
+      margin-top: var(--s2);
     }
   }
 
   .ways {
-    display: grid;
-    flex: none;
-    gap: var(--s2);
-    justify-items: stretch;
+    display: flex;
+    gap: var(--s1);
+    justify-content: end;
 
-    /* Several files, and none before the others: quiet until pointed at. */
-    /* One button before the other in each row; the second has no ground until it
-       is pointed at. */
+    /* One button before the other in each row; the second is smaller in weight
+       and has no ground until it is pointed at. */
     .button {
-      min-width: 132px;
-      min-height: 40px;
+      min-height: 36px;
+      padding-inline: 14px;
       background: transparent;
       color: var(--ink);
+      font-weight: 400;
 
       &.main {
+        order: 1;
+        min-width: 112px;
         background: var(--quiet);
+        font-weight: 600;
       }
 
       &:hover {
@@ -174,12 +168,13 @@ dialog.take {
   }
 
   & > p.quiet {
-    margin-top: var(--s3);
+    margin-top: var(--s2);
+    font-size: var(--text-m);
   }
 
   .saved {
     min-height: 1.45em;
-    margin-top: var(--s3);
+    margin-top: var(--s2);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
@@ -202,36 +197,52 @@ dialog.take {
     height: 100dvh;
     max-height: 100dvh;
     margin: 0;
-    padding: 0 20px 28px;
+    padding: 0 16px 24px;
     border-radius: 0;
 
     header {
-      margin-inline: -20px;
-      padding: 22px 12px 0 20px;
+      margin-inline: -16px;
+      padding: 12px 8px 0 16px;
     }
 
     h2 {
-      font-size: var(--head-m);
+      font-size: 1.625rem;
     }
 
+    /* The words take the whole line under the name and its buttons. */
     .formats li {
-      flex-flow: column nowrap;
-      align-items: stretch;
-      gap: var(--s3);
+      grid-template-areas: "name ways" "words words" "more more";
+      column-gap: var(--s2);
 
-      > div:first-child {
-        flex: none;
+      .said {
+        display: contents;
+      }
+
+      h4 {
+        grid-area: name;
+      }
+
+      p {
+        grid-area: words;
+      }
+
+      .ways {
+        grid-area: ways;
+      }
+
+      .getting,
+      .trouble {
+        grid-column: 1 / -1;
+        grid-row: auto;
       }
     }
 
-    .ways {
-      grid-auto-flow: column;
-      grid-auto-columns: minmax(0, 1fr);
+    .ways .button {
+      min-height: 44px;
+      padding-inline: 10px;
 
-      .button {
-        min-width: 0;
-        min-height: 44px;
-        white-space: normal;
+      &.main {
+        min-width: 96px;
       }
     }
   }

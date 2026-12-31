@@ -56,6 +56,19 @@ export const said = ({ kind, text }) =>
     dir="auto">${marked(text)}</span></li>`;
 
 /**
+ * The lines with no sign, which say what kind of file it is, stand as one.
+ *
+ * @param {Line[]} lines
+ * @returns {Line[]}
+ */
+function together(lines) {
+  const plain = lines.filter((line) => line.kind === "none").map((line) => line.text);
+  if (plain.length < 2) return lines;
+  const one = { kind: /** @type {const} */ ("none"), text: plain.join(" ") };
+  return [one, ...lines.filter((line) => line.kind !== "none")];
+}
+
+/**
  * Open the screen of a document's files.
  *
  * @param {object} options
@@ -226,7 +239,7 @@ export function openDownloads({ key, send, id, name, unsaved, print, left }) {
 
   /** @param {Format} one */
   const row = (one) => html`<li data-format=${one.kind}>
-    <div>
+    <div class="said">
       <h4>${one.name}</h4>
       <p>${one.words}</p>
     </div>
@@ -273,7 +286,7 @@ export function openDownloads({ key, send, id, name, unsaved, print, left }) {
 
   /** @param {Offer} found */
   function contents(found) {
-    const lines = asRead ? found.read : found.changed;
+    const lines = together(asRead ? found.read : found.changed);
     return html`${
       found.changes
         ? html`<div class="switch version" role="group" aria-label="Which to take">
@@ -299,6 +312,7 @@ export function openDownloads({ key, send, id, name, unsaved, print, left }) {
         words ? html`<p class="quiet">${words}</p>` : nothing,
       )}
       ${[
+        ["Word file and no web page", found.no_document],
         ["Excel file", found.no_excel],
         ["CSV file", found.no_csv],
       ].map(([file, why]) =>

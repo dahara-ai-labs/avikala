@@ -26,13 +26,15 @@ const kinds = (found, asRead = false) =>
   rows(found, asRead).flatMap((one) =>
     one.second ? [one.kind, one.second.kind] : [one.kind],
   );
+// What is read and sent: of every document that one file takes.
+const READ = ["docx", "pdf", "html"];
 const row = (found, kind, asRead = false) =>
   rows(found, asRead).find((one) => one.kind === kind);
 
 test("only what is there is offered", () => {
-  assert.deepEqual(kinds(offer(0, 0, 2)), ["pdf", "xlsx", "csv", "markdown", "json"]);
+  assert.deepEqual(kinds(offer(0, 0, 2)), [...READ, "xlsx", "csv", "markdown", "json"]);
   // With no table there is no Excel file and no CSV file.
-  assert.deepEqual(kinds(offer(0, 0, 0)), ["pdf", "markdown", "json"]);
+  assert.deepEqual(kinds(offer(0, 0, 0)), [...READ, "markdown", "json"]);
 });
 
 test("the files stand in three groups, each row with one main button", () => {
@@ -41,7 +43,7 @@ test("the files stand in three groups, each row with one main button", () => {
   assert.deepEqual(
     groups.map((group) => [group.name, group.rows.map((one) => one.name)]),
     [
-      ["To read and send", ["PDF"]],
+      ["To read and send", ["Word", "PDF", "Web page"]],
       ["The figures", ["Excel"]],
       ["For programs and notes", ["Markdown", "Pictures", "JSON"]],
     ],
@@ -51,6 +53,12 @@ test("the files stand in three groups, each row with one main button", () => {
     formats(offer(0, 0, 0), false).map((group) => group.name),
     ["To read and send", "For programs and notes"],
   );
+});
+
+test("a document that no one file takes is printed or taken as text", () => {
+  const found = { ...offer(0, 0, 0), no_document: "it is too long" };
+
+  assert.deepEqual(kinds(found), ["pdf", "markdown", "json"]);
 });
 
 test("a row's second button gives the same another way", () => {
@@ -70,10 +78,7 @@ test("the PDF is what the screen shows, so there is none of the document as read
   const words = (found, asRead) => row(found, "pdf", asRead).words;
 
   assert.equal(press(offer(0, 0, 0), false), "Print…");
-  assert.match(words(offer(0, 0, 0), false), /print window/);
-  assert.match(words(offer(0, 0, 0), false), /“Save as PDF”/);
-  assert.match(words(offer(2, 0, 0), false), /with your changes/);
-  assert.doesNotMatch(words(offer(0, 0, 0), false), /changes/);
+  assert.match(words(offer(0, 0, 0), false), /print window: choose “Save as PDF”/);
   assert.equal(press(offer(2, 0, 0), true), null);
   assert.match(words(offer(2, 0, 0), true), /what the screen shows, with your changes/);
 });
@@ -137,15 +142,15 @@ test("a file that cannot hold the tables is not offered", () => {
   const found = { ...offer(0, 0, 3), no_excel: "there are too many" };
 
   // The CSV is then the figures' own row.
-  assert.deepEqual(kinds(found), ["pdf", "csv", "markdown", "json"]);
+  assert.deepEqual(kinds(found), [...READ, "csv", "markdown", "json"]);
   assert.equal(row(found, "csv").name, "CSV");
   assert.deepEqual(kinds({ ...found, no_csv: "too many" }), [
-    "pdf",
+    ...READ,
     "markdown",
     "json",
   ]);
   assert.deepEqual(kinds({ ...offer(0, 0, 3), no_csv: "too many" }), [
-    "pdf",
+    ...READ,
     "xlsx",
     "markdown",
     "json",
@@ -155,14 +160,14 @@ test("a file that cannot hold the tables is not offered", () => {
 test("the pictures are offered only where there are some, with how many", () => {
   const found = { ...offer(0, 0, 0), pictures: 5 };
   assert.deepEqual(kinds(found), [
-    "pdf",
+    ...READ,
     "markdown",
     "markdown_pictures",
     "pictures",
     "json",
   ]);
   assert.deepEqual(kinds({ ...offer(0, 0, 0), pictures: 0 }), [
-    "pdf",
+    ...READ,
     "markdown",
     "json",
   ]);
