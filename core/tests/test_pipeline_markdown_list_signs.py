@@ -1,4 +1,5 @@
-"""A sign at the start of a list item is shown, not taken for Markdown's (#390)."""
+"""A sign at the start of a list item, or of a line of a paragraph where it is
+one, is shown and not taken for Markdown's (#390)."""
 
 import json
 import time
@@ -11,7 +12,7 @@ from avikala.pipeline.markdown import to_markdown
 from avikala.result import Result
 
 
-def markdown(text: str, kind: str = "list_item") -> str:
+def markdown(text: str, kind: str = "list_item", text_format: str | None = None) -> str:
     element = {
         "id": "p1-1",
         "type": kind,
@@ -21,6 +22,8 @@ def markdown(text: str, kind: str = "list_item") -> str:
         "status": "succeeded",
         "text": text,
     }
+    if text_format is not None:
+        element["text_format"] = text_format
     result = Result.model_validate_json(
         json.dumps(
             {
@@ -108,13 +111,82 @@ def test_an_item_with_no_such_sign_is_written_as_before(text: str) -> None:
     assert markdown(text) == "- " + text.replace("\n", "\n  ") + "\n"
 
 
-def test_a_paragraph_is_written_as_before() -> None:
-    assert markdown("- 5,000", "paragraph") == "- 5,000\n"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- 5,000",
+        "+ 12 %",
+        "* 3 pages",
+        "- (45.00)",
+        "- US$ 5",
+        "- CHF 500",
+        "- Rs. 40",
+        "- ₹ 5",
+        "- INR",
+        "- **5** more",
+        "- - 5",
+        "- ৫,০০০",  # noqa: RUF001 - Bengali digits, meant as written
+        "> 40 years",
+        ">40",
+        "# 5 boxes",
+        "Total\n- 5,000",
+        "Total\n  + 12",
+        "Total\n> 40",
+    ],
+)
+@pytest.mark.parametrize("kind", ["paragraph", "caption", "page_header"])
+def test_a_sign_of_a_paragraph_is_shown(kind: str, text: str) -> None:
+    page = shown(markdown(text, kind))
+
+    assert not {"ul", "ol", "li", "h1", "blockquote", "pre"} & set(page.tags)
+    assert "".join(page.text).split() == text.replace("**", "").split()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- item",
+        "+ one more",
+        "* Excluding tax",
+        "- apples\n- pears",
+        "-5,000",
+        "#5 of 9",
+        "1999. A year",
+        "- Rsvp",
+        "- $x$ is positive",
+        "a - 5\nb > 2",
+        "so\n\n    - 5 kept as code",
+        "$$\n- 5 + x\n> 2\n$$",
+        "where \\(\n- 5\n\\) holds",
+    ],
+)
+def test_other_lines_of_a_paragraph_are_written_as_before(text: str) -> None:
+    assert markdown(text, "paragraph") == text + "\n"
+
+
+def test_math_in_an_item_is_not_changed() -> None:
+    text = "so\n$$\n- 5 + x\n$$"
+    assert markdown(text) == "- " + text.replace("\n", "\n  ") + "\n"
+
+
+def test_what_came_as_markdown_is_left_as_it_is() -> None:
+    text = "- 5,000\n\n> 40\n\n# Title"
+    element_text = markdown(text, "other", "markdown")
+
+    assert element_text == text + "\n"
 
 
 def test_a_long_item_takes_no_time() -> None:
     started = time.perf_counter()
-    for text in ("- " * 40_000 + "x", "*" * 80_000 + "x", "a\n" + " " * 80_000 + "-"):
+    for text in (
+        "- " * 40_000 + "x",
+        "*" * 80_000 + "x",
+        "a\n" + " " * 80_000 + "-",
+        "- " + "Rs" * 40_000,
+        "- " + "A" * 80_000,
+        "> x\n" * 20_000 + "$$ " * 10_000,
+    ):
         markdown(text)
+        markdown(text, "paragraph")
 
     assert time.perf_counter() - started < 10

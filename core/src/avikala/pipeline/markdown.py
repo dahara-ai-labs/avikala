@@ -282,6 +282,27 @@ _SIGN_AT_START = re.compile(
 # The column where the text of a list item starts, as it is written.
 _ITEM_COLUMN = 2
 
+# A currency as it stands before a figure, or in place of one.
+_CURRENCY = r"""(?:
+    [A-Z]{0,3}+ [$€£¥₹₩] (?= [\s0-9(.,+-] | $ )
+  | (?: USD | EUR | GBP | INR | JPY | CHF | CNY | AUD | CAD | SGD | HKD | NZD
+      | AED | SAR | BDT | PKR | NPR | LKR | ZAR | SEK | NOK | DKK
+      | Rs | Re | Rp | RM | Tk | Nu | kr | zł | Fr | Dh ) (?! [A-Za-z] )
+)"""
+# The same for a line of a paragraph, where a dash or a star before words may
+# well begin an item of a list that layout detection did not name, and is left:
+# before a figure or a currency it is a sign. No part is taken twice.
+_SIGN_OF_PARAGRAPH = re.compile(
+    rf"""
+    ^ (?P<indent> [ \t]*+ )
+    (?= [-+*] [ \t]++ (?: [^\w\s$€£¥₹₩] | [ \t_] )*+ (?: \d | {_CURRENCY} )
+      | \#{{1,6}} (?: [ \t] | $ )
+      | >
+    )
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
+
 # A blank line, or several. The group keeps them when text is split on them.
 _BLANK_LINES = re.compile(r"(\n(?:[ \t]*\n)+)")
 
@@ -797,7 +818,7 @@ def _block(element: Element, marks: _Marks) -> str:
             table = _LINE_BREAK_BEFORE_BLANK.sub("", text)
             if _is_table(table):
                 return _kept_table(table, marks)
-            return _plain(text, marks)
+            return _signs_shown(_plain(text, marks), _SIGN_OF_PARAGRAPH, 0)
         case ElementType.OTHER, TextFormat.MARKDOWN:
             return _markdown_text(text, marks)
         case ElementType.TITLE, _:
@@ -805,21 +826,39 @@ def _block(element: Element, marks: _Marks) -> str:
         case ElementType.SECTION_HEADING, _:
             return f"## {_one_line(_plain(text, marks))}"
         case ElementType.LIST_ITEM, _:
-            item = _SIGN_AT_START.sub(_escaped_sign, _plain(text, marks))
+            item = _signs_shown(_plain(text, marks), _SIGN_AT_START, _ITEM_COLUMN)
             return "- " + item.replace("\n", "\n  ")
-        case _:
+        case _, TextFormat.MARKDOWN:  # What came as Markdown is left as it is.
             return _plain(text, marks)
+        case _:
+            return _signs_shown(_plain(text, marks), _SIGN_OF_PARAGRAPH, 0)
 
 
-def _escaped_sign(found: re.Match[str]) -> str:
-    """The start of a line of a list item's text, with a backslash before what
-    would be taken for Markdown's own."""
-    column = _ITEM_COLUMN
-    for character in found["indent"]:
-        column += 4 - column % 4 if character == "\t" else 1
-    if column - _ITEM_COLUMN > 3:  # It is shown as it is from so far in.
-        return found[0]
-    return f"{found[0]}\\"
+def _signs_shown(written: str, signs: re.Pattern[str], column: int) -> str:
+    """``written``, which starts at ``column``, with a backslash before each sign
+    that ``signs`` finds at the start of a line, so that it is shown. Not inside
+    math, where a backslash is LaTeX."""
+    if signs.search(written) is None:
+        return written
+    spans = [
+        found.span()
+        for found in _PIECE.finditer(written)
+        if found["math"] or found["dollar_math"]
+    ]
+    starts = [start for start, _ in spans]
+
+    def escaped(found: re.Match[str]) -> str:
+        before = bisect_right(starts, found.start()) - 1
+        if before >= 0 and found.start() < spans[before][1]:
+            return found[0]
+        reached = column
+        for character in found["indent"]:
+            reached += 4 - reached % 4 if character == "\t" else 1
+        if reached - column > 3:  # It is shown as it is from so far in.
+            return found[0]
+        return f"{found[0]}\\"
+
+    return signs.sub(escaped, written)
 
 
 def _one_line(text: str) -> str:
