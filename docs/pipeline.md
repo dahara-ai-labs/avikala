@@ -59,7 +59,7 @@ With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pict
 
 ### Languages
 
-With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and a part of 20 letters or more that is mostly in another script is marked. A shorter part is not, nor one that holds as much English as of the other script. No accuracy by language has been published yet, for these or any other.
+With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and a part of 20 letters or more that is mostly in another script is marked. A shorter part is not, nor one that holds as much English as of the other script. No accuracy by language has been published yet, for these or any other. How well Kokborok is read has not been measured at all.
 
 ### Naming the language of a document
 
@@ -91,7 +91,7 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 - **Languages that share a script** cannot be told apart: Hindi, Marathi, Nepali, Sanskrit and the others written in Devanagari; Bengali and Assamese; the languages written in the Arabic script.
 - **Short parts** of fewer than 20 letters are not judged.
 - **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
-- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
+- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Kokborok, Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
 - **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show page numbers, nor a [header or footer that repeats](#running-headers-and-footers), so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
 - **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali or Devanagari letters, is marked.
@@ -110,6 +110,7 @@ The languages that can be named, with the scripts taken as theirs (Latin letters
 | Hindi | हिन्दी, हिंदी | `hi`, `hin` | Devanagari |
 | Kannada \* | ಕನ್ನಡ | `kn`, `kan` | Kannada |
 | Kashmiri | کٲشُر, कॉशुर | `ks`, `kas` | Arabic, Devanagari |
+| Kokborok | Kok Borok, Tripuri, Tiprakok, ককবরক | `trp` | Bengali, Latin |
 | Konkani | कोंकणी | `kok` | Devanagari, Kannada, Malayalam, Latin |
 | Maithili | मैथिली | `mai` | Devanagari |
 | Malayalam | മലയാളം | `ml`, `mal` | Malayalam |
