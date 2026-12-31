@@ -44,6 +44,9 @@ class AsRead:
     pages: Sequence[Page]
     """In order, with their elements and findings. Each block holds what was read
     at it in its source form, in which it is corrected."""
+    language: str | None = None
+    """The code of the language that the findings of a language were made for,
+    ``None`` where none was named."""
 
 
 @dataclass(frozen=True)

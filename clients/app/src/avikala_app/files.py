@@ -74,6 +74,7 @@ from avikala_app.content import (
     uncollected,
 )
 from avikala_app.findings import COUNTED
+from avikala_app.language import with_language
 from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
     Block,
@@ -139,6 +140,9 @@ class Asked(Shape):
     as_read: bool = False
     pictures: taken_pictures.Source | None = None
     """Where pictures are cut from, where the document has its own file."""
+    language: str | None = None
+    """The code of the language that the findings were made for, where one was
+    named for the document."""
     element: str | None = None
     """Of the picture that is asked for by itself."""
     markdown_name: str = "document.md"
@@ -209,9 +213,12 @@ class Taken:
 
     asked: Asked
     result: Result
-    """With what was not read standing in it as failed."""
+    """With what was not read standing in it as failed, and with the findings and
+    check of the language named for it, for the writers."""
     content: bytes
     """The file of it as it was read."""
+    unnamed: Result
+    """As ``result``, without what a language named since the reading says."""
 
     @cached_property
     def pages(self) -> list[Page]:
@@ -267,8 +274,8 @@ def taken(asked: Asked) -> Taken | None:
         return None
     if hashlib.sha256(data).hexdigest() != asked.sha256:
         return None
-    read = Result.model_validate_json(data)
-    return Taken(asked, completed(read, asked.gaps), data)
+    read = completed(Result.model_validate_json(data), asked.gaps)
+    return Taken(asked, with_language(read, asked.language), data, read)
 
 
 # --- What a file says of itself ---
@@ -1267,7 +1274,7 @@ def result_file(taken: Taken) -> bytes:
     pipeline writes a part it could not read, so that a program sees it."""
     if not (taken.asked.gaps.parts or taken.asked.gaps.pages):
         return taken.content
-    result = taken.result
+    result = taken.unnamed
     text = to_markdown(result.elements, findings=result.findings, checks=result.checks)
     return result.model_copy(update={"markdown": text}).model_dump_json().encode()
 

@@ -346,6 +346,8 @@ class Downloads:
             "earlier": earlier,
             "unreadable": kept is None,
         }
+        if read.language is not None:
+            asked["language"] = read.language
         if held.document is not None:
             asked["pictures"] = {
                 **self._limits,
