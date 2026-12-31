@@ -67,7 +67,7 @@ With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, K
 avikala parse my.pdf --language gujarati --markdown my.md --output my.json
 ```
 
-`--language` takes the English name, the language's own name or its ISO 639 code. A program that uses the library gives it to `Pipeline.parse(data, language="gu")`, and the MCP tool's [local mode](mcp.md) takes it as an argument. The HTTP interface takes none yet.
+`--language` takes the English name, the language's own name or its ISO 639 code. A program that uses the library gives it to `Pipeline.parse(data, language="gu")`, and the MCP tool's [local mode](mcp.md) takes it as an argument. The HTTP interface takes none yet. In [the app](app.md#naming-the-language-of-a-document) it can be named for a document before or after it is read, as the check needs only what was read.
 
 It changes nothing of the reading: no other recogniser is chosen, and no element, outcome or exit code of the parse changes. [`avikala check`](table-check.md), run on the saved result, lists these doubts with its own and exits with 3 for them. Afterwards, the letters of each part are counted by script, without a model, with markup taken out:
 

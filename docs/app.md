@@ -65,7 +65,7 @@ While an engine loads its model the page says that it is starting, and goes on b
 
 ## What is kept
 
-The documents you give it, and what was read on them, are kept in `AVIKALA_APP_DIR`, or `~/.local/share/avikala/app` where that is not set, in folders and files that only you can read. Folders are named by the hash of the content; no file name is part of a path. They stay until you delete them: each in the list has **Delete**, and **Delete all** removes every one. Deleting removes the document, what was read on it and your corrections of it, after a question; nothing else is ever deleted. Two copies of the app can use one folder. A document that one is reading, or has waiting, the other can only be shown: it writes nothing of it, and says that the other copy is reading it. Each copy that starts an engine starts its own, so two that read at once hold the model in memory twice.
+The documents you give it, what was read on them, and the languages you name are kept in `AVIKALA_APP_DIR`, or `~/.local/share/avikala/app` where that is not set, in folders and files that only you can read. Folders are named by the hash of the content; no file name is part of a path. They stay until you delete them: each in the list has **Delete**, and **Delete all** removes every one. Deleting removes the document, what was read on it and your corrections of it, after a question; nothing else is ever deleted. Two copies of the app can use one folder. A document that one is reading, or has waiting, the other can only be shown: it writes nothing of it, and says that the other copy is reading it. Each copy that starts an engine starts its own, so two that read at once hold the model in memory twice.
 
 With `--forget` they are kept in a temporary folder, which is removed when the app stops. A process that is killed outright cannot remove it.
 
@@ -131,7 +131,7 @@ The browser knows the four kinds and nothing of any check, so a new check is add
 
 ## What is checked
 
-What a check says about one place that you should look at is a **finding**. Its kind is one of four: a part that *failed*, something *doubtful*, a figure that *does not add up*, or something that *could not be judged*, which claims nothing and is only counted and listed. Two checks run over a result: an opened one, and one read here once its reading has ended. A sample shows findings written by hand.
+What a check says about one place that you should look at is a **finding**. Its kind is one of four: a part that *failed*, something *doubtful*, a figure that *does not add up*, or something that *could not be judged*, which claims nothing and is only counted and listed. Two checks run over a result: an opened one, and one read here once its reading has ended; a third, of the letters, where you [name the language](#naming-the-language-of-a-document). A sample shows findings written by hand.
 
 | Check | What it gives |
 | --- | --- |
@@ -143,6 +143,21 @@ Every table that is shown is checked, in a part of any type, but for those of a 
 A table with raised, lowered or struck text is checked like any other: a cell says the mark in plain characters, as `10^6` or `~~12~~`, such a figure is not summed, and a total that needs it is said not to be judged.
 
 Each check but the first runs in a process of its own, like the ones that [open documents](#documents-are-opened-apart), which is ended once it has answered, with a limit of 30 seconds. One that raises, takes too long, crashes, needs too much memory or gives back too much counts as not run, with the reason, and the document and the other checks are not affected. The first check only reads which parts failed, so it runs in the server, and what it marks cannot be lost with a process. A document is shown with its findings once its checks have run or have run out of time. What they said of one read here is kept beside it, and they run again in another version of the app.
+
+## Naming the language of a document
+
+The reader can give a part back in the letters of another language and say nothing of it. Where you say which language a document is in, the parts that are in other letters are marked: it is [the pipeline's own check](pipeline.md#naming-the-language-of-a-document), with its bounds and with what it cannot see. It does not change how anything is read, and the language is never handed to the reading.
+
+- **Where you give documents**, a line says *Language: not named*, with **Change**. What you choose holds for all the files given at once, and is offered again the next time.
+- **At a document** the same line stands below the text while no part is chosen, and **Language** is always behind **More**. Naming it, or another, does not read the document again: what you changed and answered stays, and a mark that goes comes back, with your answer to it, when the language is named again. While something you typed is not saved, you are asked first.
+- **At a mark** for letters, **Change the language** stands beside **Right as read**.
+- A language that is [not usable yet](pipeline.md#languages) says so in the list and under the line, before anything is read.
+- A language that was only *remembered* from before is set aside for a document that comes back wholly in Latin letters: nothing is marked for it, and the line says so.
+- Where no language is named and the text is in two kinds of letters besides Latin, each with 40 letters or more in parts that are chiefly in it, one line above the text asks which language the document is in. It takes no focus and can be closed; a document is asked about once. A form in two languages is asked about too.
+
+**No check reads the words.** So where a language other than English is named, or more than one, or most of a document's letters are not Latin, "No problem found" is not said: the headline is **Nothing was marked**, with a line that says to compare the words with the page.
+
+The letters are counted in a process of their own, with a limit of 30 seconds, after each reading and each change of language. A document is shown without waiting for it longer than a second, saying *Checking the letters…*, and its marks follow; where it cannot be done, the check is said not to have run, and nothing else suffers. A file that you download waits for it.
 
 ## Corrections
 
