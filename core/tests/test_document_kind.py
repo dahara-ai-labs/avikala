@@ -403,7 +403,21 @@ def test_a_file_system_with_no_locks_stops_no_reader(
     with engine.running(local, "glm-ocr", timeout=30) as running:
         assert not running.stopped()
     # Without one, two engines of this kind could not be told apart.
-    with pytest.raises(OSError, match="no locks"):
+    with pytest.raises(LocalEngineError, match="no locks"):
+        one(local, "a page")
+
+
+@pytest.mark.parametrize("lock", ["read-only", "not a file"])
+def test_a_lock_that_cannot_be_made_stops_no_reader(local: Local, lock: str) -> None:
+    path = local.directory / "engine.lock"
+    if lock == "read-only":
+        path.touch(mode=0o400)
+    else:
+        path.mkdir()
+
+    with engine.running(local, "glm-ocr", timeout=30) as running:
+        assert not running.stopped()
+    with pytest.raises(LocalEngineError, match="cannot be locked"):
         one(local, "a page")
 
 

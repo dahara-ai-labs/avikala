@@ -438,13 +438,22 @@ def running_decider(
 def _locked(directory: Path, *, alone: bool) -> Generator[tuple[int, ...]]:
     """Hold the lock of the engine's folder, shared with other readers, or
     ``alone``. Nothing waits for it. Yields what the supervisor is to hold too,
-    so that the lock lasts as long as its engine."""
+    so that the lock lasts as long as its engine. Where there can be no lock, a
+    reader starts without one, and the engine that runs alone not at all."""
     if sys.platform == "win32":  # pragma: no cover - there is no engine there
         yield ()
         return
     import fcntl
 
-    descriptor = os.open(directory / _LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    descriptor: int | None = None
+    try:
+        descriptor = os.open(directory / _LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as error:
+        if alone:
+            raise _no_lock(error) from None
+    if descriptor is None:  # As in a folder or a home that cannot be written.
+        yield ()
+        return
     owner = os.getpid()
     try:
         try:
@@ -455,15 +464,22 @@ def _locked(directory: Path, *, alone: bool) -> Generator[tuple[int, ...]]:
                 "another engine of avikala is running on this computer; try again "
                 "when it has ended"
             ) from None
-        except OSError:  # A file system with no locks: readers go on as before.
+        except OSError as error:  # A file system with no locks.
             if alone:
-                raise
+                raise _no_lock(error) from None
         yield (descriptor,)
     finally:
         if os.getpid() == owner:  # A fork's copy is only closed.
             with suppress(OSError):
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)
+
+
+def _no_lock(error: OSError) -> LocalEngineError:
+    return LocalEngineError(
+        "the engine's folder cannot be locked, so it cannot be told that no other "
+        f"engine runs: {error}"
+    )
 
 
 class _Terminated(BaseException):
