@@ -153,7 +153,7 @@ The reader can give a part back in the letters of another language and say nothi
 - **At a mark** for letters, **Change the language** stands beside **Right as read**.
 - A language that is [not usable yet](pipeline.md#languages) says so in the list and under the line, before anything is read.
 - A language that was only *remembered* from before is set aside for a document that comes back wholly in Latin letters: nothing is marked for it, and the line says so.
-- Where no language is named and the text is in two kinds of letters besides Latin, each with 40 letters or more in parts that are chiefly in it, one line above the text asks which language the document is in. It takes no focus and can be closed; a document is asked about once. A form in two languages is asked about too.
+- Where no language is named and the text is in two kinds of letters besides Latin, each with 40 letters or more in parts that are chiefly in it, one line above the text asks which language the document is in. It takes no focus and can be closed; a document is asked about once. A form in two Indian languages is asked about too.
 
 **No check reads the words.** So where a language other than English is named, or more than one, or most of a document's letters are not Latin, "No problem found" is not said: the headline is **Nothing was marked**, with a line that says to compare the words with the page.
 
