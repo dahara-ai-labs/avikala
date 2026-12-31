@@ -2,10 +2,10 @@
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
 (C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
-the tables of a result, ``tables`` writes them as an Excel file or CSV files,
-``models fetch`` downloads the layout model's weights alone, and ``app`` opens
-the app of ``avikala-app`` where that is installed (C309); where it is not,
-the help does not list it.
+the tables of a result, ``details`` takes out what its document states,
+``tables`` writes the tables as an Excel file or CSV files, ``models fetch`` downloads
+the layout model's weights alone, and ``app`` opens the app of ``avikala-app``
+where that is installed (C309); where it is not, the help does not list it.
 
 With ``--figures`` it also saves each figure as a picture (``figure_files``),
 which the Markdown file then links. The result and the Markdown are written
@@ -20,7 +20,7 @@ not be saved, 1 for a failed parse or a command that could not run, 2 for a
 wrong command line or variable, and 130 if it was stopped with Ctrl-C.
 ``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
 3 with findings, 1 if it could not be made and 2 for a wrong command line.
-``tables`` and ``models fetch`` exit with 0, 1 or 2.
+``details``, ``tables`` and ``models fetch`` exit with 0, 1 or 2.
 """
 
 import argparse
@@ -51,6 +51,7 @@ from avikala.local.engine import Local, LocalEngineError
 from avikala.old_settings import old_settings_line
 from avikala.pipeline import export_command, models
 from avikala.pipeline.config import Shape
+from avikala.pipeline.details import PERSONAL_KINDS, find_details
 from avikala.pipeline.documents import MAX_DOCUMENT_BYTES, DocumentError
 from avikala.pipeline.export import ExportError
 from avikala.pipeline.figure_files import (
@@ -204,6 +205,47 @@ def _parser(local: Local) -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_check)
 
+    details = commands.add_parser(
+        "details",
+        help="take out what a result's document states",
+        description="List what the document of a result states, as JSON: dates, "
+        "numbers with a check digit, web and e-mail addresses, the script of each "
+        "part and counts, each with its place and a mark, proved, as_read or "
+        "unsure. A detail says what the document says, not that it is true. "
+        "Values known to be personal (a labelled birth date, Aadhaar, card, PAN, "
+        "e-mail) are left out and counted. A date can be somebody's birth date "
+        "where nothing near it says so.",
+        epilog="Exit status: 0 written, whether or not anything was found, 1 it "
+        "could not be, 2 a wrong command line.",
+        allow_abbrev=False,
+    )
+    details.add_argument("result", type=Path, help="a result, as parse writes it")
+    details.add_argument(
+        "--personal",
+        type=_personal,
+        action="append",
+        nargs="?",
+        const=list(PERSONAL_KINDS),
+        metavar="KIND",
+        help="also give values known to be personal: of this kind, one of "
+        f"{', '.join(PERSONAL_KINDS)}; repeat it, or part the kinds with commas. "
+        "With no kind after it, of every kind. Of an Aadhaar or card number, only "
+        "the last four digits are given",
+    )
+    details.add_argument(
+        "--date-order",
+        choices=("dmy", "mdy"),
+        help="how to read a date that can be read both ways, such as 03/04/2026: "
+        "dmy with the day first, mdy with the month first",
+    )
+    details.add_argument(
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help="write the JSON there, not to standard output",
+    )
+    details.set_defaults(run=_details)
+
     tables = commands.add_parser(
         "tables",
         help="write the tables of a result as an Excel file or CSV files",
@@ -260,6 +302,16 @@ def _add_setup_arguments(command: argparse.ArgumentParser, local: Local) -> None
         help=f"where to keep the layout model (default: ${models.MODELS_DIR_VARIABLE}, "
         "or ~/.cache/avikala/models)",
     )
+
+
+def _personal(value: str) -> list[str]:
+    """``--personal``, checked. The message quotes nothing typed."""
+    kinds = [kind.strip() for kind in value.split(",")]
+    if not set(kinds) <= set(PERSONAL_KINDS):
+        raise argparse.ArgumentTypeError(
+            f"a kind is one of {', '.join(PERSONAL_KINDS)}"
+        )
+    return kinds
 
 
 def _language(value: str) -> Language:
@@ -399,6 +451,29 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
         return 1
     doubted = any(f.kind is not FindingKind.COULD_NOT_BE_JUDGED for f in said)
     return _EXIT_CODES["partial"] if report.findings or doubted else 0
+
+
+def _details(
+    arguments: argparse.Namespace, transport: httpx.BaseTransport | None
+) -> int:
+    if (result := _saved_result(arguments.result)) is None:
+        return 1
+    asked = [kind for kinds in arguments.personal or () for kind in kinds]
+    found = find_details(result, personal=asked, date_order=arguments.date_order)
+    written = found.model_dump_json(indent=2).encode() + b"\n"
+    try:
+        _write_json(written, arguments.output)
+    except OSError as error:
+        _say(f"avikala: {error}")
+        return 1
+    # Counts alone: what was found is the document's, and is only in the JSON.
+    left = sum(one.count for one in found.left_out)
+    said = f"avikala: details: {len(found.details)}"
+    _say(f"{said}; left out as known to be personal: {left}")
+    reasons = {one.why for one in found.looked_for if one.why}
+    for why in sorted(reasons):
+        _say(f"avikala: not all of the result could be looked at: {why}")
+    return 0
 
 
 def _place(page: int, element_id: str) -> str:
