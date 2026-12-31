@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(200, {"data": [{"id": names[0], "aliases": names}]})
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if not self.allowed():
             return self.answer(401, {})
         if mode == "die":
@@ -100,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
             read = "| a | b |\n|---|---|\n| 1 | 2 |"
         message = {"role": "assistant", "content": read}
         choice = {"index": 0, "finish_reason": "stop", "message": message}
+        if asked.get("logprobs"):
+            # As llama-server when asked, and sure of every token.
+            choice["logprobs"] = {"content": [{"token": read, "logprob": 0.0}]}
         usage = {"prompt_tokens": 1, "completion_tokens": 1}
         self.answer(200, {"choices": [choice], "usage": usage})
 

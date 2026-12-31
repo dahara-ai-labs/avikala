@@ -75,7 +75,7 @@ def test_a_document_is_read_page_by_page_by_default(
         "findings": 0,
         "not_judged": 0,
         "checks": "done",
-        "checks_named": "lost_column",
+        "checks_named": "lost_column, unsure_reading",
     }
     assert second.metadata["page"] == 2
     assert len(engines.started) == 1
