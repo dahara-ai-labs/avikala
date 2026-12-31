@@ -1,10 +1,7 @@
 """The tables of a result as an Excel file (issue #253), read back by a reader
 that shares no code with the writer."""
 
-import hashlib
-import io
 import re
-import zipfile
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -24,7 +21,7 @@ from avikala.pipeline.export_xlsx import to_xlsx
 from avikala.pipeline.table_grid import read_table
 from avikala.result import Result, TextFormat
 from export_support import BOX, element, failed, html, of_tables, result
-from xlsx_reader import Sheet, external_targets, formulas, read_xlsx
+from xlsx_reader import Cell, Sheet, external_targets, formulas, read_xlsx
 
 STATEMENT = html(
     ["[2x1]Item", "[1x2]Amount"],
@@ -1255,40 +1252,7 @@ def test_a_list_that_marks_no_heading_shows_none() -> None:
     assert [sheet.cells[place].bold for place in ("A1", "A2", "A12")] == [False] * 3
 
 
-# The digest of each part of the workbook below, as it was written before a list
-# of tables could say what a person answered of a column thought lost. The part
-# with the file's properties is taken without its two times. A new release of the
-# writer of workbooks, or a change of what every workbook holds, changes them.
-_WITHOUT_AN_ANSWER = {
-    "[Content_Types].xml": "5e7371ba5e5f29a6",
-    "_rels/.rels": "1285b20099c64699",
-    "xl/_rels/workbook.xml.rels": "65edd165638a58de",
-    "xl/worksheets/sheet1.xml": "a7d4ff2b6068af51",
-    "xl/worksheets/sheet2.xml": "50399c79e8fb19a4",
-    "xl/worksheets/sheet3.xml": "0ddeb6b5f6acab26",
-    "xl/worksheets/sheet4.xml": "9dd099089a9b7387",
-    "xl/worksheets/sheet5.xml": "640f0e4d489cebd6",
-    "xl/worksheets/sheet6.xml": "eeb6d00f22290a57",
-    "xl/workbook.xml": "0ba885fc5d9d0575",
-    "xl/sharedStrings.xml": "9bf25b9a6e310cb2",
-    "xl/styles.xml": "e6d8e9bbf0b7076c",
-    "xl/theme/theme1.xml": "75104b2164c20dab",
-    "docProps/core.xml": "9633f343d42caa15",
-    "docProps/app.xml": "9898f25ba6404238",
-}
-
-
-def _parts(written: bytes) -> dict[str, str]:
-    with zipfile.ZipFile(io.BytesIO(written)) as held:
-        return {
-            name: hashlib.sha256(
-                re.sub(rb"(<dcterms:\w+[^>]*>)[^<]*", rb"\1", held.read(name))
-            ).hexdigest()[:16]
-            for name in held.namelist()
-        }
-
-
-def test_a_workbook_with_no_answer_of_a_lost_column_is_as_it_was() -> None:
+def test_an_answer_of_a_lost_column_changes_only_its_table_s_status() -> None:
     table = read_table(STATEMENT, TextFormat.HTML)
     tables = [
         SheetTable("p1-1", 1, BOX, table, may_have_lost_a_column=True),
@@ -1297,11 +1261,32 @@ def test_a_workbook_with_no_answer_of_a_lost_column_is_as_it_was() -> None:
     reason = "This table may have lost a column in reading."
     findings = [
         ExportFinding(
-            kind=Kind.DOUBTFUL, page=1, element_id="p1-1", reason=reason, check="column"
+            kind=Kind.DOUBTFUL,
+            page=1,
+            element_id="p1-1",
+            reason=reason,
+            check="column",
         )
     ]
 
-    assert _parts(to_xlsx(tables, findings)) == _WITHOUT_AN_ANSWER
-    # And an answer does show in it.
-    answered = [replace(tables[0], column_answer="left as read by you"), tables[1]]
-    assert _parts(to_xlsx(answered, findings)) != _WITHOUT_AN_ANSWER
+    def cells(of: Sequence[SheetTable]) -> dict[tuple[str, str], Cell]:
+        sheets = read_xlsx(to_xlsx(of, findings))
+        return {
+            (name, ref): cell
+            for name, sheet in sheets.items()
+            for ref, cell in sheet.cells.items()
+        }
+
+    before = cells(tables)
+    after = cells([replace(tables[0], column_answer="left as read by you"), tables[1]])
+
+    said = "read; may have lost a column"
+    # In the list of tables, and in the line over its own sheet.
+    statuses = [place for place, cell in before.items() if said in str(cell.value)]
+    assert len(statuses) == 2
+    assert said in [before[place].value for place in statuses]
+    assert before.keys() == after.keys()
+    assert {place for place in before if before[place] != after[place]} == set(statuses)
+    for place in statuses:
+        value = str(before[place].value).replace(said, f"{said}, left as read by you")
+        assert after[place] == replace(before[place], value=value)
