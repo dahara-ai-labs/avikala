@@ -1,8 +1,12 @@
 """The tables of a result as an Excel file (issue #253), read back by a reader
 that shares no code with the writer."""
 
+import hashlib
+import io
 import re
+import zipfile
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 from xlsxwriter.worksheet import Worksheet
@@ -1249,3 +1253,55 @@ def test_a_list_that_marks_no_heading_shows_none() -> None:
     sheet = book(of_tables(table))["Table 1"]
 
     assert [sheet.cells[place].bold for place in ("A1", "A2", "A12")] == [False] * 3
+
+
+# The digest of each part of the workbook below, as it was written before a list
+# of tables could say what a person answered of a column thought lost. The part
+# with the file's properties is taken without its two times. A new release of the
+# writer of workbooks, or a change of what every workbook holds, changes them.
+_WITHOUT_AN_ANSWER = {
+    "[Content_Types].xml": "5e7371ba5e5f29a6",
+    "_rels/.rels": "1285b20099c64699",
+    "xl/_rels/workbook.xml.rels": "65edd165638a58de",
+    "xl/worksheets/sheet1.xml": "a7d4ff2b6068af51",
+    "xl/worksheets/sheet2.xml": "50399c79e8fb19a4",
+    "xl/worksheets/sheet3.xml": "0ddeb6b5f6acab26",
+    "xl/worksheets/sheet4.xml": "9dd099089a9b7387",
+    "xl/worksheets/sheet5.xml": "640f0e4d489cebd6",
+    "xl/worksheets/sheet6.xml": "eeb6d00f22290a57",
+    "xl/workbook.xml": "0ba885fc5d9d0575",
+    "xl/sharedStrings.xml": "9bf25b9a6e310cb2",
+    "xl/styles.xml": "e6d8e9bbf0b7076c",
+    "xl/theme/theme1.xml": "75104b2164c20dab",
+    "docProps/core.xml": "9633f343d42caa15",
+    "docProps/app.xml": "9898f25ba6404238",
+}
+
+
+def _parts(written: bytes) -> dict[str, str]:
+    with zipfile.ZipFile(io.BytesIO(written)) as held:
+        return {
+            name: hashlib.sha256(
+                re.sub(rb"(<dcterms:\w+[^>]*>)[^<]*", rb"\1", held.read(name))
+            ).hexdigest()[:16]
+            for name in held.namelist()
+        }
+
+
+def test_a_workbook_with_no_answer_of_a_lost_column_is_as_it_was() -> None:
+    table = read_table(STATEMENT, TextFormat.HTML)
+    tables = [
+        SheetTable("p1-1", 1, BOX, table, may_have_lost_a_column=True),
+        SheetTable("p2-1", 2, BOX, table),
+    ]
+    reason = "This table may have lost a column in reading."
+    findings = [
+        ExportFinding(
+            kind=Kind.DOUBTFUL, page=1, element_id="p1-1", reason=reason, check="column"
+        )
+    ]
+
+    assert _parts(to_xlsx(tables, findings)) == _WITHOUT_AN_ANSWER
+    # And an answer does show in it.
+    answered = [replace(tables[0], column_answer="left as read by you"), tables[1]]
+    assert _parts(to_xlsx(answered, findings)) != _WITHOUT_AN_ANSWER

@@ -312,16 +312,24 @@ _FLAGS = re.compile(
     "(?:\U000e0065\U000e006e\U000e0067|\U000e0073\U000e0063\U000e0074"
     "|\U000e0077\U000e006c\U000e0073)\U000e007f)"
 )
-# Characters with no width, and tags. The joiners U+200C and U+200D are not among
-# them, as words of many scripts are written with them.
-_NOT_SEEN = re.compile("[\u200b\u2060-\u2064\ufeff\U000e0000-\U000e007f]")
+# Characters with no width, the soft hyphen, and tags. The joiners U+200C and
+# U+200D are not among them, as words of many scripts are written with them, and
+# nor are the marks of direction, which honest Urdu and Arabic text holds. The
+# Mongolian vowel separator is one, but between two Mongolian letters.
+_NOT_SEEN = re.compile(
+    "[\u00ad\u200b\u2060-\u2064\ufeff\U000e0000-\U000e007f]"
+    "|(?<![\u1820-\u18aa\u180b-\u180d\u180f])\u180e|\u180e(?![\u1820-\u18aa])"
+)
+
+
+def _by_number(found: re.Match[str]) -> str:
+    return f"[U+{ord(found[0]):04X}]"
 
 
 def _named(one: str) -> str:
     if one in _REORDERING:
         return f"[{_REORDERING[one]}]"
-    control = unicodedata.category(one) == "Cc" and one not in "\t\n\r"
-    if control or _NOT_SEEN.match(one):
+    if unicodedata.category(one) == "Cc" and one not in "\t\n\r":
         return f"[U+{ord(one):04X}]"
     return one
 
@@ -331,7 +339,10 @@ def _shown(text: str) -> str:
     would be acted on or not be seen written out. A file of Markdown is left to
     the writer of Markdown, which shows them its own way."""
     return "".join(
-        run if at % 2 else "".join(map(_named, run))
+        run
+        if at % 2
+        # The unseen ones first, while what stands beside each is as it was.
+        else "".join(map(_named, _NOT_SEEN.sub(_by_number, run)))
         for at, run in enumerate(_FLAGS.split(text))
     )
 
