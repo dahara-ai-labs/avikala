@@ -700,3 +700,39 @@ def test_a_table_too_wide_for_paper_says_so(open_tab: Open, tmp_path: Path) -> N
         ]
         page.keyboard.press("Shift")
         expect(page.locator("[data-too-wide]")).to_have_count(0)
+
+
+def test_every_mark_is_on_the_last_sheet(open_tab: Open, tmp_path: Path) -> None:
+    tab = open_tab()
+    parts = [element(number, status="failed") for number in range(1, 61)]
+    with running(opened=files(tmp_path, plain_pages(1), parts)) as app:
+        tab.page.add_init_script(_PAPER)
+        page = open_document(tab, app, "opened")
+        printed = _printed(page)
+
+        assert len(printed["places"]) == 60
+        assert not any("more" in one for one in printed["places"])
+        assert "the 60th paragraph not read" in printed["places"][-1]
+
+
+def test_what_the_app_refuses_is_said_with_that_nothing_was_printed(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+
+    def being_read(route: Route) -> None:
+        said = '{"error": "This document is still being read."}'
+        route.fulfill(status=409, body=said, content_type="application/json")
+
+    with running() as app:
+        tab.page.add_init_script(_PRINTER)
+        page = open_document(tab, app, "delivery")
+        screen = _screen_of_files(page)
+        page.route("**/api/documents/delivery/downloads?*", being_read)
+
+        _press_print(screen)
+
+        expect(_why_not(screen)).to_have_text(
+            "This document is still being read, so nothing was printed."
+        )
+        assert page.evaluate("window.__printed") == []

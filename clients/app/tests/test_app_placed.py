@@ -82,6 +82,26 @@ def test_one_of_several_tables_is_said_which_and_a_text_by_its_beginning() -> No
     assert places.of(_finding(whole_document=True)) == "the whole document"
 
 
+def test_parts_of_a_page_that_were_not_read_are_told_apart() -> None:
+    places = Places(
+        _elements(
+            element(1, type="paragraph", text="A line."),
+            element(2, status="failed"),
+            element(3, status="failed"),
+            element(1, 2, status="failed"),
+        )
+    )
+
+    said = [places.of(_finding(element=one)) for one in ("p1-2", "p1-3")]
+
+    assert said == [
+        "page 1, the first paragraph not read",
+        "page 1, the second paragraph not read",
+    ]
+    # One alone is not counted.
+    assert places.of(_finding(page=2, element="p2-1")) == "page 2, paragraph"
+
+
 def test_word_and_the_web_page_name_no_part_of_the_result(tmp_path: Path) -> None:
     table = (
         "<table><tr><th>Item</th><th>Sum</th></tr><tr><td>Tea</td><td>4</td></tr>"

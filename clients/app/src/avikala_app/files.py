@@ -851,30 +851,25 @@ def _paper_places(taken: Taken) -> list[PaperPlace]:
         key=lambda pair: list(_KIND_WORDS).index(pair[1].finding.kind),
     )
     done = [pair for pair in pairs if pair[1].state != "open"]
+    # All of them: paper is what somebody else gets, and no "and more".
     made: list[PaperPlace] = []
-    for listed, more in (
-        (still, "places still marked"),
-        (done, "places that you answered"),
-    ):
-        for screen, written in listed[:_ANSWERS_WRITTEN]:
-            finding = screen.finding
-            words = _line(written, named)
-            if finding.whole_document:
-                made.append(PaperPlace(words=words))
-                continue
-            made.append(
-                PaperPlace(
-                    words=words,
-                    page=finding.page,
-                    element=finding.element,
-                    block=finding.block,
-                    row=finding.rows[0] if finding.rows else None,
-                    column=finding.columns[0] if finding.columns else None,
-                    added=finding.rows_added[0] if finding.rows_added else None,
-                )
+    for screen, written in (*still, *done):
+        finding = screen.finding
+        words = _line(written, named)
+        if finding.whole_document:
+            made.append(PaperPlace(words=words))
+            continue
+        made.append(
+            PaperPlace(
+                words=words,
+                page=finding.page,
+                element=finding.element,
+                block=finding.block,
+                row=finding.rows[0] if finding.rows else None,
+                column=finding.columns[0] if finding.columns else None,
+                added=finding.rows_added[0] if finding.rows_added else None,
             )
-        if (rest := len(listed) - _ANSWERS_WRITTEN) > 0:
-            made.append(PaperPlace(words=f"And {rest:,} more {more}."))
+        )
     return made
 
 

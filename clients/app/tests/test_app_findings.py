@@ -49,8 +49,8 @@ def test_a_part_that_was_not_read_is_a_finding(tmp_path: Path) -> None:
         "kind": "failed",
         "page": 1,
         "element": "p1-2",
-        "reason": "This part could not be read: the token limit cut off the "
-        "recogniser's answer.",
+        "reason": "This part could not be read. The answer broke off before its "
+        "end, so nothing of it was kept.",
     }
     assert finding.id.startswith("reading-")
     assert document.findings.failed == 1
@@ -326,15 +326,21 @@ def test_more_findings_than_are_listed_are_said_to_be(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "message",
+    ("message", "said"),
     [
-        "the engine did not answer in time.",
+        (
+            "the engine did not answer in time.",
+            ". No answer came in time, so nothing of it was read.",
+        ),
         # The pipeline's two messages where an inked part or page came back empty.
-        "layout detection found no region on this page, which has ink on it",
+        (
+            "layout detection found no region on this page, which has ink on it",
+            ": layout detection found no region on this page, which has ink on it.",
+        ),
     ],
 )
 def test_a_whole_page_that_failed_is_a_finding_for_the_page(
-    tmp_path: Path, message: str
+    tmp_path: Path, message: str, said: str
 ) -> None:
     whole = element(
         1,
@@ -350,7 +356,7 @@ def test_a_whole_page_that_failed_is_a_finding_for_the_page(
     assert page.elements[0].whole_page is None
     (finding,) = page.findings
     assert finding.element == "p1-1"
-    assert finding.reason == f"This page could not be read: {message.rstrip('.')}."
+    assert finding.reason == f"This page could not be read{said}"
     assert document.findings.failed == 1
     # It was not read whole: it was not read, and so not checked.
     (tables,) = [one for one in document.checks if one.id == "tables"]
@@ -619,6 +625,33 @@ def test_the_check_process_answers_one_check_of_one_result(tmp_path: Path) -> No
     assert findings.handle(request) == ({"changed": True}, b"")
     result.unlink()
     assert findings.handle(request) == ({"changed": True}, b"")
+
+
+@pytest.mark.parametrize(
+    ("message", "plain"),
+    [
+        (
+            "the engine did not answer in time: ReadTimeout",
+            "No answer came in time, so nothing of it was read.",
+        ),
+        (
+            "the recogniser's table cannot be read: a row is short",
+            "Its table came back broken, so nothing of it was kept.",
+        ),
+        (
+            "not read: the reading ended before this part was read",
+            "The reading ended before it was read.",
+        ),
+    ],
+)
+def test_why_a_part_was_not_read_is_said_in_plain_words(
+    tmp_path: Path, message: str, plain: str
+) -> None:
+    _, page = _findings(
+        tmp_path, element(1, status="failed", error={"message": message})
+    )
+
+    assert page.findings[0].reason == f"This part could not be read. {plain}"
 
 
 def test_a_long_error_message_is_not_quoted_whole(tmp_path: Path) -> None:
