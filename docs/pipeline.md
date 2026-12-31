@@ -468,6 +468,28 @@ It names the table, not the column, as it cannot tell which one is missing.
 
 The code is [`table_columns.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
 
+## A reading the recogniser was unsure of
+
+**This is built and not turned on** ([#311](https://github.com/daharalabs/avikala/issues/311)). Its rule is not confirmed, and no shipped profile asks the engine, so a parse's requests, result and Markdown are as without it.
+
+A recogniser profile with `token_probabilities` asks the engine for the probability of each token it writes (`logprobs`, with `top_logprobs: 1`, the fewest that llama.cpp gives any for). Of each answer a few numbers are kept and no token: how many entries, the mean of their probabilities and of their logarithms, the lowest, and how many are under one half. Every entry counts, spaces, markup and the token that ends the answer among them. The element's `confidence` is not filled.
+
+A part is unsure where its text has no letter and no digit, where the mean probability of its tokens is too low, or, where [a language was named](#naming-the-language-of-a-document), where it has letters and none in that language's script or in Latin. Figures, pictures, formulas and a part of nothing but one sign repeated, as an ornament or a lone dash is, are not judged; a part cut off at the token limit is a failed element. A part that the check of the named language has marked has no second mark.
+
+The check is `unsure_reading`, beside the result and never in an element:
+
+| `rule` | Where | `reason` |
+|---|---|---|
+| `unsure_part` | An element | The reader was not sure of this part. Compare it with the page. |
+| `mostly_unsure` | A page | The reader was not sure of much of this page. Compare what was read with the page. |
+| `mostly_unsure` | The document | The reader was not sure of much of this document. Compare what was read with the document. |
+
+Each is `doubtful`. A page has one finding and none for its parts where at least 3 of them, and more than half of those judged, are unsure, or more than 10 are. The document has one and nothing else where that holds of most of its judged parts and most parts of most of its pages are unsure. In the Markdown a part has a line under it (`[Print p1-2 on page 1: may be read wrongly]`, `Table` for a table), a footnote or side text says it in its marker, a page has a line above it (`[Page 1: much of its text may be read wrongly]`) and the document at its top (`[Text of the whole document: much of it may be read wrongly]`).
+
+Where the check is not listed, or `could_not_run`, nothing is known of the reading: that is not the same as `done` with no finding. It is `could_not_run` where the engine gave no probabilities, and `incomplete` where it gave them for some parts alone, or past 1,000 findings. An engine that gives none, gives them in another form, or refuses the question fails no parse: a refused request is sent once more without it.
+
+The code is [`certainty.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/certainty.py) and [`unsure_check.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/unsure_check.py).
+
 ## Figures in the Markdown
 
 A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it. So has a picture of a page's header or footer (`header_image`, `footer_image`): a logo, but also a seal or a signature at the foot of a page. Its line says [where it stands, and nothing of its lettering](#pictures-of-headers-and-footers).
@@ -551,7 +573,7 @@ A page is read by first finding its regions.
 - **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID, the page and, where the marker says something of the note, what:
 
 ```text
-^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread))?\](?: |$)
+^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread|may be read wrongly))?\](?: |$)
 ```
 
 - **A note is one paragraph on one line.** The lines it was read in are joined with a space, so that none of them can turn the marker into a heading or start a list, a quote or a table: a `---`, `##`, `1.`, `-` or `>` that was printed stays text. The element's `text` keeps its lines. A note that is a table, a formula or code stands after its marker, a blank line between.

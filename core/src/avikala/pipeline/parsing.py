@@ -59,6 +59,7 @@ from typing import NamedTuple, Self, cast
 import httpx
 from PIL import Image
 
+from avikala.certainty import Certainty
 from avikala.engine import EngineClient, Timeouts
 from avikala.pipeline import layout_onnx, models
 from avikala.pipeline.assembly import ReadPage, ReadRegion, assembled, element_id
@@ -88,6 +89,7 @@ from avikala.pipeline.documents import (
 from avikala.pipeline.engine_recogniser import EngineRecogniser
 from avikala.pipeline.events import Observer, Teller
 from avikala.pipeline.figure_lines import (
+    LANGUAGE_CHECK,
     LEFT_OUT,
     LEFT_OUT_IN_SEVERAL,
     TOO_LITTLE_READ,
@@ -136,6 +138,7 @@ from avikala.pipeline.table_columns import (
     columns_seen,
 )
 from avikala.pipeline.triage import PageTriage, RecogniseEveryPage, TriageDecision
+from avikala.pipeline.unsure_check import check_unsure
 from avikala.result import Check, Element, ElementType, Finding, Result
 
 _EMPTY_ANSWER = "the recogniser's answer was empty, although there is ink to read"
@@ -396,6 +399,12 @@ class _Tally:
     )
     """The tables sent with the headings of an earlier page, by page."""
 
+    certainties: dict[str, Certainty | None] = field(
+        default_factory=dict[str, Certainty | None]
+    )
+    """Of each element with text read, by its ID: what the recogniser said of how
+    probable it held that."""
+
     @contextmanager
     def timing(self, stage: str) -> Generator[None]:
         """Add the time the block takes to ``stage``."""
@@ -516,9 +525,12 @@ class Pipeline:
                 max_tokens=config.recognition.max_tokens,
             )
         self._recogniser = recogniser
+        profile = load_profile(config.recognition.profile)
         # The sizes a picture is taken at, by which it is told whether the
         # headings set above a table would shrink its writing too much.
-        self._geometry = load_profile(config.recognition.profile).geometry
+        self._geometry = profile.geometry
+        # Whether the check of an unsure reading is run.
+        self._asks_probabilities = profile.token_probabilities
         self._configuration = described(config)
         self._package_version = version("avikala")
         # Recognition requests in flight, over every parse of this pipeline.
@@ -631,19 +643,33 @@ class Pipeline:
         else:
             findings, column_check = check_columns(elements, tally.pictures)
             checks = (column_check,)
-        if tally.language is None:
+        if tally.language is None and not self._asks_probabilities:
             return findings, checks
-        doubted, language_check = check_language(elements, tally.language)
+        if tally.language is not None:
+            doubted, language_check = check_language(elements, tally.language)
+            findings, checks = (*findings, *doubted), (*checks, language_check)
+        if self._asks_probabilities:
+            scripts = tally.language.scripts if tally.language else ()
+            # A part is not said twice to be read wrongly.
+            marked = {
+                found.element
+                for found in findings
+                if found.check == LANGUAGE_CHECK and found.element
+            }
+            unsure, unsure_check = check_unsure(
+                elements, tally.certainties, scripts, marked
+            )
+            findings, checks = (*findings, *unsure), (*checks, unsure_check)
         order = {element.id: element.reading_order for element in elements}
         # In reading order: the whole document first, and one about a page before
         # those of its elements.
         findings = tuple(
             sorted(
-                (*findings, *doubted),
+                findings,
                 key=lambda found: (found.page or 0, order.get(found.element or "", -1)),
             )
         )
-        return findings, (*checks, language_check)
+        return findings, checks
 
     def refuse_size(self, size: int) -> ParseOutcome:
         """What ``parse`` gives for a document of ``size`` bytes, which has to
@@ -1300,6 +1326,8 @@ class Pipeline:
         element_type = None
         if isinstance(recognition, RecognisedText):
             if recognition.text.strip():
+                identifier = element_id(page, position)
+                parse.tally.certainties[identifier] = recognition.certainty
                 if cut.is_page and _is_page_text(recognition.text):
                     # The page's text, not a figure's lettering.
                     element_type = ElementType.OTHER

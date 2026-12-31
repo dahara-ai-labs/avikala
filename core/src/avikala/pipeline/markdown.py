@@ -80,12 +80,17 @@ from avikala.pipeline.figure_lines import (
     READING_FAILED,
     SCRIPT_STATE,
     SIDE_TEXT,
+    UNSURE_CHECK,
+    UNSURE_DOCUMENT,
+    UNSURE_STATE,
     column_line,
     defused,
     figure_line,
     note_marker,
     print_line,
     script_line,
+    unsure_line,
+    unsure_page_line,
 )
 from avikala.pipeline.normalisation import (
     SPACED_SPAN,
@@ -322,8 +327,11 @@ def to_markdown(
     ``links``, by element ID and percent-encoded, makes a figure's line a link,
     as to its saved picture (``figure_files``). A result's Markdown has none.
     ``findings`` and ``checks`` are those of the parse: a table that may have
-    lost a column, and a part that came back in another script than the named
-    language's, have a line under them that says so.
+    lost a column, a part that came back in another script than the named
+    language's and one that may be read wrongly have a line under them that says
+    so. A page that may mostly be read wrongly has one above what is shown of it,
+    and of such a document it is the first line. With no element given, every
+    page that is found so has its line.
     """
     return write_markdown(elements, links, findings, checks).markdown
 
@@ -550,8 +558,19 @@ def write_markdown(
     language_named = any(check.id == LANGUAGE_CHECK for check in checks)
     of_language = [found for found in findings if found.check == LANGUAGE_CHECK]
     other_script = {found.element for found in of_language if found.element}
+    unsure_listed = any(check.id == UNSURE_CHECK for check in checks)
+    of_unsure = [found for found in findings if found.check == UNSURE_CHECK]
+    unsure = {found.element for found in of_unsure if found.element}
+    # The pages still to have their line.
+    unsure_pages = [
+        found.page for found in of_unsure if found.page and not found.element
+    ]
+    # Those of the whole document are above it all.
     if any(found.rule == LATIN_ONLY for found in of_language):
-        blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
+        blocks.append(LATIN_LINE)
+    if any(found.page is None for found in of_unsure):
+        blocks.append(UNSURE_DOCUMENT)
+    elements = tuple(elements)
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
         if _is_furniture_picture(element):
@@ -563,16 +582,27 @@ def write_markdown(
             block = _named(block, marks)
             unseen += marks.count
             # A line is looked for in what comes out, so after that.
-            block, changed = defused(block, language_named=language_named)
+            block, changed = defused(
+                block, language_named=language_named, unsure_listed=unsure_listed
+            )
             lookalikes += changed
             if note and block:
-                block = _note(element, block, doubted=element.id in other_script)
+                # A marker says one thing: the script, which says why, if both.
+                state = None
+                if element.id in other_script:
+                    state = SCRIPT_STATE
+                elif element.id in unsure:
+                    state = UNSURE_STATE
+                block = _note(element, block, state)
             if element.type is ElementType.FIGURE:
                 block = _figure(element, block, link)
             # A comment is not seen where the Markdown is rendered, and where no
             # region was found nothing else shows that something is missing.
             if line := print_line(element):
                 block = f"{block}\n\n{line}"
+        if block and element.page in unsure_pages:
+            unsure_pages.remove(element.page)
+            blocks.append(unsure_page_line(element.page))
         if block:
             blocks.append(block)
         if element.id in short:
@@ -580,6 +610,10 @@ def write_markdown(
         # A note's marker says it: a line of another kind would be at odds with it.
         if element.id in other_script and not _is_note(element):
             blocks.append(script_line(element))
+        if element.id in unsure and not _is_note(element):
+            blocks.append(unsure_line(element))
+    if not elements:
+        blocks.extend(unsure_page_line(page) for page in unsure_pages)
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
     return Written(
         markdown=markdown,
@@ -692,10 +726,9 @@ def _note_block(note: Element, marks: _Marks) -> str:
     return _plain(_one_line(text), marks)
 
 
-def _note(note: Element, block: str, *, doubted: bool) -> str:
+def _note(note: Element, block: str, state: str | None) -> str:
     """The footnote or side text ``note`` in Markdown, ``block`` being what
-    ``_note_block`` gives of it, and ``doubted`` whether it came back in another
-    script than the named language's."""
+    ``_note_block`` gives of it, and ``state`` what a check says of it."""
     kind = SIDE_TEXT if note.layout_label == "aside_text" else FOOTNOTE
     if note.status is ElementStatus.FAILED:
         # The line of print that was not read says it where there is one.
@@ -704,7 +737,6 @@ def _note(note: Element, block: str, *, doubted: bool) -> str:
         return f"{block}\n{note_marker(note, kind, NOTE_NOT_READ)}"
     # A blank line, so that no first line of a block takes the marker into it.
     between = "\n\n" if _is_block(note) else " "
-    state = SCRIPT_STATE if doubted else None
     return f"{note_marker(note, kind, state)}{between}{block}"
 
 

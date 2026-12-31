@@ -7,10 +7,10 @@ Where lettering was read in it, a line before the lettering says so and a line
 after it ends it. A picture of a page's header or footer has a line too, but its
 lettering stays out of the Markdown, as all of the furniture's words do.
 
-Print that was not read, a table that may have lost a column, and a part that
-came back in another script than the named language's, have lines of the same
-form. A footnote and side text have a marker of that form before what was read
-of them.
+Print that was not read, a table that may have lost a column, a part that came
+back in another script than the named language's, and what the recogniser was
+unsure of, have lines of the same form. A footnote and side text have a marker
+of that form before what was read of them.
 
 Every word of the lines is here, and the pattern that finds them is made of the
 same words. A line holds nothing of the document: its kind is the layout label's,
@@ -80,6 +80,15 @@ LATIN_ONLY = "latin_only"
 SCRIPT_STATE = "in another script, may be misread"
 LATIN_LINE = "[Text of the whole document: in Latin letters, may be misread]"
 
+# What the recogniser was unsure of (#311): a part has a line as above, and a
+# page or the whole document one of its own form.
+UNSURE_CHECK = "unsure_reading"
+UNSURE_PART = "unsure_part"
+MOSTLY_UNSURE = "mostly_unsure"
+UNSURE_STATE = "may be read wrongly"
+_UNSURE_PAGE = "much of its text may be read wrongly"
+UNSURE_DOCUMENT = "[Text of the whole document: much of it may be read wrongly]"
+
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}
 _OTHER_KIND = "Figure"
@@ -120,11 +129,12 @@ TABLE_LINE = rf"^\[{_TABLE_KIND} (p[0-9]+-[0-9]+) on page ([0-9]+): {_COLUMN_STA
 
 NOTE_MARKER = (
     rf"^\[({_NOTE_KINDS}) (p[0-9]+-[0-9]+) on page ([0-9]+)"
-    rf"(?:: ({NOTE_NOT_READ}|{SCRIPT_STATE}))?\](?: |$)"
+    rf"(?:: ({NOTE_NOT_READ}|{SCRIPT_STATE}|{UNSURE_STATE}))?\](?: |$)"
 )
 """What finds the markers of footnotes and side text, with ``re.MULTILINE``: the
 kind, the element's ID, the page and, of one that was not read or came back in
-another script, what says so. What follows a marker was read of the page."""
+another script or was read unsurely, what says so. What follows a marker was
+read of the page."""
 
 SCRIPT_LINE = (
     rf"^\[(?:{_TABLE_KIND}|{_PRINT_KIND}) (p[0-9]+-[0-9]+) on page ([0-9]+):"
@@ -133,9 +143,26 @@ SCRIPT_LINE = (
 """What finds the lines that say a part came back in another script, with
 ``re.MULTILINE``: the element's ID and page."""
 
-# The line about the whole document, looked for only where a language was named,
-# as only there can it be written.
+UNSURE_LINE = (
+    rf"^\[(?:{_TABLE_KIND}|{_PRINT_KIND}) (p[0-9]+-[0-9]+) on page ([0-9]+):"
+    rf" {UNSURE_STATE}\]$"
+)
+"""What finds the lines that say a part may be read wrongly, with
+``re.MULTILINE``: the element's ID and page."""
+
+UNSURE_PAGE_LINE = rf"^\[Page ([0-9]+): {_UNSURE_PAGE}\]$"
+"""What finds the lines that say so of much of a page, with ``re.MULTILINE``."""
+
+UNSURE_DOCUMENT_LINE = rf"^{re.escape(UNSURE_DOCUMENT)}$"
+"""What finds the line that says so of much of the document, with
+``re.MULTILINE``."""
+
+# The lines about the whole document and about a page, each looked for only where
+# its check is listed, as only there can it be written.
 _OPENING_OF_DOCUMENT = re.compile(rf"\[(?={re.escape(LATIN_LINE[1:])})")
+_OPENING_OF_UNSURE = re.compile(
+    rf"\[(?=Page [0-9]+: {_UNSURE_PAGE}\]|{re.escape(UNSURE_DOCUMENT[1:])})"
+)
 
 
 # How a line or a marker opens, as a reader would see it.
@@ -206,13 +233,29 @@ def column_line(table: Element) -> str:
     return f"[{_TABLE_KIND} {table.id} on page {table.page}: {_COLUMN_STATE}]"
 
 
+def _part_line(element: Element, state: str) -> str:
+    kind = _TABLE_KIND if element.type is ElementType.TABLE else _PRINT_KIND
+    return f"[{kind} {element.id} on page {element.page}: {state}]"
+
+
 def script_line(element: Element) -> str:
     """The line that says ``element`` came back in another script."""
-    kind = _TABLE_KIND if element.type is ElementType.TABLE else _PRINT_KIND
-    return f"[{kind} {element.id} on page {element.page}: {SCRIPT_STATE}]"
+    return _part_line(element, SCRIPT_STATE)
 
 
-def defused(markdown: str, *, language_named: bool = False) -> tuple[str, int]:
+def unsure_line(element: Element) -> str:
+    """The line that says ``element`` may be read wrongly."""
+    return _part_line(element, UNSURE_STATE)
+
+
+def unsure_page_line(page: int) -> str:
+    """The line that says so of much of page ``page``."""
+    return f"[Page {page}: {_UNSURE_PAGE}]"
+
+
+def defused(
+    markdown: str, *, language_named: bool = False, unsure_listed: bool = False
+) -> tuple[str, int]:
     """``markdown`` of recognised text with a space after the bracket of anything
     that would be read as a figure line, and how many got one.
 
@@ -220,7 +263,8 @@ def defused(markdown: str, *, language_named: bool = False) -> tuple[str, int]:
     text, shows of it, with tags and comments shown, as in code, and with them
     gone. What the pattern finds in the source is among the first. The space goes
     into the source. ``language_named`` is whether the line about a whole
-    document, which only a parse with a language can write, counts as one.
+    document, which only a parse with a language can write, counts as one, and
+    ``unsure_listed`` whether those of the check of an unsure reading do.
     """
     if not _MAY_HOLD_ONE.search(markdown):
         return markdown, 0
@@ -229,9 +273,13 @@ def defused(markdown: str, *, language_named: bool = False) -> tuple[str, int]:
     for pieces in readings:
         shown, ends = _as_read(markdown, pieces)
         found_at.update(ends[found.start()] for found in _OPENING.finditer(shown))
-        if language_named:
-            found = _OPENING_OF_DOCUMENT.finditer(shown)
-            found_at.update(ends[each.start()] for each in found)
+        for listed, opening in (
+            (language_named, _OPENING_OF_DOCUMENT),
+            (unsure_listed, _OPENING_OF_UNSURE),
+        ):
+            if listed:
+                found = opening.finditer(shown)
+                found_at.update(ends[each.start()] for each in found)
     places = sorted(found_at)
     if not places:
         return markdown, 0

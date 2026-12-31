@@ -1,11 +1,17 @@
 """The **recogniser** an **engine** serves, read through a recogniser profile."""
 
+import functools
 from io import BytesIO
 from typing import Protocol
 
 from PIL import Image
 
-from avikala.engine import EngineClient, EngineError
+from avikala.engine import (
+    Completion,
+    EngineClient,
+    EngineError,
+    EngineRejectedError,
+)
 from avikala.pipeline.normalisation import normalise
 from avikala.pipeline.otsl import OtslError, otsl_to_html
 from avikala.pipeline.profiles import RecogniserProfile
@@ -17,6 +23,13 @@ from avikala.pipeline.recognition import (
     RegionRef,
 )
 from avikala.result import ElementType, TextFormat
+
+# What asks an engine for the probability of each token. One other token's is
+# asked for with it, and not looked at: llama.cpp answers 0 of them with nothing
+# at all, and no number with 20 of them (read at b13681).
+_ASK_PROBABILITIES = {"logprobs": True, "top_logprobs": 1}
+# What an engine says to a request with a field it will not serve.
+_REFUSED = frozenset({400, 422})
 
 
 def _padded(image: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -59,6 +72,8 @@ class EngineRecogniser:
         self._sampling = profile.sampling.model_dump(exclude_none=True) | {
             "max_tokens": max_tokens or profile.max_tokens
         }
+        # Until an engine refuses the question and answers without it.
+        self._asks = profile.token_probabilities
 
     def prepare(self, image: Image.Image) -> bytes:
         """``image`` at the profile's size and in its encoding."""
@@ -82,12 +97,7 @@ class EngineRecogniser:
     ) -> Recognition:
         """``payload`` read as ``kind``; see ``Recogniser.recognise``."""
         try:
-            completion = await self._client.complete(
-                payload,
-                media_type=f"image/{self._profile.image_format}",
-                prompt=getattr(self._profile.prompts, kind.value),
-                sampling=self._sampling,
-            )
+            completion, refused = await self._complete(payload, kind)
         except EngineError as error:
             # Its message quotes neither the request nor the engine's answer.
             return RecognitionFailure(message=str(error), attempts=error.attempts)
@@ -95,7 +105,7 @@ class EngineRecogniser:
             return RecognitionFailure(
                 message="the token limit cut off the recogniser's answer",
                 cut_off=True,
-                attempts=completion.attempts,
+                attempts=refused + completion.attempts,
             )
         answer, asked_for = completion.text, self._profile.table_format
         if asked_for == "otsl":
@@ -106,7 +116,7 @@ class EngineRecogniser:
                 except OtslError as error:
                     return RecognitionFailure(
                         message=f"the recogniser's table cannot be read: {error}",
-                        attempts=completion.attempts,
+                        attempts=refused + completion.attempts,
                     )
         text, text_format = normalise(
             answer,
@@ -115,5 +125,39 @@ class EngineRecogniser:
             table_format=TextFormat(asked_for),
         )
         return RecognisedText(
-            text=text, text_format=text_format, attempts=completion.attempts
+            text=text,
+            text_format=text_format,
+            attempts=refused + completion.attempts,
+            certainty=completion.certainty,
         )
+
+    async def _complete(
+        self, payload: bytes, kind: RecognitionKind
+    ) -> tuple[Completion, int]:
+        """The engine's answer, and how often the request was sent before the
+        one that brought it was built.
+
+        An engine that will not give token probabilities never fails a parse by
+        that: what it refuses is sent once more without asking for them.
+        """
+        complete = functools.partial(
+            self._client.complete,
+            payload,
+            media_type=f"image/{self._profile.image_format}",
+            prompt=getattr(self._profile.prompts, kind.value),
+        )
+        if not self._asks:
+            return await complete(sampling=self._sampling), 0
+        try:
+            return await complete(sampling=self._sampling | _ASK_PROBABILITIES), 0
+        except EngineRejectedError as error:
+            if error.status not in _REFUSED:
+                raise
+            refused = error.attempts
+        try:
+            completion = await complete(sampling=self._sampling)
+        except EngineError as error:
+            error.attempts += refused
+            raise
+        self._asks = False
+        return completion, refused

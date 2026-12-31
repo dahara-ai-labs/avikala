@@ -9,11 +9,12 @@ import socket
 import ssl
 import traceback
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 
+from avikala.certainty import certainty_of
 from avikala.engine import (
     Completion,
     EngineClient,
@@ -55,6 +56,14 @@ def chat_completion(
         ],
         "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
     }
+
+
+def with_logprobs(content: object) -> dict[str, object]:
+    """``chat_completion`` with ``content`` as the probabilities of its tokens."""
+    body = chat_completion()
+    [choice] = cast("list[dict[str, object]]", body["choices"])
+    choice["logprobs"] = {"content": content}
+    return body
 
 
 async def read_page(client: EngineClient) -> Completion:
@@ -1486,3 +1495,23 @@ async def test_a_deeply_nested_answer_is_the_client_s_own_error(
             await read_page(client)
 
     assert raised.value.attempts == 1
+
+
+async def test_a_completion_keeps_a_few_numbers_of_the_token_probabilities() -> None:
+    tokens = [{"token": "42", "logprob": -0.5}, {"token": "EUR", "logprob": -1.5}]
+
+    async with answering(httpx.Response(200, json=with_logprobs(tokens))) as client:
+        completion = await read_page(client)
+
+    assert completion.certainty == certainty_of({"content": tokens})
+    assert completion.certainty is not None
+
+
+@pytest.mark.parametrize("given", [None, "yes", [1], [{"token": "a"}]])
+async def test_probabilities_given_oddly_are_absent_and_not_an_error(
+    given: object,
+) -> None:
+    async with answering(httpx.Response(200, json=with_logprobs(given))) as client:
+        completion = await read_page(client)
+
+    assert (completion.text, completion.certainty) == ("Total due: 42 EUR", None)

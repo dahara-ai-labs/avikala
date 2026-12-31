@@ -40,10 +40,12 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from types import TracebackType
-from typing import Self
+from typing import Any, Self
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from avikala.certainty import Certainty, certainty_of
 
 _COMPLETIONS = "/v1/chat/completions"
 # vLLM and SGLang answer this once they serve, and so does the simulator.
@@ -184,6 +186,10 @@ class Completion:
     attempts: int
     """How many times the request was sent."""
 
+    certainty: Certainty | None = None
+    """What the engine said of its tokens' probabilities, or ``None`` if it said
+    nothing that can be used: a request asks for them with ``logprobs``."""
+
     @property
     def cut_off(self) -> bool:
         """Whether the token limit ended the text before the engine had."""
@@ -255,6 +261,8 @@ class _Message(_Model):
 
 class _Choice(_Model):
     message: _Message
+    # Whatever the engine put there: it is never a reason to refuse the answer.
+    logprobs: Any = None
     # Any other reason means the text is not the engine's answer. `abort` does
     # not come this far: the request is sent again.
     finish_reason: FinishReason
@@ -291,6 +299,7 @@ def _read_completion(response: httpx.Response, attempts: int) -> Completion:
         prompt_tokens=answer.usage.prompt_tokens,
         completion_tokens=answer.usage.completion_tokens,
         attempts=attempts,
+        certainty=certainty_of(choice.logprobs),
     )
 
 

@@ -15,6 +15,7 @@ from typing import Protocol
 from PIL import Image
 from pydantic import Field, field_validator
 
+from avikala.certainty import Certainty
 from avikala.pipeline._model import ConfigModel
 from avikala.pipeline.profiles import load_profile
 from avikala.result import ElementType, TextFormat
@@ -59,6 +60,10 @@ class RecognisedText:
 
     attempts: int
     """How often the request was sent."""
+
+    certainty: Certainty | None = None
+    """How probable the recogniser held what it wrote, if its profile asks and
+    the engine said."""
 
     def __post_init__(self) -> None:
         _check_attempts(self.attempts)
