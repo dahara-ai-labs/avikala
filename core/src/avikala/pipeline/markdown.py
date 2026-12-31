@@ -79,13 +79,19 @@ from avikala.pipeline.figure_lines import (
     NOTE_NOT_READ,
     READING_FAILED,
     SCRIPT_STATE,
+    SEVERAL_UNSURE,
     SIDE_TEXT,
+    UNSURE_CHECK,
+    UNSURE_DOCUMENT,
+    UNSURE_STATE,
     column_line,
     defused,
     figure_line,
     note_marker,
     print_line,
     script_line,
+    unsure_line,
+    unsure_page_line,
 )
 from avikala.pipeline.normalisation import (
     SPACED_SPAN,
@@ -264,6 +270,45 @@ _ITEM_MARKER = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=[^ \t])")
 _INTERRUPTING = frozenset({"-", "+", "*", "1.", "1)"})
 _THEMATIC_BREAK = re.compile(r"([-*_])[ \t]*(?:\1[ \t]*){2,}")
 
+# What a reader of Markdown takes for its own at the start of a line of a list
+# item's text, so that it is not shown: the marker of a list in the list, of a
+# heading or a quote, or a line that is a rule.
+_SIGN_AT_START = re.compile(
+    r"""
+    ^ (?P<indent> [ \t]* )
+    (?: (?P<number> [0-9]{1,9} ) (?= [.)] (?: [ \t] | $ ) )
+      | (?= [-+*] (?: [ \t] | $ )
+          | \#{1,6} (?: [ \t] | $ )
+          | >
+          | (?P<rule> [-*_] ) [ \t]* (?: (?P=rule) [ \t]* ){2,} $ )
+    )
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
+# The column where the text of a list item starts, as it is written.
+_ITEM_COLUMN = 2
+
+# A currency as it stands before a figure, or in place of one.
+_CURRENCY = r"""(?:
+    [A-Z]{0,3}+ [$€£¥₹₩] (?= [\s0-9(.,+-] | $ )
+  | (?: USD | EUR | GBP | INR | JPY | CHF | CNY | AUD | CAD | SGD | HKD | NZD
+      | AED | SAR | BDT | PKR | NPR | LKR | ZAR | SEK | NOK | DKK
+      | Rs | Re | Rp | RM | Tk | Nu | kr | zł | Fr | Dh ) (?! [A-Za-z] )
+)"""
+# The same for a line of a paragraph, where a dash or a star before words may
+# well begin an item of a list that layout detection did not name, and is left:
+# before a figure or a currency it is a sign. No part is taken twice.
+_SIGN_OF_PARAGRAPH = re.compile(
+    rf"""
+    ^ (?P<indent> [ \t]*+ )
+    (?= [-+*] [ \t]++ (?: [^\w\s$€£¥₹₩] | [ \t_] )*+ (?: \d | {_CURRENCY} )
+      | \#{{1,6}} (?: [ \t] | $ )
+      | >
+    )
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
+
 # A blank line, or several. The group keeps them when text is split on them.
 _BLANK_LINES = re.compile(r"(\n(?:[ \t]*\n)+)")
 
@@ -322,8 +367,12 @@ def to_markdown(
     ``links``, by element ID and percent-encoded, makes a figure's line a link,
     as to its saved picture (``figure_files``). A result's Markdown has none.
     ``findings`` and ``checks`` are those of the parse: a table that may have
-    lost a column, and a part that came back in another script than the named
-    language's, have a line under them that says so.
+    lost a column, a part that came back in another script than the named
+    language's and one that may be read wrongly have a line under them that says
+    so. A page that may mostly be read wrongly, or in several parts, has one above
+    what is shown of it, or in its place if nothing is, and of such a document it
+    is the first line. With no element given, every page that is found so has its
+    line.
     """
     return write_markdown(elements, links, findings, checks).markdown
 
@@ -550,8 +599,23 @@ def write_markdown(
     language_named = any(check.id == LANGUAGE_CHECK for check in checks)
     of_language = [found for found in findings if found.check == LANGUAGE_CHECK]
     other_script = {found.element for found in of_language if found.element}
+    unsure_listed = any(check.id == UNSURE_CHECK for check in checks)
+    of_unsure = [found for found in findings if found.check == UNSURE_CHECK]
+    unsure = {found.element for found in of_unsure if found.element}
+    # The pages still to have their line, and whether it is of several parts.
+    unsure_pages = {
+        found.page: found.rule == SEVERAL_UNSURE
+        for found in of_unsure
+        if found.page and not found.element
+    }
+    # Where the blocks of each page begin.
+    starts: dict[int, int] = {}
+    # Those of the whole document are above it all.
     if any(found.rule == LATIN_ONLY for found in of_language):
-        blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
+        blocks.append(LATIN_LINE)
+    if any(found.page is None for found in of_unsure):
+        blocks.append(UNSURE_DOCUMENT)
+    elements = tuple(elements)
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
         if is_furniture_picture(element):
@@ -563,10 +627,18 @@ def write_markdown(
             block = _named(block, marks)
             unseen += marks.count
             # A line is looked for in what comes out, so after that.
-            block, changed = defused(block, language_named=language_named)
+            block, changed = defused(
+                block, language_named=language_named, unsure_listed=unsure_listed
+            )
             lookalikes += changed
             if note and block:
-                block = _note(element, block, doubted=element.id in other_script)
+                # A marker says one thing: the script, which says why, if both.
+                state = None
+                if element.id in other_script:
+                    state = SCRIPT_STATE
+                elif element.id in unsure:
+                    state = UNSURE_STATE
+                block = _note(element, block, state)
             if element.type is ElementType.FIGURE:
                 block = _figure(element, block, link)
             # A comment is not seen where the Markdown is rendered, and where no
@@ -574,12 +646,29 @@ def write_markdown(
             if line := print_line(element):
                 block = f"{block}\n\n{line}"
         if block:
+            starts.setdefault(element.page, len(blocks))
+        if block and element.page in unsure_pages:
+            several = unsure_pages.pop(element.page)
+            blocks.append(unsure_page_line(element.page, several=several))
+        if block:
             blocks.append(block)
         if element.id in short:
             blocks.append(column_line(element))
         # A note's marker says it: a line of another kind would be at odds with it.
         if element.id in other_script and not is_note(element):
             blocks.append(script_line(element))
+        if element.id in unsure and not is_note(element):
+            blocks.append(unsure_line(element))
+    # A page of which nothing is shown, as one of page numbers alone, has its
+    # line all the same, before what follows it. Not one that was not asked for.
+    given = {element.page for element in elements}
+    for page, several in sorted(unsure_pages.items()):
+        if elements and page not in given:
+            continue
+        later = (start for other, start in starts.items() if other > page)
+        at = min(later, default=len(blocks))
+        blocks.insert(at, unsure_page_line(page, several=several))
+        starts = {other: start + (start >= at) for other, start in starts.items()}
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
     return Written(
         markdown=markdown,
@@ -698,10 +787,9 @@ def _note_block(note: Element, marks: _Marks) -> str:
     return _plain(one_line(text), marks)
 
 
-def _note(note: Element, block: str, *, doubted: bool) -> str:
+def _note(note: Element, block: str, state: str | None) -> str:
     """The footnote or side text ``note`` in Markdown, ``block`` being what
-    ``_note_block`` gives of it, and ``doubted`` whether it came back in another
-    script than the named language's."""
+    ``_note_block`` gives of it, and ``state`` what a check says of it."""
     kind = SIDE_TEXT if note.layout_label == "aside_text" else FOOTNOTE
     if note.status is ElementStatus.FAILED:
         # The line of print that was not read says it where there is one.
@@ -710,7 +798,6 @@ def _note(note: Element, block: str, *, doubted: bool) -> str:
         return f"{block}\n{note_marker(note, kind, NOTE_NOT_READ)}"
     # A blank line, so that no first line of a block takes the marker into it.
     between = "\n\n" if _is_block(note) else " "
-    state = SCRIPT_STATE if doubted else None
     return f"{note_marker(note, kind, state)}{between}{block}"
 
 
@@ -785,7 +872,7 @@ def _block(element: Element, marks: _Marks) -> str:
             table = _LINE_BREAK_BEFORE_BLANK.sub("", text)
             if is_kept_table(table):
                 return _kept_table(table, marks)
-            return _plain(text, marks)
+            return _signs_shown(_plain(text, marks), _SIGN_OF_PARAGRAPH, 0)
         case ElementType.OTHER, TextFormat.MARKDOWN:
             return _markdown_text(text, marks)
         case ElementType.TITLE, _:
@@ -793,9 +880,39 @@ def _block(element: Element, marks: _Marks) -> str:
         case ElementType.SECTION_HEADING, _:
             return f"## {one_line(_plain(text, marks))}"
         case ElementType.LIST_ITEM, _:
-            return "- " + _plain(text, marks).replace("\n", "\n  ")
-        case _:
+            item = _signs_shown(_plain(text, marks), _SIGN_AT_START, _ITEM_COLUMN)
+            return "- " + item.replace("\n", "\n  ")
+        case _, TextFormat.MARKDOWN:  # What came as Markdown is left as it is.
             return _plain(text, marks)
+        case _:
+            return _signs_shown(_plain(text, marks), _SIGN_OF_PARAGRAPH, 0)
+
+
+def _signs_shown(written: str, signs: re.Pattern[str], column: int) -> str:
+    """``written``, which starts at ``column``, with a backslash before each sign
+    that ``signs`` finds at the start of a line, so that it is shown. Not inside
+    math, where a backslash is LaTeX."""
+    if signs.search(written) is None:
+        return written
+    spans = [
+        found.span()
+        for found in _PIECE.finditer(written)
+        if found["math"] or found["dollar_math"]
+    ]
+    starts = [start for start, _ in spans]
+
+    def escaped(found: re.Match[str]) -> str:
+        before = bisect_right(starts, found.start()) - 1
+        if before >= 0 and found.start() < spans[before][1]:
+            return found[0]
+        reached = column
+        for character in found["indent"]:
+            reached += 4 - reached % 4 if character == "\t" else 1
+        if reached - column > 3:  # It is shown as it is from so far in.
+            return found[0]
+        return f"{found[0]}\\"
+
+    return signs.sub(escaped, written)
 
 
 def one_line(text: str) -> str:

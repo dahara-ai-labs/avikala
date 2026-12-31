@@ -108,6 +108,12 @@ number = 16
 status = "done"
 release = "v0.8.1"
 
+# Added by the owner on 2026-12-30, at the end of track A; 17 is not in the plan
+# yet.
+[[milestone]]
+number = 18
+status = "current"
+
 # After milestone 3 the work runs as two tracks that do not depend on each
 # other, agreed by the owner on 2026-12-23 (issues #64 and #65); milestone 13
 # comes after both.
@@ -118,7 +124,7 @@ after = [13]
 [[tracks.parallel]]
 name = "Track A"
 note = "no GPU"
-milestones = [7, 8, 9, 12, 14, 15, 16]
+milestones = [7, 8, 9, 12, 14, 15, 16, 18]
 
 [[tracks.parallel]]
 name = "Track B"

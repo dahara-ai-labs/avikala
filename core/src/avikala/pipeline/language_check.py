@@ -81,6 +81,12 @@ _MARKUP = re.compile(
 _LONE_GREEK = re.compile(r"(?<![^\W\d_])[\u0370-\u03ff\u1f00-\u1fff](?![^\W\d_])")
 
 
+def without_markup(text: str) -> str:
+    """``text`` without tags, comments and the addresses of links, and with its
+    character references read as what they show."""
+    return html.unescape(_MARKUP.sub(" ", text))
+
+
 def letters_of(element: Element) -> Counter[str]:
     """The letters of what was read of ``element``, by script; none of an element
     that the check does not look at."""
@@ -92,8 +98,8 @@ def letters_of(element: Element) -> Counter[str]:
     ):
         return Counter()
     # Markup is taken out whatever the format says, as the Markdown of a page
-    # read whole holds HTML too; references are then read as what they show.
-    text = html.unescape(_MARKUP.sub(" ", element.text or ""))
+    # read whole holds HTML too.
+    text = without_markup(element.text or "")
     return letters_by_script(_LONE_GREEK.sub(" ", _MATH.sub(" ", text)))
 
 

@@ -34,6 +34,7 @@ nav:
   - The pipeline: pipeline.md
   - Checking the tables: table-check.md
   - Export to Excel, CSV, HTML and Word: export.md
+  - Details of a document: details.md
   - Kubernetes target:
       - kubernetes.md
       - api.md

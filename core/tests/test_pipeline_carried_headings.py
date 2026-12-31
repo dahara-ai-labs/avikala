@@ -10,6 +10,7 @@ import unicodedata
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from io import BytesIO
+from typing import Any
 
 import httpx
 import numpy as np
@@ -63,10 +64,10 @@ from statement_pictures import (
 pytestmark = pytest.mark.anyio
 
 
-def read(table: str, **changes: object) -> RecognisedText:
+def read(table: str, **changes: Any) -> RecognisedText:
     return RecognisedText(
         text=table, text_format=TextFormat.HTML, attempts=1, **changes
-    )  # type: ignore[arg-type]
+    )
 
 
 def merged(body: Sequence[Sequence[str]]) -> str:

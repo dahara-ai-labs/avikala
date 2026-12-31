@@ -469,6 +469,31 @@ It names the table, not the column, as it cannot tell which one is missing.
 
 The code is [`table_columns.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
 
+## A reading the recogniser was unsure of
+
+**This is built and not turned on** ([#311](https://github.com/daharalabs/avikala/issues/311)). Its rule is not confirmed, and no shipped profile asks the engine, so a parse's requests, result and Markdown are as without it.
+
+A recogniser profile with `token_probabilities` asks the engine for the probability of each token it writes (`logprobs`, with `top_logprobs: 1`, the fewest that llama.cpp gives any for). Of each answer a few numbers are kept and no token: how many entries, the mean of their probabilities and of their logarithms, the lowest, and how many are under one half. Every entry counts, spaces, markup and the token that ends the answer among them. The element's `confidence` is not filled.
+
+A part is unsure where the mean probability of its tokens is too low. Figures, pictures and formulas are not judged; a part cut off at the token limit is a failed element. A part that the check of the named language has marked has no second mark.
+
+**What it does not see.** It tells of a part that is lost, not of a wrong letter in one. It does not find a wrong figure in a table, and says little about handwriting in English. No finding is no proof that a part is right.
+
+The check is `unsure_reading`, beside the result and never in an element:
+
+| `rule` | Where | `reason` |
+|---|---|---|
+| `unsure_part` | An element | The reader was not sure of this part. Compare it with the page. |
+| `several_unsure` | A page | The reader was not sure of 11 parts of this page, and only the first 10 are marked. Compare the whole page with what was read. |
+| `mostly_unsure` | A page | The reader was not sure of much of this page. Compare what was read with the page. |
+| `mostly_unsure` | The document | The reader was not sure of much of this document. Compare what was read with the document. |
+
+Each is `doubtful`. A page has one finding and none for its parts where most of its text, by characters, was read unsurely, in at least 3 parts. With more than 10 unsure parts and not most of its text, the first 10 are marked as single parts are, and one finding for the page says how many there are. The document has one and nothing else where most of its text, and of most of its pages, was read unsurely. In the Markdown a part has a line under it (`[Print p1-2 on page 1: may be read wrongly]`, `Table` for a table), a footnote or side text says it in its marker, a page has a line above it (`[Page 1: much of its text may be read wrongly]` or `[Page 1: several of its parts may be read wrongly]`) and the document at its top (`[Text of the whole document: much of it may be read wrongly]`).
+
+Where the check is not listed, or `could_not_run`, nothing is known of the reading: that is not the same as `done` with no finding. It is `could_not_run` where no probabilities came, and `incomplete` where they came for some parts alone, or past 1,000 findings. An engine that gives none, or gives them in another form, fails no parse. One that refuses the question, by 400, 403, 404, 422, 500 or 501, is sent the request once more without it, within the same `--overall-timeout` and the same four attempts; if that fails too, the part fails. Where that has been answered at once twice in one document, the engine is taken to refuse: the rest of the document is not asked, and the check says that it refused.
+
+The code is [`certainty.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/certainty.py) and [`unsure_check.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/unsure_check.py).
+
 ## Figures in the Markdown
 
 A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it. So has a picture of a page's header or footer (`header_image`, `footer_image`): a logo, but also a seal or a signature at the foot of a page. Its line says [where it stands, and nothing of its lettering](#pictures-of-headers-and-footers).
@@ -552,7 +577,7 @@ A page is read by first finding its regions.
 - **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID, the page and, where the marker says something of the note, what:
 
 ```text
-^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread))?\](?: |$)
+^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread|may be read wrongly))?\](?: |$)
 ```
 
 - **A note is one paragraph on one line.** The lines it was read in are joined with a space, so that none of them can turn the marker into a heading or start a list, a quote or a table: a `---`, `##`, `1.`, `-` or `>` that was printed stays text. The element's `text` keeps its lines. A note that is a table, a formula or code stands after its marker, a blank line between.
@@ -720,7 +745,7 @@ The same tables and findings are written to a spreadsheet by [`avikala tables`](
 
 ## What the Markdown is safe against
 
-Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page numbers and [repeated headers and footers](#running-headers-and-footers) are left out, and those that are written are escaped as the body is; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
+Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. In a list item, a sign at the start of a line that a renderer would take for its own, as of `- 5,000`, `+ 12 %`, `1999. A year` or `> 40`, has a backslash before it, so that it is shown. In other text that did not come as Markdown, `>` and a heading's `#` at the start of a line have one, and `-`, `+` and `*` where a figure or a currency follows: `- item` stays an item. Inside math nothing is added. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page numbers and [repeated headers and footers](#running-headers-and-footers) are left out, and those that are written are escaped as the body is; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
 
 **What is not seen is written so that it shows.** Some characters are not seen where text is shown, or change the order in which the text around them is shown, while a program still reads them: control characters other than the tab and the ends of lines, format characters such as those of no width and of the direction of text, and tags. The `markdown` writes each by its number, as `⟨U+202E⟩`, wherever it stands, code and math included. A character reference to one is shown as it is printed: `&rlm;` is written `&amp;rlm;`, or, in math, `& rlm;`; in a code block a reference is shown as written anyway. Between backticks in a paragraph a renderer decodes no reference, so what is shown there is `&amp;rlm;`. In a table that a recogniser answers as HTML, a reference is read as its character before the Markdown is written, so `&rlm;` there comes as `⟨U+200F⟩`. The joiners U+200C and U+200D, which words of Hindi, Bengali and many other languages are written with, stay, as do the signs of Arabic writing that are format characters, the tags that write the flags of England, Scotland and Wales, and U+180E between two Mongolian letters. The marks of direction (U+200E, U+200F, U+061C) are written by number too, in text written from right to left as well. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `unseen_characters_shown`.
 

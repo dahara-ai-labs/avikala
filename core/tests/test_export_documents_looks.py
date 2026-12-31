@@ -78,10 +78,34 @@ def test_figures_and_the_headings_over_them_stand_to_the_right() -> None:
     assert aligned(document) == [[False, False, True]] * 5
 
 
+def test_words_that_close_a_column_of_an_invoice_move_no_figure() -> None:
+    text = table_html(
+        ["Item", "Qty", "Unit price", "Amount"],
+        ["Bolt", "4", "2.50", "10.00"],
+        ["Nut", "10", "0.40", "4.00"],
+        ["Pin", "1", "7.00", "7.00"],
+        ["Cam", "2", "6.00", "12.00"],
+        ["", "", "Subtotal", "33.00"],
+        ["", "", "VAT 20 %", "6.60"],
+        ["", "", "Total", "39.60"],
+        head=1,
+    )
+    page, document = table(text)
+
+    right = re.findall(r'<t[dh][^>]*class="[^"]*figure[^"]*"[^>]*>(.*?)</t[dh]>', page)
+    assert {"Unit price", "2.50", "0.40", "7.00", "6.00"} <= set(right)
+    assert not {"Item", "Subtotal", "VAT 20 %", "Total", "Bolt"} & set(right)
+    stands = aligned(document)
+    assert [row[2] for row in stands] == [True] * 5 + [False] * 3
+    assert [row[0] for row in stands] == [False] * 8
+    assert [row[3] for row in stands] == [True] * 8
+
+
 def test_a_column_that_is_mostly_words_is_not_one_of_figures() -> None:
-    page, document = table(table_html(["7"], ["seven"], ["eight"]))
-    assert 'class="figure' not in page
-    assert aligned(document) == [[False], [False], [False]]
+    page, document = table(table_html(["Count"], ["7"], ["seven"], ["eight"], head=1))
+    # Its figure stands right all the same, and its words and heading left.
+    assert re.findall(r'class="figure[^"]*"[^>]*>(.*?)</t', page) == ["7"]
+    assert aligned(document) == [[False], [True], [False], [False]]
 
 
 def test_a_table_read_from_the_right_is_mirrored() -> None:
