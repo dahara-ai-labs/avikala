@@ -186,33 +186,36 @@
     outline: 0;
   }
 
-  &:focus-visible {
-    outline: 3px solid var(--ink);
-    outline-offset: -1px;
-  }
+  /* Of what is chosen or pointed at: on the screen alone, never on paper. */
+  @media screen {
+    &:focus-visible {
+      outline: 3px solid var(--ink);
+      outline-offset: -1px;
+    }
 
-  &.hover:not(.chosen) {
-    background: var(--hover);
-  }
+    &.hover:not(.chosen) {
+      background: var(--hover);
+    }
 
-  &.chosen {
-    background: none;
-    box-shadow: inset 0 0 0 2px var(--selected);
-  }
+    &.chosen {
+      background: none;
+      box-shadow: inset 0 0 0 2px var(--selected);
+    }
 
-  &.chosen[data-kind="failed"],
-  &.hover[data-kind="failed"] {
-    background: none;
-    box-shadow: none;
-  }
+    &.chosen[data-kind="failed"],
+    &.hover[data-kind="failed"] {
+      background: none;
+      box-shadow: none;
+    }
 
-  &.chosen[data-kind="failed"] .part-failed {
-    outline: 3px solid var(--ink);
-    outline-offset: 2px;
-  }
+    &.chosen[data-kind="failed"] .part-failed {
+      outline: 3px solid var(--ink);
+      outline-offset: 2px;
+    }
 
-  &.chosen[data-kind="failed"]:focus-visible {
-    outline: 0;
+    &.chosen[data-kind="failed"]:focus-visible {
+      outline: 0;
+    }
   }
 
   /* A list item with no mark of its own is given one, beside its text. */
