@@ -166,7 +166,8 @@
     .part.chosen,
     .part.hover,
     .part.chosen .part-failed,
-    table.grid .current {
+    table.grid .current,
+    .page-marks .mark-name {
       box-shadow: none;
       outline: 0;
     }
