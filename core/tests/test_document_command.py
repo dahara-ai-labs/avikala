@@ -212,7 +212,7 @@ def test_a_picture_that_cannot_be_cut_is_said_and_the_file_is_written(
     )
 
     assert not complete
-    assert "content not read" in page.read_text(encoding="utf-8")
+    assert "A picture on page 1 was not read." in page.read_text(encoding="utf-8")
     assert said == [
         "avikala: the pictures are not in the file: the document cannot be opened"
     ]

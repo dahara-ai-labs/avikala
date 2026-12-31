@@ -11,6 +11,14 @@ from xml.etree import ElementTree
 from markdown_it import MarkdownIt
 from PIL import Image
 
+from avikala.pipeline.document_formulas import (
+    Latex,
+    Math,
+    Simple,
+    inline,
+    parse,
+    simple,
+)
 from avikala.result import Result
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -79,6 +87,10 @@ def png(width: int = 40, height: int = 20, colour: str = "red") -> bytes:
     return made.getvalue()
 
 
+# Tags whose text is not counted: a formula set in MathML is compared by
+# nothing but the tests of formulas.
+_UNSEEN = ("head", "style", "title", "math")
+
 # Tags that stand within a word.
 _WITHIN = frozenset({"sup", "sub", "s", "span", "strong", "em", "code"})
 
@@ -93,13 +105,13 @@ class _Text(HTMLParser):
         self._hidden = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in ("head", "style", "title"):
+        if tag in _UNSEEN:
             self._hidden += 1
         if tag not in _WITHIN:
             self.pieces.append(" ")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in ("head", "style", "title"):
+        if tag in _UNSEEN:
             self._hidden -= 1
         if tag not in _WITHIN:
             self.pieces.append(" ")
@@ -127,14 +139,98 @@ def markdown_words(markdown: str) -> list[str]:
 
 
 def without_what_is_said(found: list[str]) -> list[str]:
-    """``found`` without what is said of a part that failed, which a Markdown
-    file says in a comment only."""
+    """``found`` without what a file says and a Markdown file does not: of a
+    part that failed, which it says in a comment only, and of formulas."""
     text = f" {' '.join(found)} "
-    for what in ("A part of", "A table on"):
-        for page in range(1, 10):
-            said = " ".join(words(f"{what} page {page} was not read."))
-            text = text.replace(f" {said} ", " ")
+    lines = [
+        f"{what} page {page} was not read."
+        for what in ("This part of", "This table on")
+        for page in range(1, 10)
+    ]
+    for line in (
+        *lines,
+        "Formulas set in a fixed-width face are LaTeX, as they were read.",
+    ):
+        text = text.replace(f" {' '.join(words(line))} ", " ")
     return text.split()
+
+
+_FIGURE_LINE = re.compile(
+    r"^\[(Figure|Chart|Seal) p\d+-\d+ on page (\d+): ([^\]]+)\]$", re.M
+)
+_OTHER_LINE = re.compile(r"^\[(Print|Table) p\d+-\d+ on page (\d+): ([^\]]+)\]$", re.M)
+_MARKER = re.compile(r"^\[(Footnote|Side text) p\d+-\d+ on page (\d+)([^\]]*)\]", re.M)
+
+_OF_A_FIGURE = {
+    "content not read": "was not read.",
+    "content not read, the text that follows is its lettering": (
+        "was not read. The text that follows is its lettering."
+    ),
+    "content not read, reading it failed": "could not be read.",
+    "content not read, in the header or footer": "was not read.",
+    "content not read, in the header or footer, its lettering is in the result, "
+    "not here": "was not read. Its lettering is in the result, not here.",
+    "content not read, in the header or footer, reading it failed": (
+        "could not be read."
+    ),
+}
+
+
+def as_files_say(markdown: str, *, sets_maths: bool = True) -> str:
+    """``markdown`` with its lines and formulas as an HTML file has them, or
+    without ``sets_maths`` a Word file, with no picture: a line names a page and
+    no ID."""
+
+    def figure(found: re.Match[str]) -> str:
+        kind = {"Figure": "picture"}.get(found[1], found[1].lower())
+        page, state = found[2], found[3]
+        if state == "end of its lettering":
+            return f"End of the {kind}'s lettering."
+        where = "in the header or footer of" if "header" in state else "on"
+        return f"A {kind} {where} page {page} {_OF_A_FIGURE[state]}"
+
+    def other(found: re.Match[str]) -> str:
+        page, state = found[2], found[3]
+        if state == "may have lost a column":
+            return f"The table above, on page {page}, may have lost a column."
+        if state.startswith("in another script"):
+            what = "table" if found[1] == "Table" else "text"
+            return (
+                f"The {what} above, on page {page}, is in another script and may be "
+                "misread."
+            )
+        if state == "not read, in several places":
+            return f"Print in several places on page {page} was not read."
+        return f"Print here on page {page} was not read."
+
+    markdown = _FIGURE_LINE.sub(figure, markdown)
+    markdown = _OTHER_LINE.sub(other, markdown)
+    markdown = _MARKER.sub(lambda f: f"[{f[1]}, page {f[2]}{f[3]}]", markdown)
+
+    def displayed(found: re.Match[str]) -> str:
+        node = parse(found[1].strip())
+        if node is None:
+            return found[1]
+        if sets_maths:
+            return ""  # MathML, which is not counted.
+        pieces = simple(node)
+        written = found[1] if pieces is None else "".join(text for text, _ in pieces)
+        # Now outside its dollars, where a bracket could open a link.
+        return written if pieces is None else written.replace("[", "&#91;")
+
+    markdown = re.sub(r"\$\$(.+?)\$\$", displayed, markdown, flags=re.S)
+    made: list[str] = []
+    for segment in inline(markdown):
+        match segment:
+            case Simple(pieces):
+                made.append("".join(piece for piece, _ in pieces))
+            case Latex(latex):
+                made.append(latex)
+            case Math(_, latex):
+                made.append("" if sets_maths else latex)
+            case _:
+                made.append(getattr(segment, "text", ""))
+    return "".join(made)
 
 
 def parts(document: bytes) -> dict[str, bytes]:

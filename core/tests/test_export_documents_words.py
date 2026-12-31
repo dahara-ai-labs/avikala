@@ -10,6 +10,7 @@ from avikala.pipeline.export_html import to_html
 from avikala.pipeline.markdown import to_markdown
 from avikala.result import Result
 from document_export_support import (
+    as_files_say,
     docx_words,
     element,
     markdown_words,
@@ -28,11 +29,11 @@ def test_the_three_outputs_of_a_golden_result_have_the_same_words(name: str) -> 
     markdown = to_markdown(
         result.elements, findings=result.findings, checks=result.checks
     )
-    expected = markdown_words(markdown)
     html = visible(to_html(result, page_labels=False).decode())
-    assert without_what_is_said(words(html)) == expected
+    assert without_what_is_said(words(html)) == markdown_words(as_files_say(markdown))
     word = docx_words(to_docx(result, page_labels=False))
-    assert without_what_is_said(word) == expected
+    in_word = markdown_words(as_files_say(markdown, sets_maths=False))
+    assert without_what_is_said(word) == in_word
 
 
 def _found(element_id: str | None, rule: str) -> dict[str, object]:
@@ -82,8 +83,8 @@ def test_the_words_are_the_same_where_the_markdown_has_lines_of_its_own() -> Non
     markdown = to_markdown(
         result.elements, findings=result.findings, checks=result.checks
     )
-    expected = markdown_words(markdown)
     html = visible(to_html(result, page_labels=False).decode())
-    assert without_what_is_said(words(html)) == expected
+    assert without_what_is_said(words(html)) == markdown_words(as_files_say(markdown))
     word = docx_words(to_docx(result, page_labels=False))
-    assert without_what_is_said(word) == expected
+    in_word = markdown_words(as_files_say(markdown, sets_maths=False))
+    assert without_what_is_said(word) == in_word

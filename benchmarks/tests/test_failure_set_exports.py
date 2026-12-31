@@ -8,6 +8,7 @@ from avikala.pipeline.export_html import to_html
 from avikala.pipeline.markdown import to_markdown
 from avikala_bench.failures.cases import CASES
 from document_export_support import (
+    as_files_say,
     docx_words,
     markdown_words,
     visible,
@@ -20,8 +21,9 @@ from failure_set_support import result
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_three_outputs_of_a_case_have_the_same_words(name: str) -> None:
     read = result(name)
-    expected = markdown_words(to_markdown(read.elements))
+    markdown = to_markdown(read.elements)
     html = words(visible(to_html(read, page_labels=False).decode()))
-    assert without_what_is_said(html) == expected
+    assert without_what_is_said(html) == markdown_words(as_files_say(markdown))
     word = docx_words(to_docx(read, page_labels=False))
-    assert without_what_is_said(word) == expected
+    in_word = markdown_words(as_files_say(markdown, sets_maths=False))
+    assert without_what_is_said(word) == in_word
