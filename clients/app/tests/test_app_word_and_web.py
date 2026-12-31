@@ -103,8 +103,15 @@ def test_the_files_say_at_their_top_what_the_markdown_says(tmp_path: Path) -> No
     for kind, one in made.items():
         said = _words(kind, one.body)
         for line in lines:
-            assert line.replace("\\", "") in said, (kind, line)
+            # But that a part is named by what it is, not by its identifier.
+            named = line.replace("\\", "").replace("part p1-2", "paragraph")
+            assert named in said, (kind, named)
         assert "This part of page 1 was not read." in said
+
+
+def words_of_both(app: Running) -> dict[str, str]:
+    """The words of the Word file and of the web page of the opened document."""
+    return {kind: _words(kind, one.body) for kind, one in _both(app).items()}
 
 
 def _save(app: Running, *entries: dict[str, Any]) -> None:

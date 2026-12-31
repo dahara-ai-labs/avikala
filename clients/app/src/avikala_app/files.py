@@ -24,7 +24,7 @@ import json
 import re
 import unicodedata
 import zipfile
-from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -76,6 +76,7 @@ from avikala_app.content import (
 )
 from avikala_app.findings import COUNTED
 from avikala_app.language import with_language
+from avikala_app.placed import Places
 from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
     Block,
@@ -806,7 +807,7 @@ def _at(finding: Finding, elements: Mapping[str, Element]) -> str:
 
 
 def _listed(
-    found: Sequence[corrected.Standing], elements: Mapping[str, Element], more: str
+    found: Sequence[corrected.Standing], named: Callable[[Finding], str], more: str
 ) -> list[str]:
     """One line for each of ``found`` with its place and reason, up to a number,
     and the rest counted."""
@@ -818,7 +819,7 @@ def _listed(
                 said = f"Found after your changes. {said}"
         else:
             said = _ANSWERED[one.state]
-        place = _at(one.finding, elements)
+        place = named(one.finding)
         made.append(f"{said}, {place}: {one.finding.reason}")
     if (rest := len(found) - _ANSWERS_WRITTEN) > 0:
         made.append(f"And {rest:,} more {more}.")
@@ -853,11 +854,11 @@ def _said(
     elements: Sequence[Element],
     *,
     as_read: bool,
+    named: Callable[[Finding], str],
     pictures: str | None = None,
 ) -> _Said:
-    """What a file of ``elements`` says; ``pictures`` is what is to be said of
-    pictures that are not in it."""
-    by_id = {one.id: one for one in elements}
+    """What a file of ``elements`` says, each mark's place as ``named`` says it;
+    ``pictures`` is what is to be said of pictures that are not in it."""
     standing = _as_written(taken, as_read=as_read)
     # The most pressing first.
     still = sorted(
@@ -866,8 +867,8 @@ def _said(
     )
     done = [one for one in standing if one.state != "open"]
     top = [*_notes(taken, as_read=as_read), *filter(None, [pictures])]
-    top += _listed(still, by_id, "places still marked")
-    top += _listed(done, by_id, "places that you answered")
+    top += _listed(still, named, "places still marked")
+    top += _listed(done, named, "places that you answered")
     typed = {
         one.id
         for one in taken.result.elements
@@ -887,7 +888,15 @@ def markdown(
     itself. A part that was not read is said in its place, and what a person
     answered of a finding is said at its line and at the top."""
     elements = _elements(taken, as_read=as_read)
-    said = _said(taken, elements, as_read=as_read, pictures=said_of_pictures)
+    # The Markdown, which programs read too, names parts by their identifiers.
+    by_id = {one.id: one for one in elements}
+    said = _said(
+        taken,
+        elements,
+        as_read=as_read,
+        named=lambda finding: _at(finding, by_id),
+        pictures=said_of_pictures,
+    )
     body = _body(elements, taken.result, said.done, said.typed, links)
     head = [f"> {_paragraph(line)}" for line in said.top]
     text = "\n>\n".join(head) + "\n\n" + body + "\n"
@@ -924,7 +933,10 @@ def document(
             unread = _unread(taken.asked)
             cut = taken_pictures.cut(source, taken.result, elements, unread=unread)
             of_pictures = _left_out(cut)
-    said = _said(taken, elements, as_read=as_read, pictures=of_pictures)
+    places = Places(elements)
+    said = _said(
+        taken, elements, as_read=as_read, named=places.of, pictures=of_pictures
+    )
     after: dict[str, list[str]] = {key: [_TYPED] for key in said.typed}
     for key, answer in _answered_by(said.done).items():
         after.setdefault(key, []).append(answer)
