@@ -588,6 +588,7 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 | Use the command, its options and exit codes | [The pipeline](docs/pipeline.md) |
 | Take a document as HTML or Word, or its tables to Excel or CSV, and check their sums | [Export](docs/export.md), [checking tables](docs/table-check.md) |
 | List the dates and the numbers with a check digit that a result states; a date can be somebody's birth date where nothing near it says so | [Details of a document](docs/details.md) (`avikala details`, from the next release) |
+| Say what kind of document a result is of, to sort documents: an answer helps to sort and proves nothing | [The kind of a document](docs/pipeline.md#the-kind-of-a-document) (`avikala kind`, from the next release) |
 | Connect an assistant | [The MCP tool](docs/mcp.md) |
 | Use it from LangChain | [The LangChain loader](docs/langchain.md) |
 | Run the service | [Kubernetes](docs/kubernetes.md), [API](docs/api.md), [worker](docs/worker.md), [job store](docs/job-store.md), [Modal](docs/modal.md) |
