@@ -59,3 +59,20 @@ def test_every_page_of_the_text_is_printed_by_day_and_nothing_else(
         )
     assert tab.errors == []
     assert tab.violations() == []
+
+
+def test_a_page_s_mark_at_hand_has_no_outline_on_paper(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    pages: list[Any] = [([paragraph("p1-0", 0)], [finding("f1", "doubtful", 1)])]
+    tab = open_tab()
+    with running(samples=recording(tmp_path, pages)) as app:
+        page = open_document(tab, app, "written")
+        page.keyboard.press("j")
+        mark = page.locator(".page-marks .mark-name")
+        expect(mark).to_have_attribute("aria-current", "true")
+        expect(mark).not_to_have_css("outline-style", "none")
+
+        page.emulate_media(media="print")
+        expect(mark).to_have_css("outline-style", "none")
+    assert tab.errors == []
