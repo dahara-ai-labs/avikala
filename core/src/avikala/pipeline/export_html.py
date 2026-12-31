@@ -34,6 +34,8 @@ body { margin: 0; background: var(--paper); color: var(--ink);
 main { max-width: 54rem; margin: 0 auto; padding: 2rem 1.25rem; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.3; margin: 1.6em 0 .6em; }
 p, ul, ol { margin: 0 0 .9em; }
+/* On both sides: the bullet of an item read from the right stands at its right. */
+ul, ol { padding: 0 2.5em; }
 li.l1 { margin-inline-start: 1.5em; }
 li.l2 { margin-inline-start: 3em; }
 li.l3 { margin-inline-start: 4.5em; }

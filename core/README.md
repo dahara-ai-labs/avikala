@@ -9,6 +9,7 @@ This is early software, before version 1.0: the command line, the settings and t
 - The document's **Markdown**.
 - A **result** in JSON that follows a versioned schema: each element with its type, page, bounding box, place in the reading order and status.
 - The tables as an Excel file or as CSV files.
+- The whole document as one HTML file or a Word file (`--html`, `--docx`).
 - A region that could not be read is marked as failed. It is never passed off as an empty success.
 
 ## Read a file

@@ -9,7 +9,7 @@ The [repository](https://github.com/daharalabs/avikala) holds the code, the [sta
 | To | Read |
 |---|---|
 | Parse a document from the command line | [The pipeline and `avikala parse`](pipeline.md) |
-| Put the tables into a spreadsheet | [Tables to Excel and CSV](export.md) |
+| Put the tables into a spreadsheet, or take the document as HTML or Word | [Export](export.md) |
 | Follow the Kubernetes target | [The Kubernetes target](kubernetes.md), [the API](api.md), [the worker](worker.md) and [the job store](job-store.md) |
 | Run engines on Modal | [Running on Modal](modal.md) |
 | Let an agent parse a local file | [The MCP tool](mcp.md) |
