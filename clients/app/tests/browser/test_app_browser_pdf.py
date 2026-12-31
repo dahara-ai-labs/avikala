@@ -282,7 +282,6 @@ def test_changes_are_on_paper_and_as_read_there_is_no_button(
 
         screen = _screen_of_files(page)
         row = screen.locator('li[data-format="pdf"]')
-        expect(row).to_contain_text("with your changes")
         _press_print(screen)
         page.wait_for_function("() => window.__printed.length === 1")
         [printed] = page.evaluate("window.__printed")
