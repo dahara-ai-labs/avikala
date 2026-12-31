@@ -88,9 +88,6 @@ TOO_LARGE = "This table is too large to lay out as a table. Its text follows."
 
 LATEX_SAID = "Formulas set in a fixed-width face are LaTeX, as they were read."
 
-# A column is one of figures where more of its cells than this are figures, as
-# the app has it (C310).
-_MOSTLY = 0.6
 _LONGEST_FIGURE = 40
 # The mark of a credit or a debit, which stands with a figure.
 _CREDIT = re.compile(r"\s?(?:CR|DR|Cr|Dr)$")
@@ -175,8 +172,8 @@ class Grid:
     from them into the rows below."""
 
     figures: frozenset[tuple[int, int]]
-    """The cells, by row and column, that are set to the right: the figures of
-    a column of figures, and what stands over them."""
+    """The cells, by row and column, that are set to the right: every figure,
+    and the heading of a column that is mostly figures."""
 
     right_to_left: bool
     """Whether most of its words are read from the right."""
@@ -891,29 +888,33 @@ def is_figure(cell: Cell) -> bool:
 
 
 def _figures(table: Table, head: int) -> frozenset[tuple[int, int]]:
-    """The cells of ``table`` that stand to the right: of each column most of
-    whose cells are figures, those figures, its headings and its empty cells. A
-    cell of several columns goes with its last."""
+    """The cells of ``table`` that stand to the right. A cell of its body says
+    for itself: a figure does, and a word does not, so that the words that close
+    a column, as ``Total``, move none of its figures. A heading does where more
+    than half of the filled cells below it are figures. A cell of several columns
+    goes with its last."""
     counted: dict[int, list[bool]] = {}
-    figures = {(one.row, one.column): is_figure(one) for one in table.cells}
+    right: set[tuple[int, int]] = set()
+    headings: list[Cell] = []
     for cell in table.cells:
-        if cell.row >= head and not cell.header and cell.text:
+        if cell.row < head:
+            headings.append(cell)
+            continue
+        figure = is_figure(cell)
+        if figure:
+            right.add((cell.row, cell.column))
+        if cell.text and not cell.header:
             column = cell.column + cell.column_span - 1
-            counted.setdefault(column, []).append(figures[cell.row, cell.column])
+            counted.setdefault(column, []).append(figure)
     columns = {
-        column for column, found in counted.items() if sum(found) > _MOSTLY * len(found)
+        column for column, found in counted.items() if 2 * sum(found) > len(found)
     }
-    return frozenset(
+    right |= {
         (cell.row, cell.column)
-        for cell in table.cells
+        for cell in headings
         if cell.column + cell.column_span - 1 in columns
-        and (
-            cell.row < head
-            or cell.header
-            or not cell.text
-            or figures[cell.row, cell.column]
-        )
-    )
+    }
+    return frozenset(right)
 
 
 def _reads_from_right(table: Table) -> bool:
