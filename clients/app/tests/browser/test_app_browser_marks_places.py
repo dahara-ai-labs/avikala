@@ -513,36 +513,260 @@ def test_the_marked_row_is_in_the_panel_s_picture_whatever_the_width(
     _clean(tab)
 
 
-def test_on_a_phone_both_halves_of_a_wide_table_show_the_marked_row(
-    open_tab: Open, tmp_path: Path
+@pytest.mark.parametrize(("column", "half"), [(1, "left"), (3, "right")])
+def test_on_a_phone_the_half_of_a_wide_table_with_the_named_cell_is_shown(
+    open_tab: Open, tmp_path: Path, column: int, half: str
 ) -> None:
     # Three rows are a little taller than a half: as of a real statement.
     element = _grid("p1-0", 12, 3, {}, headers=1, box=(0.05, 0.1, 0.95, 0.38))
     place: dict[str, Any] = {"element": "p1-0", "block": 1, "rows": [9]}
+    place["columns"] = [column]
     samples = recording(tmp_path, [([element], [finding("f0", "doubtful", **place)])])
     tab = open_tab(width=390, height=844)
     with running(samples=samples) as app:
         page = _open(tab, app)
         page.locator(".part").first.wait_for()
         page.keyboard.press("j")
-        expect(page.locator(".dock .peek .half.right img")).to_be_visible()
-        # Each half shows the row, and the two show the two sides of the table.
+        expect(page.locator(f".dock .peek .half.{half} img")).to_be_visible()
+        expect(page.locator(".dock .peek .half:visible")).to_have_count(1)
+        # It shows the row, and its own side of the table.
         _until(
             page,
             """() => {
-          const halves = [...document.querySelectorAll(".dock .peek .half")];
-          const crops = halves.map((half) =>
-            half.querySelector(".crop").getBoundingClientRect());
-          const seen = halves.every((half, at) => {
-            const held = half.getBoundingClientRect();
-            const line = crops[at].height / 12;
-            const top = crops[at].top + 8 * line;
-            return top >= held.top - 1 && top + line <= held.bottom + 1;
-          });
-          return seen && crops[0].left - crops[1].left > 100
-            && crops[0].width > halves[0].getBoundingClientRect().width * 1.5;
+          const half = [...document.querySelectorAll(".dock .peek .half")]
+            .find((one) => one.getBoundingClientRect().height > 0);
+          const held = half.getBoundingClientRect();
+          const crop = half.querySelector(".crop").getBoundingClientRect();
+          const line = crop.height / 12;
+          const top = crop.top + 8 * line;
+          const side = half.classList.contains("left")
+            ? Math.abs(crop.left - held.left)
+            : Math.abs(crop.right - held.right);
+          return top >= held.top - 1 && top + line <= held.bottom + 1
+            && side < 20 && crop.width > held.width * 1.5;
         }""",
         )
+    _clean(tab)
+
+
+# Of each half of the enlarged picture that is shown: whether the line of ``row`` (of
+# ``rows``) is in it and above the buttons, and how far its two sides are from those
+# of the picture.
+_HALVES = """([row, rows]) => {
+  const foot = document.querySelector(".dock .foot").getBoundingClientRect().top;
+  return [...document.querySelectorAll(".dock .peek .half")]
+    .filter((half) => half.getBoundingClientRect().height > 0)
+    .map((half) => {
+      const held = half.getBoundingClientRect();
+      const crop = half.querySelector(".crop").getBoundingClientRect();
+      const line = crop.height / rows;
+      const top = crop.top + (row - 1) * line;
+      return {
+        seen: top >= held.top - 1 && top + line <= Math.min(held.bottom, foot) + 1,
+        left: Math.abs(crop.left - held.left), right: Math.abs(crop.right - held.right),
+      };
+    });
+}"""
+
+
+def _both_halves(page: Page, row: int, rows: int) -> None:
+    """The row's line is seen from its name to its last figure."""
+    _until(
+        page,
+        f"(at) => {{ const halves = ({_HALVES})(at); return halves.length === 2"
+        " && halves.every((one) => one.seen) && halves[0].left < 20"
+        " && halves[1].right < 20; }",
+        [row, rows],
+    )
+
+
+# A low phone has no room for the picture until something is typed from it.
+@pytest.mark.parametrize(("height", "before"), [(844, 1), (667, 0)])
+def test_on_a_phone_all_of_the_row_is_shown_while_it_is_typed_or_is_missing(
+    open_tab: Open, height: int, before: int
+) -> None:
+    """A row is typed from the picture: its date and its words too."""
+    tab = open_tab(width=390, height=height)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement")
+        expect(page.locator(".dock h2")).to_contain_text("need a look")
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
+        halves = page.locator(".dock .peek .half:visible")
+        expect(halves).to_have_count(before)
+
+        # A cell is typed in.
+        page.keyboard.press("e")
+        expect(halves).to_have_count(2)
+        page.keyboard.press("Escape")
+        expect(halves).to_have_count(before)
+
+        # The mark of a row that is missing, and the row that is typed for it.
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _both_halves(page, 7, 22)
+        page.keyboard.press("e")
+        expect(page.get_by_role("textbox").first).to_be_focused()
+        _both_halves(page, 7, 22)
+        _until(
+            page,
+            """() => {
+          const field = document.activeElement.getBoundingClientRect();
+          const pane = document.querySelector(".texts").getBoundingClientRect();
+          return field.top >= pane.top && field.bottom <= pane.bottom;
+        }""",
+        )
+    _clean(tab)
+
+
+# How much of the line that is at hand, the one being typed or else the marked one, is
+# covered: above by the headings, and below by the panel, or by the edge of the frame
+# that a long and wide table scrolls in. Nothing once it stands still.
+_COVERED = """() => {
+  const texts = document.querySelector(".texts");
+  const cell = texts.querySelector(".edit")
+    ?? texts.querySelector("[data-column][aria-current='true']")
+    ?? texts.querySelector(".part.chosen");
+  const line = (cell.closest("tr") ?? cell).getBoundingClientRect();
+  const pane = texts.getBoundingClientRect();
+  const head = cell.closest(".frame.held")?.querySelector("thead");
+  const over = Math.max(pane.top, head?.getBoundingClientRect().bottom ?? 0);
+  const frame = cell.closest(".frame.tall")?.getBoundingClientRect();
+  const under = Math.min(document.querySelector(".dock").getBoundingClientRect().top,
+    frame?.bottom ?? Infinity);
+  return [Math.max(0, over - line.top), Math.max(0, line.bottom - under)];
+}"""
+
+
+def _line_is_whole(page: Page) -> None:
+    """All of it is in sight, and stays so while the panel still grows, as its
+    pictures come."""
+    stood = 0
+    covered: list[float] = []
+    for _ in range(120):
+        covered = page.evaluate(_COVERED)
+        stood = stood + 1 if max(covered) <= 1 else 0
+        if stood >= 12:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"covered above and below: {covered}")
+
+
+_ROOMS = [(1280, 800), (1280, 720), (1440, 900), (1100, 760), (1440, 640), (390, 844)]
+
+
+@pytest.mark.parametrize(("width", "height"), _ROOMS)
+def test_the_marked_line_is_whole_above_the_panel_at_every_mark(
+    open_tab: Open, width: int, height: int
+) -> None:
+    tab = open_tab(width=width, height=height)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement")
+        expect(page.locator(".dock h2")).to_contain_text("need a look")
+        for at in range(1, 5):
+            page.keyboard.press("j")
+            expect(page.locator(".dock .walk .at")).to_have_text(f"{at} of 4")
+            _line_is_whole(page)
+    _clean(tab)
+
+
+@pytest.mark.parametrize(("width", "height"), _ROOMS)
+def test_the_line_of_a_link_s_mark_is_whole_above_the_panel(
+    open_tab: Open, width: int, height: int
+) -> None:
+    tab = open_tab(width=width, height=height)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=2.1")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _line_is_whole(page)
+        page.keyboard.press("e")
+        expect(page.get_by_role("textbox").first).to_be_focused()
+        _line_is_whole(page)
+    _clean(tab)
+
+
+@pytest.mark.parametrize("height", [1000, 900, 800, 760])
+def test_a_line_three_lines_high_is_whole_above_a_panel_with_much_to_say(
+    open_tab: Open, tmp_path: Path, height: int
+) -> None:
+    made = _grid("p1-0", 24, 3, {}, headers=1, box=(0.05, 0.1, 0.95, 0.9))
+    for cell in made["blocks"][0]["table"]["cells"]:
+        if cell["column"] == 2 and cell["row"] > 1:
+            cell["text"] = "A payment to one with a very long name, for much. " * 3
+    marks = [
+        finding(f"f{row}", "doubtful", element="p1-0", block=1, rows=[row], columns=[3])
+        for row in (5, 13, 24)
+    ]
+    for mark in marks:
+        mark["reason"] = "The figures of this line do not agree with one another. " * 3
+    tab = open_tab(width=1280, height=height)
+    with running(samples=recording(tmp_path, [([made], marks)])) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        for at in range(1, 4):
+            page.keyboard.press("j")
+            expect(page.locator(".dock .walk .at")).to_have_text(f"{at} of 3")
+            _line_is_whole(page)
+    _clean(tab)
+
+
+def test_what_a_person_scrolled_away_from_is_not_brought_back(open_tab: Open) -> None:
+    """As the panel changes its height the line is kept where it was in sight."""
+    tab = open_tab(width=1280, height=800)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=2.1")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _line_is_whole(page)
+        page.locator(".texts").hover()
+        for _ in range(12):
+            page.mouse.wheel(0, -400)
+        _until(page, "() => document.querySelector('.texts').scrollTop === 0")
+        # As a longer word in the panel would.
+        page.evaluate(
+            "document.querySelector('.dock .reason').style.paddingBottom = '40px'"
+        )
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.querySelector('.texts').scrollTop") == 0
+
+
+@pytest.mark.parametrize(
+    "jump",
+    [
+        # To the document's first page, as a search in the page or a screen reader.
+        "document.querySelector('.texts .page').scrollIntoView()",
+        # Within the table's own frame.
+        "document.querySelector('.texts .frame.tall tbody tr').scrollIntoView()",
+    ],
+)
+def test_a_jump_away_from_the_line_by_other_means_is_not_taken_back(
+    open_tab: Open, jump: str
+) -> None:
+    """Neither wheel nor key nor bar says that a person went there."""
+    tab = open_tab(width=1280, height=800)
+    with running() as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=2.1")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        _line_is_whole(page)
+        page.evaluate(jump)
+        page.wait_for_timeout(200)
+        where = """() => [".texts", ".texts .frame.tall:has([aria-current])"]
+          .map((one) => document.querySelector(one).scrollTop)"""
+        stood = page.evaluate(where)
+        assert max(page.evaluate(_COVERED)) > 1, "the jump led nowhere"
+        page.evaluate(
+            "document.querySelector('.dock .reason').style.paddingBottom = '40px'"
+        )
+        page.wait_for_timeout(300)
+        assert page.evaluate(where) == stood
+        # The next step takes the line up again.
+        page.keyboard.press("k")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
+        _line_is_whole(page)
     _clean(tab)
 
 

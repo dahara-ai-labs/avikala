@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import expect
+from playwright.sync_api import Page, expect
 
 from avikala.local import engine as local_engine
 from avikala.local.engine import Local
@@ -108,8 +108,78 @@ _STATES = {
     "stopped": "Stopped.",
 }
 _SIZES = {1440: 900, 1024: 768, 390: 844}
-# tokens.css's --panel, the page's ground.
-_PANEL = {"light": "rgb(255, 255, 255)", "dark": "rgb(27, 27, 27)"}
+# Of tokens.css's --room, the page's ground, in the theme that is meant, and of its
+# text: what each is, and how far apart in contrast. A probe of its own is asked, so
+# that the theme that the page is in does not answer for the one that is meant.
+_GROUND = """(theme) => {
+  const probe = document.createElement("div");
+  probe.className = "probe";
+  document.body.append(probe);
+  const of = (token) => {
+    probe.style.colorScheme = theme;
+    probe.style.color = `var(${token})`;
+    return getComputedStyle(probe).color;
+  };
+  const light = (colour) => {
+    const parts = colour.match(/[\\d.]+/g).slice(0, 3).map((part) => part / 255);
+    const [r, g, b] = parts.map((c) =>
+      c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [room, ink] = [of("--room"), of("--ink")];
+  probe.remove();
+  const [low, high] = [light(room), light(ink)].sort((a, b) => a - b);
+  return {
+    room, contrast: (high + 0.05) / (low + 0.05), dark: light(room) < light(ink),
+    shown: getComputedStyle(document.body).backgroundColor,
+  };
+}"""
+
+
+# The surfaces and the ink of tokens.css, held here once: elsewhere a colour is held
+# by its token's name and its contrast, and a wrong value would pass there.
+_VALUES = {
+    "--room": ("rgb(225, 228, 231)", "rgb(22, 22, 23)"),
+    "--room-at-mark": ("rgb(210, 214, 218)", "rgb(14, 14, 15)"),
+    "--room-deep": ("rgb(210, 214, 218)", "rgb(32, 32, 34)"),
+    "--sheet": ("rgb(255, 255, 255)", "rgb(35, 35, 37)"),
+    "--ink": ("rgb(22, 23, 24)", "rgb(243, 243, 243)"),
+    "--failed": ("rgb(22, 23, 24)", "rgb(243, 243, 243)"),
+    "--doubtful": ("rgb(107, 79, 0)", "rgb(255, 214, 10)"),
+    "--sums": ("rgb(174, 32, 8)", "rgb(255, 122, 99)"),
+    "--unjudged": ("rgb(79, 83, 88)", "rgb(189, 189, 192)"),
+    "--corrected": ("rgb(27, 63, 224)", "rgb(163, 180, 255)"),
+}
+
+
+def test_the_tokens_have_the_values_that_were_chosen(open_tab: Open) -> None:
+    tab = open_tab()
+    with running() as app:
+        _open(tab, app)
+        found = tab.page.evaluate(
+            """(tokens) => {
+          const probe = document.createElement("div");
+          document.body.append(probe);
+          return Object.fromEntries(tokens.map((token) => {
+            probe.style.color = `var(${token})`;
+            return [token, ["light", "dark"].map((theme) => {
+              probe.style.colorScheme = theme;
+              return getComputedStyle(probe).color;
+            })];
+          }));
+        }""",
+            list(_VALUES),
+        )
+    assert {token: tuple(both) for token, both in found.items()} == _VALUES
+
+
+def _is_in(page: Page, theme: str) -> None:
+    """The page stands on this theme's ground, whose text has all the contrast that
+    a page's text is to have."""
+    ground = page.evaluate(_GROUND, theme)
+    assert ground["shown"] == ground["room"]
+    assert ground["dark"] == (theme == "dark")
+    assert ground["contrast"] >= 7
 
 
 @pytest.mark.parametrize("state", _STATES)
@@ -165,8 +235,7 @@ def _look(tab: Tab, browser_name: str, state: str) -> None:
                 tab,
                 RESULTS / "screenshots" / browser_name / f"{state}-{theme}-{width}.png",
             )
-        ground = page.evaluate("getComputedStyle(document.body).backgroundColor")
-        assert ground == _PANEL[theme]
+        _is_in(page, theme)
     # And at the narrowest width that has to work (DESIGN.md).
     page.set_viewport_size({"width": 320, "height": 640})
     assert page.evaluate(
@@ -264,8 +333,7 @@ def test_the_theme_follows_the_system_until_it_is_switched(
         _open(tab, app)
         page = tab.page
         expect(page.get_by_role("status")).to_have_text(HERE)
-        ground = "getComputedStyle(document.body).backgroundColor"
-        assert page.evaluate(ground) == "rgb(27, 27, 27)"
+        _is_in(page, "dark")
 
         # By keyboard: the switch is the first thing to reach, and shows it. Safari
         # reaches a button with Option and Tab unless set otherwise.
@@ -275,11 +343,11 @@ def test_the_theme_follows_the_system_until_it_is_switched(
         assert light.evaluate("node => getComputedStyle(node).outlineStyle") == "solid"
         page.keyboard.press("Enter")
 
-        assert page.evaluate(ground) == "rgb(255, 255, 255)"
+        _is_in(page, "light")
         expect(page.get_by_role("button", name="Dark")).to_be_focused()
         page.reload()
         expect(page.get_by_role("button", name="Dark")).to_be_visible()
-        assert page.evaluate(ground) == "rgb(255, 255, 255)"
+        _is_in(page, "light")
 
 
 def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:
@@ -331,3 +399,91 @@ def test_the_command_to_set_up_an_engine_can_be_copied(
         copied = tab.page.evaluate("navigator.clipboard.readText()")
 
     assert copied == "uv run avikala setup"
+
+
+# What has the focus, if it is a box and nothing that can be pressed or typed in, or
+# if nothing shows that it has it.
+_IDLE_STOP = """() => {
+  const held = document.activeElement;
+  if (!held || held === document.body || held === document.documentElement) return null;
+  const at = `${held.localName} ${held.className}`;
+  if (!held.matches("a, button, input, textarea, [tabindex]")) return `a box: ${at}`;
+  if (getComputedStyle(held).outlineStyle === "none") return `not shown: ${at}`;
+  return null;
+}"""
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1440, 600), (390, 844)])
+def test_every_stop_of_the_start_page_is_one_to_do_something_at(
+    open_tab: Open, browser_name: str, size: tuple[int, int]
+) -> None:
+    """A box that scrolls is a stop in some browsers, one without a name."""
+    tab = open_tab(width=size[0], height=size[1])
+    with running(EngineAddress(nothing_listens())) as app:
+        _open(tab, app)
+        page = tab.page
+        last = page.get_by_role("region", name="Samples").get_by_role("link").last
+        expect(last).to_be_attached()
+        # The page is longer than the window, which scrolls it.
+        assert page.evaluate("document.documentElement.scrollHeight > innerHeight")
+        reached: list[str] = []
+        for _ in range(20):
+            page.keyboard.press("Alt+Tab" if browser_name == "webkit" else "Tab")
+            assert page.evaluate(_IDLE_STOP) is None
+            reached.append(page.evaluate("document.activeElement.localName"))
+            if last.evaluate("node => node === document.activeElement"):
+                break
+        assert reached[0] == "button"
+        expect(last).to_be_focused()
+        expect(last).to_be_in_viewport()
+    assert tab.errors == []
+
+
+def test_a_button_pressed_at_its_rim_is_pressed(open_tab: Open) -> None:
+    """One that drew back from under the pointer while it is held would lose it."""
+    tab = open_tab()
+    with listening(200) as engine, running(EngineAddress(engine.url)) as app:
+        _open(tab, app)
+        page = tab.page
+        choose = page.get_by_role("button", name="Dark")
+        box = choose.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + 0.4, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.wait_for_timeout(250)
+        assert choose.bounding_box() == box
+        page.mouse.up()
+        expect(page.get_by_role("button", name="Light")).to_be_visible()
+    assert tab.errors == []
+
+
+@pytest.mark.parametrize("size", [(1440, 600), (1100, 500), (390, 700)])
+def test_what_is_gone_to_backwards_is_clear_of_the_masthead(
+    open_tab: Open, browser_name: str, size: tuple[int, int]
+) -> None:
+    tab = open_tab(width=size[0], height=size[1])
+    with running(EngineAddress(nothing_listens())) as app:
+        _open(tab, app)
+        page = tab.page
+        links = page.get_by_role("region", name="Samples").get_by_role("link")
+        expect(links).to_have_count(5)
+        page.wait_for_load_state("networkidle")
+        links.last.focus()
+        page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+        for _ in range(5):
+            page.keyboard.press(
+                "Alt+Shift+Tab" if browser_name == "webkit" else "Shift+Tab"
+            )
+            page.wait_for_timeout(100)
+            over = page.evaluate(
+                """() => {
+              const held = document.activeElement;
+              if (held.closest(".masthead")) return 0;
+              const bar = document.querySelector(".masthead").getBoundingClientRect();
+              const at = held.getBoundingClientRect();
+              // One that is higher than the room below the bar cannot be all there.
+              return at.height > innerHeight - bar.bottom ? 0 : bar.bottom - at.top;
+            }"""
+            )
+            assert over <= 0, f"{over} px of it are under the masthead"
+    assert tab.errors == []

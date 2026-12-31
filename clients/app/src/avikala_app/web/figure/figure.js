@@ -30,7 +30,7 @@ function asked(event, how, element) {
  * @param {Part} element @param {number} page
  * @param {Place} place
  */
-function ways(element, page, { picture, reached, told }) {
+export function ways(element, page, { picture, reached, told }) {
   const said = told?.said;
   // A button keeps the room of the longest it says, so that no other moves.
   /** @param {"save" | "copy"} how @param {string} word @param {string} [after] */

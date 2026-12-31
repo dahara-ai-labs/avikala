@@ -30,6 +30,7 @@ from browser.viewer_support import (
     NODES,
     assert_no_finding_of_axe,
     deleting,
+    in_menu,
     open_document,
     screenshots,
     shoot,
@@ -343,7 +344,11 @@ def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
         else:
             page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{where}")
             name = "Delete"
-        page.get_by_role("button", name=name, exact=True).first.click()
+        if where == "&view=one":
+            # It opens at the mark, where Delete is behind the dots.
+            in_menu(page, name).click()
+        else:
+            page.get_by_role("button", name=name, exact=True).first.click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("button", name=re.compile("^Delete")).click()
         said = page.get_by_role("status").filter(has_text="Deleting…")
@@ -1414,7 +1419,8 @@ def test_a_reading_that_ends_in_one_at_a_time_offers_its_marks(
         expect(page.locator(".announcer")).to_have_text("")
         page.keyboard.press("j")
         expect(one.locator(".why")).to_contain_text("could not be read")
-        expect(one.get_by_role("button", name="Read it again")).to_be_visible()
+        # At a mark they are behind the dots above.
+        expect(in_menu(page, "Read it again")).to_be_visible()
     assert tab.errors == []
 
 
@@ -1480,7 +1486,7 @@ def test_a_mark_of_the_old_reading_is_let_go_when_it_is_read_again(
         one = page.locator(".one-view")
         expect(one.locator(".why")).to_contain_text("could not be read")
 
-        one.get_by_role("button", name="Read it again").click()
+        in_menu(page, "Read it again").click()
 
         # The header loses what was not read only as the second reading ends. What
         # it then says of the sums, as the stand-in's table states no total, stood
@@ -1525,11 +1531,11 @@ def test_a_whole_reading_can_be_read_again_after_a_question(
         page = _read_whole(tab, app)
         document = page.url.rsplit("doc=", 1)[1]
         page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
-        again = page.get_by_role("button", name="Read it again", exact=True)
+        again = in_menu(page, "Read it again")
         # Quiet, beside Delete and before it.
         expect(again).to_have_class("button plain")
-        expect(page.get_by_role("button", name="Delete", exact=True)).to_be_visible()
-        again.scroll_into_view_if_needed()
+        menu = page.locator("#about-document")
+        expect(menu.get_by_role("button", name="Delete")).to_be_visible()
         box = again.bounding_box()
         assert box is not None
         assert box["x"] >= 0
@@ -1545,14 +1551,15 @@ def test_a_whole_reading_can_be_read_again_after_a_question(
         dialog.get_by_role("button", name="Keep it").click()
         expect(dialog).to_have_count(0)
         assert _posted(tab) == []
+        expect(page.get_by_role("button", name="More", exact=True)).to_be_focused()
 
-        again.click()
+        in_menu(page, "Read it again").click()
         with page.expect_response(re.compile(r"/read(\?|$)")) as answer:
             dialog.get_by_role("button", name="Read it again").click()
         assert answer.value.status == 202
         # Read again to its end: nothing changed, and it is offered as before.
         until(app, document, lambda found: found["state"] == "finished")
-        expect(again).to_be_visible()
+        expect(in_menu(page, "Read it again")).to_be_visible()
         assert len(_posted(tab)) == 1
     assert tab.errors == []
     assert tab.violations() == []
@@ -1571,7 +1578,7 @@ def test_a_refused_reading_of_a_whole_document_is_said(
             re.compile(r".*/read(\?.*)?$"),
             lambda route: route.fulfill(status=409, json={"error": "held"}),
         )
-        page.get_by_role("button", name="Read it again", exact=True).click()
+        in_menu(page, "Read it again").click()
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         expect(page.get_by_role("alert")).to_have_text(
             "Another copy of the app on this computer is reading it."
@@ -1614,7 +1621,7 @@ def test_a_whole_result_that_a_new_reading_left_is_asked_about_again(
 
         # Read again, and stopped before anything of it was told.
         gate.unlink()
-        again.click()
+        in_menu(page, "Read it again").click()
         dialog.get_by_role("button", name="Read it again").click()
         page.get_by_role("button", name="Stop").first.click()
         heading = page.get_by_role("heading", name="You stopped the reading")
@@ -1639,9 +1646,7 @@ def test_a_button_pressed_twice_asks_once(
     tab = open_tab()
     with app_with() as app:
         page = _read_whole(tab, app)
-        page.get_by_role("button", name=name, exact=True).evaluate(
-            "button => { button.click(); button.click(); }"
-        )
+        in_menu(page, name).evaluate("button => { button.click(); button.click(); }")
         dialog = page.get_by_role("dialog")
         expect(dialog.get_by_role("button", name=action, exact=True)).to_be_visible()
         dialog.get_by_role("button", name="Keep it").click()
@@ -1666,8 +1671,9 @@ def test_a_second_press_that_is_answered_late_asks_nothing_more(open_tab: Open) 
 
         counted = re.compile(r"/corrections\?count$")
         page.route(counted, hold)
-        again = page.get_by_role("button", name="Read it again", exact=True)
-        again.evaluate("button => { button.click(); button.click(); }")
+        in_menu(page, "Read it again").evaluate(
+            "button => { button.click(); button.click(); }"
+        )
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("button", name="Keep it").click()
         assert held
@@ -1679,7 +1685,7 @@ def test_a_second_press_that_is_answered_late_asks_nothing_more(open_tab: Open) 
 
         # Another press asks again.
         page.unroute(counted)
-        again.click()
+        in_menu(page, "Read it again").click()
         expect(dialog.get_by_role("button", name="Keep it")).to_be_visible()
         dialog.get_by_role("button", name="Keep it").click()
         expect(page.locator("dialog.ask")).to_have_count(0)
@@ -1714,7 +1720,7 @@ def test_a_window_that_missed_the_news_is_shown_what_stands(
 
         # Read anew in the first window, and stopped with a part of it read.
         gate.unlink()
-        page.get_by_role("button", name="Read it again", exact=True).click()
+        in_menu(page, "Read it again").click()
         page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
         until(
             app,
@@ -1728,7 +1734,7 @@ def test_a_window_that_missed_the_news_is_shown_what_stands(
         expect(dock_heading(page)).to_have_text("You stopped the reading")
 
         # The other still shows the first reading, and asks from it.
-        behind.get_by_role("button", name="Read it again", exact=True).click()
+        in_menu(behind, "Read it again").click()
         dialog = behind.get_by_role("dialog")
         dialog.get_by_role("button", name="Read it again").click()
 
@@ -1798,3 +1804,278 @@ def test_a_file_given_again_says_that_its_kept_reading_was_opened(
         expect(line).to_have_count(0)
     assert tab.errors == []
     assert tab.violations() == []
+
+
+@pytest.mark.parametrize("name", ["Delete", "Read it again"])
+def test_a_question_from_the_menu_gives_the_focus_back_to_the_menu_s_button(
+    open_tab: Open, name: str
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        page = _read_whole(tab, app)
+        more = page.get_by_role("button", name="More", exact=True)
+        # By the keyboard alone.
+        more.focus()
+        page.keyboard.press("Enter")
+        page.locator("#about-document").get_by_role("button", name=name).focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("dialog.ask")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.ask")).to_have_count(0)
+        expect(more).to_be_focused()
+    assert tab.errors == []
+
+
+_SAMPLE_INVOICE = (
+    Path(__file__).parents[2] / "src/avikala_app/samples/invoice/document.pdf"
+)
+
+
+def _own(app: Running, count: int, name: str = "own-{}.pdf") -> list[str]:
+    """The IDs of so many documents of a person's own, read."""
+    found: list[str] = []
+    for at in range(count):
+        # Each another file, as the app would open the one it has.
+        held = _SAMPLE_INVOICE.read_bytes().replace(b"%%EOF", b"%%%%EOF\n%%%d" % at, 1)
+        found.append(
+            taken(app, scripted([{"replay": "invoice"}], held), name.format(at))
+        )
+        read(app, found[-1])
+    return found
+
+
+_AT = """(selector) => {
+  const { left, top, right, bottom } =
+    document.querySelector(selector).getBoundingClientRect();
+  return { left, top: top + scrollY, right, bottom: bottom + scrollY };
+}"""
+
+
+@pytest.mark.parametrize("width", [1440, 1100, 390])
+def test_one_document_of_one_s_own_stands_under_its_heading(
+    open_tab: Open, width: int
+) -> None:
+    """It is not one of our samples, whose row is beside it, and what is said of
+    keeping and of deleting all is with it."""
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with() as app:
+        page = home(tab, app)
+        samples = page.get_by_role("region", name="Samples")
+        expect(samples.get_by_role("link")).to_have_count(5)
+        stood = page.evaluate(_AT, "section[aria-label='Samples'] h2")
+
+        _own(app, 1)
+        page.reload()
+        shelf = page.get_by_role("region", name="Your documents")
+        heading = shelf.get_by_role("heading", name="Your documents")
+        expect(heading).to_be_visible()
+        expect(shelf.locator("img")).to_be_visible(timeout=_DRAWN)
+        above = page.evaluate(_AT, "section[aria-label='Your documents'] .about-shelf")
+        front = page.evaluate(_AT, "section[aria-label='Your documents'] .front")
+        kept = page.evaluate(_AT, "section[aria-label='Your documents'] p.quiet")
+        assert abs(above["left"] - front["left"]) < 2
+        assert 8 <= front["top"] - above["bottom"] <= 32
+        assert above["top"] <= kept["top"]
+        assert kept["bottom"] <= front["top"]
+        expect(shelf.get_by_role("button", name="Delete all")).to_be_visible()
+        if width > 899:
+            # Neither the samples nor the words move for it.
+            now = page.evaluate(_AT, "section[aria-label='Samples'] h2")
+            assert abs(now["top"] - stood["top"]) < 2
+            words = page.evaluate(_AT, "main.cover h1")
+            assert above["left"] >= words["right"] or above["top"] >= words["bottom"]
+    assert tab.errors == []
+
+
+_PLAIN_TO_SEE = """(node) => {
+  let seen = 1;
+  for (let at = node; at; at = at.parentElement)
+    seen *= Number(getComputedStyle(at).opacity);
+  const { width, height } = node.getBoundingClientRect();
+  return { seen, width, height };
+}"""
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_delete_is_always_to_be_seen_at_each_document(
+    open_tab: Open, width: int
+) -> None:
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with() as app:
+        _own(app, 3)
+        page = home(tab, app)
+        shelf = page.get_by_role("region", name="Your documents")
+        page.mouse.move(2, 2)
+        for at in range(3):
+            button = shelf.get_by_role("button", name=f"Delete own-{at}.pdf")
+            expect(button).to_have_count(1)
+            found = button.evaluate(_PLAIN_TO_SEE)
+            assert found["seen"] == 1
+            least = 44 if width == 390 else 28
+            assert min(found["width"], found["height"]) >= least
+            # Beside its document's name, and not over it.
+            name = (
+                shelf.locator("li").filter(has_text=f"own-{at}.pdf").locator("strong")
+            )
+            apart = button.evaluate(
+                """(button, name) => {
+              const range = document.createRange();
+              range.selectNodeContents(name);
+              const sign = button.querySelector("svg").getBoundingClientRect();
+              return [...range.getClientRects()].every(
+                (one) => one.right <= sign.left || one.bottom <= sign.top);
+            }""",
+                name.element_handle(),
+            )
+            assert apart
+        samples = page.get_by_role("region", name="Samples")
+        expect(samples.get_by_role("button")).to_have_count(0)
+        assert_no_finding_of_axe(tab)
+        shelf.get_by_role("button", name="Delete own-1.pdf").click()
+        page.get_by_role("dialog").get_by_role(
+            "button", name="Delete", exact=True
+        ).click()
+        expect(shelf.get_by_role("link")).to_have_count(2)
+        expect(shelf.get_by_role("link", name="own-1.pdf")).to_have_count(0)
+    assert tab.errors == []
+
+
+# Names from right to left, from left to right, and of both, long and short.
+_NAMES = [
+    "بینک-اسٹیٹمنٹ-مارچ-۲۰۲۶.pdf",
+    "بل.pdf",
+    "بینک کا کھاتہ statement March 2026 برائے مکان نمبر 14 Corn Street.pdf",
+    "Statement بینک اسٹیٹمنٹ مارچ of the joint savings account.pdf",
+    "statement-of-account-for-the-joint-savings-account-2026.pdf",
+]
+
+
+@pytest.mark.parametrize("width", [1440, 1100, 390, 320])
+def test_no_name_in_any_script_runs_under_the_sign_to_delete(
+    open_tab: Open, width: int
+) -> None:
+    """A press at the start of a name is to open the document."""
+    tab = open_tab(width=width, height=844)
+    with app_with() as app:
+        for at, name in enumerate(_NAMES):
+            held = _SAMPLE_INVOICE.read_bytes().replace(
+                b"%%EOF", b"%%%%EOF\n%%%d" % at, 1
+            )
+            read(app, taken(app, scripted([{"replay": "invoice"}], held), name))
+        page = home(tab, app)
+        entries = page.get_by_role("region", name="Your documents").get_by_role(
+            "listitem"
+        )
+        expect(entries).to_have_count(len(_NAMES))
+        for entry in entries.all():
+            over = entry.evaluate(
+                """(entry) => {
+              const name = document.createRange();
+              name.selectNodeContents(entry.querySelector("strong"));
+              const sign = entry.querySelector(".bin").getBoundingClientRect();
+              return [...name.getClientRects()].filter((one) =>
+                one.right > sign.left && one.left < sign.right
+                && one.bottom > sign.top && one.top < sign.bottom).length;
+            }"""
+            )
+            assert over == 0, entry.inner_text()
+    assert tab.errors == []
+
+
+def test_the_documents_pictures_are_as_large_as_shown_and_come_as_they_are_near(
+    open_tab: Open,
+) -> None:
+    tab = open_tab(width=1100, height=700)
+    asked: list[tuple[str, int]] = []
+
+    def note(url: str) -> None:
+        at = urlsplit(url)
+        if at.path.endswith("/image"):
+            asked.append((at.path.split("/")[3], int(at.query.split("width=")[1])))
+
+    with app_with() as app:
+        own = _own(app, 14)
+        page = tab.page
+        page.on("request", lambda one: note(one.url))
+        home(tab, app)
+        shelf = page.get_by_role("region", name="Your documents")
+        expect(shelf.get_by_role("link")).to_have_count(14)
+        expect(shelf.locator("img").first).to_be_visible(timeout=_DRAWN)
+        page.wait_for_load_state("networkidle")
+        # The oldest is some windows below.
+        assert own[0] not in {id_ for id_, _ in asked}
+        shelf.get_by_role("link", name="own-0.pdf").scroll_into_view_if_needed()
+        last = shelf.locator("li").filter(has_text="own-0.pdf").locator("img")
+        expect(last).to_be_visible(timeout=_DRAWN)
+        assert own[0] in {id_ for id_, _ in asked}
+
+        for image in shelf.locator("img:visible").all():
+            shown, drawn = image.evaluate(
+                "(one) => [one.clientWidth * devicePixelRatio, one.naturalWidth]"
+            )
+            assert shown <= drawn <= shown + 80, "not the size that is shown"
+        # Each is asked for once.
+        assert len(asked) == len(set(asked)) == len({id_ for id_, _ in asked})
+    assert tab.errors == []
+
+
+@pytest.mark.parametrize("width", [1440, 1100, 390])
+def test_what_can_be_done_with_a_whole_document_is_at_the_panel_s_foot_too(
+    open_tab: Open, width: int
+) -> None:
+    """Where a person looks who has just read that nothing was found."""
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    with app_with() as app:
+        page = home(tab, app)
+        (id_,) = _own(app, 1)
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={id_}")
+        dock = page.locator(".dock")
+        again = dock.get_by_role("button", name="Read it again")
+        delete = dock.get_by_role("button", name="Delete")
+        expect(again).to_be_visible()
+        expect(delete).to_be_visible()
+        # In this order, side by side, and below all that is said there.
+        one, other = again.bounding_box(), delete.bounding_box()
+        assert one is not None
+        assert other is not None
+        assert abs(one["y"] - other["y"]) < 1
+        assert one["x"] + one["width"] <= other["x"]
+        lowest = dock.evaluate(
+            "(dock) => Math.max(...[...dock.querySelectorAll('h2, p')]"
+            ".map((one) => one.getBoundingClientRect().bottom))"
+        )
+        assert lowest <= one["y"]
+        assert "main" not in (again.get_attribute("class") or "").split()
+        # Its word stands at the edge the other words stand at.
+        edge = dock.evaluate(
+            """(dock) => {
+          const left = (node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect().left;
+          };
+          const again = dock.querySelector(".of-whole .button");
+          return left(again) - left(dock.querySelector("h2"));
+        }"""
+        )
+        assert abs(edge) < 6
+
+        # Behind the dots as well, which say what they are where there is room.
+        more = page.get_by_role("button", name="More", exact=True)
+        said = more.evaluate("(one) => one.innerText.trim()")
+        assert said == ("More" if width >= 1100 else "")
+        expect(in_menu(page, "Read it again")).to_be_visible()
+        page.keyboard.press("Escape")
+
+        # At a part that is chosen the panel is the part's.
+        page.locator(".part").first.click()
+        expect(dock.get_by_role("button", name="Read it again")).to_have_count(0)
+        expect(more).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(again).to_be_visible()
+        again.click()
+        dialog = page.get_by_role("dialog", name="Read it again?")
+        dialog.get_by_role("button", name="Keep it").click()
+        expect(dialog).to_have_count(0)
+        assert_no_finding_of_axe(tab)
+    assert tab.errors == []

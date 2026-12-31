@@ -1295,7 +1295,12 @@ def test_the_enlarged_picture_shows_the_part_and_a_little_around_it(
         # From a table's mark, whose picture is cut to whole rows.
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("1 of 2")
-        expect(page.locator(".dock .half.left img")).to_be_visible()
+        shown = page.locator(".dock .half:visible")
+        expect(shown).to_have_count(1)
+        # On a phone the half with the figures, elsewhere all of it.
+        side = "right" if width == 390 else "left"
+        expect(shown).to_have_class(re.compile(rf"\b{side}\b"))
+        expect(shown.locator("img")).to_be_visible()
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("2 of 2")
         _assert_little_around(page, ".dock .half.left", part["box"])
@@ -1462,11 +1467,29 @@ def test_the_cell_that_is_changed_is_in_the_panel_s_picture(
 
 
 # Holds back what a picture is asked for with, and what it is shown from.
+# A browser has the picture from when its address is given, and shows it also where
+# the address is let go before it is drawn: so one that is let go while it is late is
+# held until then. One that was let go before it was given is not to be had, as ever.
 _LATE_PICTURES = """(() => {
   const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  const letGo = URL.revokeObjectURL.bind(URL);
+  const late = new Map();
+  const over = new Set();
+  URL.revokeObjectURL = (url) => { if (late.has(url)) over.add(url); else letGo(url); };
   Object.defineProperty(HTMLImageElement.prototype, "src", {
     get() { return source.get.call(this); },
-    set(url) { setTimeout(() => source.set.call(this, url), 400); },
+    set(url) {
+      if (over.has(url)) throw new Error("a picture was given that was let go");
+      late.set(url, (late.get(url) ?? 0) + 1);
+      setTimeout(async () => {
+        source.set.call(this, url);
+        await this.decode().catch(() => {});
+        late.set(url, late.get(url) - 1);
+        if (late.get(url)) return;
+        late.delete(url);
+        if (over.delete(url)) letGo(url);
+      }, 400);
+    },
   });
 })()"""
 
@@ -1474,7 +1497,7 @@ _LATE_PICTURES = """(() => {
 # Where the panel is cut short by what stays at its foot, and where it ends.
 _PANEL_ENDS = """() => {
   const panel = document.querySelector(".dock").getBoundingClientRect();
-  const foot = document.querySelector(".dock .way")?.getBoundingClientRect();
+  const foot = document.querySelector(".dock .foot")?.getBoundingClientRect();
   return Math.min(panel.bottom, foot?.top ?? panel.bottom);
 }"""
 
@@ -1630,4 +1653,51 @@ def test_the_next_mark_after_right_as_read_is_shown_from_its_top(
         expect(page.locator(".dock .where")).to_contain_text("page 2")
         assert _scrolled(page) == 0
         assert page.evaluate(_IN_VIEW, [".dock .head", ".dock"])
+    _clean(tab)
+
+
+# The mark at hand is written into the address a while after the last step. This
+# holds what was put off so long, to be done at the worst moment: after a press has
+# set another address, and before the page has been told of it.
+_PUT_OFF = """(() => {
+  const later = window.setTimeout;
+  window.__off = [];
+  window.setTimeout = (run, after, ...rest) => {
+    if (after === 300) window.__off.push(run);
+    return later(run, after, ...rest);
+  };
+})()"""
+
+
+@pytest.mark.parametrize("way", ["the key", "the link", "back to the documents"])
+def test_a_press_is_not_lost_as_the_address_is_written(
+    open_tab: Open, way: str
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = tab.page
+        page.add_init_script(_PUT_OFF)
+        _open(tab, app, "statement")
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
+        held = page.evaluate(
+            """(way) => {
+          const link = (name) => [...document.querySelectorAll(".masthead a")]
+            .find((one) => (one.getAttribute("aria-label") ?? one.textContent)
+              .trim() === name);
+          if (way === "the key") document.body.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "v", bubbles: true }));
+          else link(way === "the link" ? "One at a time" : "Documents").click();
+          // What was held back until now, comes after the press.
+          const held = window.__off.length;
+          for (const run of window.__off) run();
+          return held;
+        }""",
+            way,
+        )
+        assert held, "no write of the address was held back: nothing was tried"
+        if way == "back to the documents":
+            expect(page.locator(".home")).to_be_visible(timeout=5000)
+        else:
+            expect(page.locator(".stage h2")).to_be_visible(timeout=5000)
     _clean(tab)

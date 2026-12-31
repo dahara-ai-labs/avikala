@@ -198,6 +198,10 @@ _AUDIT = """() => {
   const found = [];
   // The app's own links: back to the list, and to a view of the document.
   const own = /^#(doc=[a-z-]+(&view=one)?(&at=\\d+\\.\\d+)?)?$/;
+  // The app's own menus, each there once, which its buttons open by their names.
+  const menus = ["about-document", "others-side", "others-one"];
+  const menu = (node) => node.matches("div.menu[popover]") && menus.includes(node.id)
+    && document.querySelectorAll(`[id="${node.id}"]`).length === 1;
   for (const node of document.querySelectorAll("*")) {
     if (!tags.has(node.localName)) found.push(`element ${node.localName}`);
     if (node.localName === "script" && node.getAttribute("src") !== "shell.js")
@@ -208,7 +212,8 @@ _AUDIT = """() => {
       const where = `${node.localName} ${name}=${value.slice(0, 80)}`;
       if (name.startsWith("on")) found.push(where);
       if (value.includes("zq7")) found.push(`document text in ${where}`);
-      if (name === "id" && !/^hatch-\\d+$/.test(value)) found.push(where);
+      if (name === "id" && !/^hatch-\\d+$/.test(value) && !menu(node))
+        found.push(where);
       if (name === "style" && value.includes("url(")) found.push(where);
       if (name === "href" && !(own.test(value) || sheets.includes(node)))
         found.push(where);

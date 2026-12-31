@@ -1,11 +1,6 @@
-/* What is about taking a document in and watching it being read (DESIGN.md). */
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is of another element or state. */
 
-/* The choice of a file, in the cover's own row. */
-.cover .button.main {
-  min-height: 50px;
-  padding: 0 24px;
-  font-size: 1.125rem;
-}
+/* What is about taking a document in and watching it being read (DESIGN.md). */
 
 .narrow {
   display: none;
@@ -17,25 +12,22 @@
   }
 }
 
-/* A document over the page brings the words into focus. */
-.cover.takes {
-  transition:
-    background var(--quick) var(--ease),
-    color var(--quick) var(--ease);
+/* A document over the page: the desk steps back, and takes it anywhere. */
+.home::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  border: 6px solid var(--ink);
+  opacity: 0;
+  pointer-events: none;
 }
 
-html[data-over] .cover.takes {
-  background: var(--ink);
-  color: var(--panel);
+html[data-over] .home {
+  --room: var(--room-at-mark);
 
-  h1 span {
-    font-family: var(--display);
-  }
-
-  .button.main {
-    background: var(--panel);
-    color: var(--ink);
-    border-color: var(--panel);
+  &::after {
+    opacity: 1;
   }
 }
 
@@ -48,7 +40,7 @@ html[data-over] .cover.takes {
   align-content: center;
   padding: clamp(16px, 4vw, 56px);
   background: var(--ink);
-  color: var(--panel);
+  color: var(--on-ink);
   font: clamp(3.25rem, 11vw, 10rem) / 0.9 var(--display);
   letter-spacing: -0.04em;
   pointer-events: none;
@@ -62,28 +54,14 @@ html[data-over]:has(.cover.takes) .drop {
   display: none;
 }
 
-/* The shelf's own things. */
-.issues li {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  min-width: 0;
-
-  a {
-    width: 100%;
-  }
-
-  .bin {
-    margin-left: 94px;
-  }
-}
-
 .link {
   min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
+  color: inherit;
   text-decoration: underline;
+  text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
   cursor: pointer;
   font-size: var(--text-s);
@@ -96,30 +74,46 @@ html[data-over]:has(.cover.takes) .drop {
 
 /* That the app does not answer, over the lists that stay. */
 .home > .silent {
-  padding: 8px clamp(16px, 4vw, 56px);
+  padding: 8px var(--edge);
 }
 
 .issues .notice {
-  margin: 0 0 12px;
+  margin: 0;
+}
+
+/* What is laid over the desk: a question, the keys, the files to take away. */
+dialog {
+  --panel: var(--raised);
+  --hover: var(--well);
+  --knock: var(--raised);
+  --paper-button: var(--quiet);
+  border: 0;
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--lift);
+
+  &::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
 }
 
 /* The question before something is removed for good. */
 dialog.ask {
-  width: min(32rem, calc(100vw - 32px));
-  padding: 24px;
-  border: 2px solid var(--ink);
-  background: var(--panel);
-  color: var(--ink);
-
-  &::backdrop {
-    background: rgb(0 0 0 / 0.55);
-  }
+  width: min(28rem, calc(100vw - 32px));
+  padding: 30px 30px 24px;
 
   h2 {
-    font: var(--head-s) / 1.15 var(--display);
-    letter-spacing: -0.012em;
+    margin-bottom: 12px;
+    font: 1.75rem / 1.1 var(--display);
+    letter-spacing: -0.016em;
     overflow-wrap: anywhere;
-    margin-bottom: 10px;
+    text-wrap: balance;
+  }
+
+  p {
+    color: var(--ink-2);
+    line-height: 1.5;
   }
 
   .acts {
@@ -127,7 +121,12 @@ dialog.ask {
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--s2);
-    margin-top: 20px;
+    margin-top: 26px;
+
+    .button {
+      min-height: 44px;
+      padding: 0 22px;
+    }
   }
 }
 
@@ -137,14 +136,14 @@ dialog.ask {
   position: relative;
   display: flex;
   gap: 4px;
-  height: 6px;
+  height: 4px;
   margin-bottom: 14px;
   background: transparent;
 
-  /* biome-ignore lint/style/noDescendingSpecificity: another element's. */
   span {
     flex: 1;
-    background: var(--line);
+    border-radius: 2px;
+    background: light-dark(#c3c9ce, #434347);
     transition: background var(--quick) var(--ease);
   }
 
@@ -158,7 +157,8 @@ dialog.ask {
 
   /* One bar for a long document. */
   &:has(.done) {
-    background: var(--line);
+    border-radius: 2px;
+    background: light-dark(#c3c9ce, #434347);
 
     .done {
       flex: none;
@@ -178,7 +178,9 @@ dialog.ask {
   width: fit-content;
   max-width: 100%;
   margin-top: 12px;
-  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--sheet);
+  overflow: hidden;
 
   code {
     min-width: 0;
@@ -189,7 +191,7 @@ dialog.ask {
   }
 
   .button {
-    border-width: 0 0 0 2px;
+    border-radius: 0;
   }
 }
 
@@ -199,9 +201,10 @@ dialog.ask {
 }
 
 .app .sent {
-  padding: 5px 10px;
+  padding: 6px 14px;
+  border-radius: 14px;
   background: var(--ink);
-  color: var(--panel);
+  color: var(--on-ink);
   font-size: var(--text-s);
   overflow-wrap: anywhere;
   min-width: 0;
@@ -233,6 +236,7 @@ dialog.ask {
     order: 8;
     width: 100%;
     margin-bottom: 6px;
+    padding-inline: 12px;
   }
 
   .app .masthead .progress {
@@ -262,7 +266,8 @@ dialog.ask {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  padding: 6px 10px;
+  padding: 8px 12px;
+  border-radius: var(--soft);
   border: 1.5px dashed var(--line-strong);
   color: var(--ink-2);
   font-size: var(--text-m);

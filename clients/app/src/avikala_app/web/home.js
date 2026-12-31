@@ -40,25 +40,59 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 /** @typedef {import("./reading/intake.js").Taking} Taking */
 
 // How often the list is asked for while something on it may change.
+// The widths that the documents' pictures are asked for in: a few, as the app draws each.
+const STEP = 80;
 const AGAIN = 1000;
+// What is said of the samples.
+const OURS = "Our own documents, with what a reader might have read written by hand.";
 const TAKEN = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
 
-// The headline comes into focus as it is read, from left to right: its parts are
-// set in cuts of the face that break up less and less, the last one whole.
-const CUTS = ["cut-70", "cut-50", "cut-35", "cut-0"];
+// The headline comes into focus, out of cuts of its face that break up less and less:
+// once, as the app opens, and in clean letters after that (shell.css).
+let focused = false;
+
+/** Have the headline come into focus, once its cuts are there to be shown. */
+async function focusOnce() {
+  if (focused || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  focused = true;
+  const root = document.documentElement;
+  const cuts = ["70", "50", "35"].map((cut) =>
+    document.fonts.load(`1em "Redaction ${cut}"`),
+  );
+  await Promise.race([
+    Promise.all(cuts),
+    new Promise((resolve) => setTimeout(resolve, 400)),
+  ]);
+  root.dataset.focusing = "";
+  setTimeout(() => delete root.dataset.focusing, 1500);
+}
 
 /** @param {string[][]} title */
-function heading(title) {
-  let left = title.flat().filter((part) => part !== BREAK).length;
-  const cut = () => CUTS[Math.max(0, CUTS.length - left--)];
-  return html`<h1 aria-label=${headline(title)}>${title.map(
+const heading = (title) =>
+  html`<h1 aria-label=${headline(title)}>${title.map(
     (parts, at) =>
       html`${at > 0 ? html`<br />` : nothing}${parts.map((part) =>
         part === BREAK
           ? html`<br class="narrow" />`
-          : html`<span class=${cut()} aria-hidden="true">${part}</span>`,
+          : html`<span aria-hidden="true">${part}</span>`,
       )}`,
   )}</h1>`;
+
+// The kinds of marks that are shown by their signs on the list, the first of them
+// the most pressing.
+const SHOWN = /** @type {const} */ (["failed", "does_not_add_up", "doubtful"]);
+
+/** The signs of what a document holds, before the words that say it.
+ * @param {Listed} listed */
+function kinds({ findings, corrected, state }) {
+  const found = SHOWN.filter(
+    (kind) => findings[kind] > 0 || (kind === "failed" && state === "failed"),
+  );
+  const all = [...found, ...(corrected?.changed ? ["corrected"] : [])];
+  if (!all.length) return nothing;
+  return html`<span class="kinds">${all.map((kind) =>
+    sign(/** @type {Parameters<typeof sign>[0]} */ (kind)),
+  )}</span>`;
 }
 
 /**
@@ -215,44 +249,66 @@ export function openHome({ container, key, send, give, given }) {
     return found.kind === "ok" ? found.value.documents.map((one) => one.id) : null;
   }
 
-  /** @param {Listed} listed */
-  function entry(listed) {
+  /** @param {Listed} listed @param {boolean} large Whether it is the one that lies
+   * beside the headline. */
+  function entry(listed, large) {
     const about = [
       listed.pages ? `${listed.pages} ${listed.pages === 1 ? "page" : "pages"}` : "",
       listed.read_by?.shape === "single-stage" ? "read whole" : "",
     ].filter(Boolean);
-    return html`<li>
+    const sample = listed.source === "recording";
+    return html`<li class=${large ? "next" : ""}>
       <a href=${`#doc=${encodeURIComponent(listed.id)}`}>
         <span class="front"><img alt="" data-document=${listed.id} hidden /></span>
         <span class="what">
           <strong dir="auto">${marked(listed.name)}</strong>
           <span class="quiet">${about.join(", ")}</span>
-          <span class="state">${listedWords({
+          <span class="state">${kinds(listed)}${listedWords({
             ...listed,
             unsaved: behind.has(listed.id),
           })}</span>
+          ${large && sample ? html`<span class="button open">Open this sample</span>` : nothing}
         </span>
       </a>
       ${
         listed.source === "library"
-          ? html`<button class="link bin" type="button"
-              aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}>Delete</button>`
+          ? html`<button class="button plain icon bin" type="button" title="Delete"
+              aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}
+              >${icon("bin")}</button>`
           : nothing
       }
     </li>`;
   }
 
-  /** @param {string} title @param {Listed[]} listed @param {unknown} [note] */
-  function shelf(title, listed, note) {
+  /** What came of deleting, and that it is being done. */
+  const ofDeleting = () => html`
+    ${notice ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+    ${deleting ? html`<p class="notice" role="status">Deleting…</p>` : nothing}`;
+
+  /** The person's own documents, the latest of them beside the headline. One alone
+   * has their heading above it there, as the row beside it is the samples'.
+   * @param {Listed[]} listed */
+  function own(listed) {
     if (listed.length === 0) return nothing;
-    return html`<section class="issues" aria-label=${title}>
-      <div>
-        <h2>${title}</h2>
-        ${note ? html`<p class="quiet">${note}</p>` : nothing}
+    const kept = keptNote(listed);
+    return html`<section class=${listed.length === 1 ? "issues alone" : "issues"}
+      aria-label="Your documents">
+      <div class="about-shelf">
+        <h2>Your documents</h2>
+        ${kept ? html`<p class="quiet">${kept.how} ${kept.all}</p>` : nothing}
+        ${ofDeleting()}
       </div>
-      ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
-      ${deleting && title !== "Samples" ? html`<p class="notice" role="status">Deleting…</p>` : nothing}
-      <ul>${listed.map(entry)}</ul>
+      <ul role="list">${listed.map((one, at) => entry(one, at === 0))}</ul>
+    </section>`;
+  }
+
+  /** @param {Listed[]} listed @param {boolean} first Whether the first of them lies
+   * beside the headline. */
+  function samples(listed, first) {
+    if (listed.length === 0) return nothing;
+    return html`<section class="issues" aria-label="Samples">
+      <div class="about-shelf"><h2>Samples</h2><p class="quiet">${OURS}</p></div>
+      <ul role="list">${listed.map((one, at) => entry(one, first && at === 0))}</ul>
     </section>`;
   }
 
@@ -306,15 +362,17 @@ export function openHome({ container, key, send, give, given }) {
       screen.keeps === "until_stopped"
         ? "Kept in a temporary folder that is removed when the app stops."
         : "Kept where only you can read them, until you delete them.";
-    return html`${how}
-      <button class="link" type="button" @click=${removeAll}>Delete all</button>`;
+    return {
+      how,
+      all: html`<button class="link" type="button" @click=${removeAll}>Delete all</button>`,
+    };
   }
 
   function draw() {
     if (closed) return;
     const { status, remote, cover } = screen;
-    const own = documents.filter((one) => one.source !== "recording");
-    const samples = documents.filter((one) => one.source === "recording");
+    const mine = documents.filter((one) => one.source !== "recording");
+    const ours = documents.filter((one) => one.source === "recording");
     const keyed = screen.cover !== null && key !== null;
     render(
       html`<div class="home">
@@ -337,37 +395,63 @@ export function openHome({ container, key, send, give, given }) {
         ${unsaved()}
         ${refused()}
         ${wayBack()}
-        ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
           silent
             ? html`<p class="silent notice" role="status">The app does not answer.
               This page asks again.</p>`
             : nothing
         }
-        ${shelf("Your documents", own, keptNote(own))}
-        ${shelf("Samples", samples, "Our own documents, with what a reader might have read written by hand.")}
+        <div class="spread">
+          ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
+          ${own(mine)}${mine.length > 1 ? nothing : samples(ours, mine.length === 0)}
+        </div>
+        ${mine.length > 1 ? samples(ours, false) : nothing}
       </div>`,
       container,
     );
     pictures();
   }
 
-  /** The first page of each document that has one. */
+  // The masthead stays over what is scrolled under it, as high as its words make it:
+  // what is gone to is brought clear of it.
+  const root = document.documentElement;
+  const over = new ResizeObserver(([{ target }]) => {
+    const { offsetHeight } = /** @type {HTMLElement} */ (target);
+    root.style.setProperty("scroll-padding-top", `${offsetHeight + 12}px`);
+  });
+
+  /** What is gone to by the keyboard is brought into sight whole: Firefox leaves what
+   * is there in part as it is. @param {Event} event */
+  function whole(event) {
+    const held = /** @type {Element} */ (event.target);
+    if (held.matches(":focus-visible") && !held.closest(".masthead"))
+      held.scrollIntoView({ block: "nearest" });
+  }
+
+  /** The first page of each document that has one, as large as it is shown, once it is
+   * near the window: there may be hundreds. */
   function pictures() {
     for (const image of /** @type {NodeListOf<HTMLImageElement>} */ (
       container.querySelectorAll("img[data-document]")
     )) {
       const id = image.dataset.document ?? "";
+      const front = /** @type {HTMLElement} */ (image.parentElement);
       const listed = documents.find((one) => one.id === id);
       // An entry's place may hold another document after one is deleted.
-      if (image.dataset.shows === id) continue;
-      if (image.dataset.shows) {
+      if (image.dataset.shows && image.dataset.shows !== id) {
         stores.get(image.dataset.shows)?.release(image);
         delete image.dataset.shows;
         image.removeAttribute("src");
         image.hidden = true;
       }
       if (!listed?.pages) continue;
+      if (!near.has(front)) {
+        // Told of it when it comes near.
+        coming.observe(front);
+        continue;
+      }
+      const wide = shownWide(image, front);
+      if (image.dataset.shows && Number(image.dataset.wide) >= wide) continue;
       let store = stores.get(id);
       if (!store) {
         store = pictureStore({
@@ -377,12 +461,37 @@ export function openHome({ container, key, send, give, given }) {
         stores.set(id, store);
       }
       image.dataset.shows = id;
-      store.show(image, { page: 1, width: 200, thumb: true }, (url) => {
+      image.dataset.wide = String(wide);
+      store.show(image, { page: 1, width: wide, thumb: true }, (url) => {
         if (!url || image.dataset.shows !== id) return;
         image.src = url;
         image.hidden = false;
       });
     }
+  }
+
+  /** The entries' pictures that have been near the window. @type {WeakSet<Element>} */
+  const near = new WeakSet();
+  const coming = new IntersectionObserver(
+    (entries) => {
+      const come = entries.filter((one) => one.isIntersecting);
+      for (const { target } of come) {
+        near.add(target);
+        coming.unobserve(target);
+      }
+      if (come.length) pictures();
+    },
+    { rootMargin: "50% 0px" },
+  );
+
+  /** How many pixels wide the picture of a page is to be, in steps: it fills its place
+   * from the top, so that one that lies on its side is wider than that.
+   * @param {HTMLImageElement} image @param {HTMLElement} front */
+  function shownWide(image, front) {
+    const { clientWidth, clientHeight } = front;
+    const across = image.naturalWidth / image.naturalHeight || 0;
+    const wide = Math.max(clientWidth, clientHeight * across) * devicePixelRatio;
+    return Math.max(STEP, Math.ceil(wide / STEP) * STEP);
   }
 
   async function list() {
@@ -434,7 +543,14 @@ export function openHome({ container, key, send, give, given }) {
     draw();
     list();
   });
+  draw();
+  over.observe(/** @type {Element} */ (container.querySelector(".masthead")));
+  container.addEventListener("focusin", whole);
+  // Loaded, a picture may show that its page lies on its side.
+  container.addEventListener("load", pictures, true);
+  addEventListener("resize", pictures);
   list();
+  focusOnce();
 
   return {
     /** @param {Screen} next */
@@ -459,6 +575,12 @@ export function openHome({ container, key, send, give, given }) {
       unwatch();
       clearTimeout(again);
       for (const store of stores.values()) store.close();
+      over.disconnect();
+      coming.disconnect();
+      container.removeEventListener("focusin", whole);
+      container.removeEventListener("load", pictures, true);
+      removeEventListener("resize", pictures);
+      root.style.removeProperty("scroll-padding-top");
       render(nothing, container);
     },
   };

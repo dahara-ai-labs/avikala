@@ -1,6 +1,7 @@
 """The pictures of a document (#372): those of a header or footer shown as those
 of the body are, one saved or copied by itself, and all of them taken away."""
 
+import re
 import sys
 import zipfile
 from io import BytesIO
@@ -16,10 +17,11 @@ from avikala_app import downloads
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.test_app_browser_reading import drop
-from browser.viewer_support import typefaces_in
+from browser.viewer_support import assert_no_finding_of_axe, in_menu, typefaces_in
 from certificate import EMBLEM, LOGO, PHOTO, certificate, document, parts
 from document_support import STANDIN_READING, scripted
 from engine_support import standin_engine
+from opened_support import files
 from test_app_taken_pictures import STANDIN_FILES
 from webapp_support import TOKEN, Running, running
 
@@ -143,6 +145,98 @@ def test_one_picture_is_saved_and_copied_by_mouse_and_by_keyboard(
         assert Path(taken.value.path()).read_bytes() == expected["p1-5.png"]
         assert tab.errors == []
         assert tab.violations() == []
+
+
+@pytest.mark.parametrize("width", [1440, 390], ids=["wide", "phone"])
+def test_a_picture_with_a_mark_is_taken_one_at_a_time(
+    open_tab: Open, tmp_path: Path, width: int
+) -> None:
+    """The photograph and the emblem could not be read: each has the ways above it."""
+    tab = open_tab(width=width, height=900 if width == 1440 else 844)
+    found = parts()
+    error = {"message": "the engine did not answer in time"}
+    for at in (2, 4):
+        found[at].pop("text")
+        found[at].update(status="failed", error=error)
+    with running(opened=files(tmp_path, document(), found, "certificate.pdf")) as app:
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        _open(tab, app, "&view=one")
+        expect(page.locator(".stage h2")).to_have_text("Not read")
+        line = page.locator(".stage .label").first
+        copy = line.get_by_role("button", name="Copy (picture 2 of page 1)")
+        copy.click()
+        expect(line.get_by_role("button", name=re.compile("^Copied"))).to_be_visible()
+
+        page.keyboard.press("j")
+        save = line.get_by_role("button", name="Save as PNG (picture 3 of page 1)")
+        # What was said of the one before is not said of this one.
+        expect(line.get_by_role("button", name=re.compile("^Copied"))).to_have_count(0)
+        with page.expect_download() as taken:
+            save.click()
+        assert taken.value.suggested_filename == "certificate (page 1, picture 3).png"
+        box = line.bounding_box()
+        assert box
+        for button in line.get_by_role("button").all():
+            at = button.bounding_box()
+            assert at
+            assert at["x"] >= box["x"] - 1
+            assert at["x"] + at["width"] <= box["x"] + box["width"] + 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert_no_finding_of_axe(tab)
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+def test_one_at_a_time_a_picture_s_buttons_stand_still_and_keep_its_own_word(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    found = parts()
+    error = {"message": "the engine did not answer in time"}
+    for at in (2, 4):
+        found[at].pop("text")
+        found[at].update(status="failed", error=error)
+    held: list[Route] = []
+    with running(opened=files(tmp_path, document(), found, "certificate.pdf")) as app:
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        page.route("**/pictures/p1-3", lambda route: held.append(route))
+        _open(tab, app, "&view=one")
+        line = page.locator(".stage .label").first
+        copy = line.locator(".ways button", has_text="(picture 2 of page 1)").last
+
+        def places() -> list[list[float]]:
+            return line.evaluate(
+                """(line) => [...line.querySelectorAll("button")].map((button) => {
+              const at = button.getBoundingClientRect();
+              return [at.left, at.top, at.width, at.height];
+            })"""
+            )
+
+        expect(copy).to_be_visible()
+        before = places()
+        copy.click()
+        expect(copy).to_contain_text("Making it…")
+        assert places() == before
+        held.pop().continue_()
+        expect(copy).to_contain_text("Copied")
+        assert places() == before
+
+        copy.click()
+        expect(copy).to_contain_text("Making it…")
+        held.pop().fulfill(status=500, json={"error": "Not this one."})
+        said = line.locator(".said")
+        expect(said).to_have_text("Not this one.")
+        # It stays at that picture, and is not at the next one.
+        page.keyboard.press("j")
+        expect(line).to_contain_text("(picture 3 of page 1)")
+        expect(said).to_have_text("")
+        page.keyboard.press("k")
+        expect(line).to_contain_text("(picture 2 of page 1)")
+        expect(said).to_have_text("Not this one.")
+    del tab.errors[:]  # The browser's own word of the failed call.
+    assert tab.violations() == []
 
 
 def test_a_sample_offers_no_picture_to_take(open_tab: Open) -> None:
@@ -494,7 +588,7 @@ def test_what_was_said_at_a_picture_is_gone_with_a_new_reading(
         why = page.locator(".texts .ways .said", has_text="Not this one.")
         expect(why).to_have_count(1)
 
-        page.get_by_role("button", name="Read it again").click()
+        in_menu(page, "Read it again").click()
         asked = page.get_by_role("dialog", name="Read it again?")
         asked.get_by_role("button", name="Read it again").click()
 
@@ -602,3 +696,20 @@ def test_why_a_picture_was_not_had_stays_until_it_is_tried_again(
         expect(first.get_by_role("status")).to_contain_text("Downloaded")
         # One word of what was had, at the picture it is of.
         expect(second.get_by_role("status")).to_have_text("")
+
+
+def test_on_a_phone_a_picture_s_buttons_are_not_over_the_page(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """The text lies under the page there, unseen, and its buttons with it."""
+    tab = open_tab(width=390, height=844)
+    with running(opened=certificate(tmp_path)) as app:
+        page = _open(tab, app)
+        ways = page.locator(".texts .picture .ways")
+        expect(ways.first).to_be_visible()
+        page.get_by_role("button", name="Page", exact=True).click()
+        expect(page.locator(".pagepane")).to_be_visible()
+        expect(page.locator(".texts .picture .ways:visible")).to_have_count(0)
+        page.get_by_role("button", name="Text", exact=True).click()
+        expect(ways.first).to_be_visible()
+    assert tab.errors == []

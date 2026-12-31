@@ -644,9 +644,9 @@ def test_on_a_phone_what_is_typed_one_at_a_time_is_not_under_the_buttons(
         page.keyboard.press("e")
         expect(_field(page)).to_be_focused()
         _in_sight(page, ".stage .edit", ".stage footer")
-        # The cell takes the panel's colour while it is typed in, not the mark's.
+        # The cell takes the sheet's colour while it is typed in, not the mark's.
         fills = page.evaluate(
-            """() => [".stage .edit", ".one-sheet"].map((name) => {
+            """() => [".stage .edit", ".stage .half-text"].map((name) => {
           const node = document.querySelector(name);
           return getComputedStyle(node.closest("td") ?? node).backgroundColor;
         })"""

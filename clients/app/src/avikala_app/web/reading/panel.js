@@ -101,6 +101,51 @@ export const finishedActs = (document, acts, notice, doing) =>
   <button class="button plain" type="button" @click=${acts.remove}>Delete</button>
   ${outcome(notice, doing)}`;
 
+/** A menu goes once something in it was pressed, and before that is done: what then
+ * takes the focus, as a question does, gives it back to the menu's button. */
+export const closeMenu = {
+  /** @param {Event} event */
+  handleEvent(event) {
+    const menu = /** @type {HTMLElement} */ (event.currentTarget);
+    menu.hidePopover();
+    /** @type {HTMLElement | null | undefined} */ (
+      menu.parentElement?.querySelector(`[popovertarget="${menu.id}"]`)
+    )?.focus({ preventScroll: true });
+  },
+  capture: true,
+};
+
+/**
+ * What can be done with the document as a whole, behind one button above both views:
+ * it is there at a mark, and on a narrow screen, where it holds the theme and the keys
+ * too, for which there is no room beside it.
+ *
+ * @param {object} options
+ * @param {DocumentShape | undefined} options.document One that was read here to its
+ *   end, which can be read again or deleted.
+ * @param {Acts} options.acts
+ * @param {string | undefined} options.notice
+ * @param {string | undefined} options.doing
+ * @param {unknown} options.narrow What is in it on a narrow screen alone.
+ */
+export const aboutDocument = ({ document, acts, notice, doing, narrow }) =>
+  html`<div class=${document ? "about" : "about narrow-place"}>
+    <button class="button plain icon" type="button" aria-label="More" title="More"
+      popovertarget="about-document">${icon("more")}<span class="word">More</span></button>
+    <div id="about-document" class="menu" popover @click=${closeMenu}>
+      ${
+        document
+          ? html`<button class="button plain" type="button"
+              @click=${() => acts.read(document)}>${icon("again")} Read it again</button>
+            <button class="button plain" type="button" @click=${acts.remove}
+              >${icon("bin")} Delete</button>`
+          : nothing
+      }
+      ${narrow}
+    </div>
+    ${document ? outcome(notice, doing) : nothing}
+  </div>`;
+
 provide("progress", (context) => {
   const { document, chosen, stop } = /**
     @type {{ document: DocumentShape, chosen: boolean, stop: () => void }} */ (context);

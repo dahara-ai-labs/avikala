@@ -20,6 +20,7 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open
 from browser.test_app_browser_reading import STATEMENT, dock_heading, drop, home
+from browser.viewer_support import in_menu
 from engine_support import standin_engine
 from webapp_support import running
 
@@ -76,7 +77,7 @@ def test_a_document_is_read_watched_stopped_and_deleted(
         # Which part the stand-in cuts off depends on which request came first.
         expect(dock_heading(page)).to_have_text(_READ)
 
-        page.get_by_role("button", name="Delete").click()
+        in_menu(page, "Delete").click()
         page.get_by_role("dialog").get_by_role(
             "button", name="Delete", exact=True
         ).click()

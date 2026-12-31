@@ -16,6 +16,7 @@ import {
   wordOf,
 } from "./marks/model.js";
 import { place } from "./places.js";
+import { closeMenu } from "./reading/panel.js";
 import { live } from "./reading/words.js";
 import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
@@ -112,13 +113,13 @@ function ofNothing({ desk, total, start, reading, after }) {
         : nothing
     }</p>
     ${
-      first || after || unjudged
+      first || unjudged
         ? html`<div class="acts">
           ${first ? [toFirst, seeAll("See them all")] : unjudged ? seeAll("See what could not be judged") : nothing}
-          ${after ?? nothing}
         </div>`
         : nothing
-    }`;
+    }
+    ${after ? html`<div class="acts of-whole">${after}</div>` : nothing}`;
 }
 
 /** A part or page that was not read: all of it is what a person has to see.
@@ -145,6 +146,18 @@ function peek([x0, , x1], whole) {
     <p class="note peek-cut" hidden>More of this part is on the page.</p>`;
 }
 
+/**
+ * On a phone, what can be done less often, behind a button at the end of the others.
+ *
+ * @param {string} id
+ * @param {unknown} buttons
+ */
+export const others = (id, buttons) =>
+  html`<div class="others"><button class="button icon" type="button"
+      aria-label="More to do here" title="More to do here"
+      popovertarget=${id}>${icon("more")}</button>
+    <div id=${id} class="menu" popover @click=${closeMenu}>${buttons}</div></div>`;
+
 /** @param {Told} told */
 function acts(told) {
   const { desk, chosen, larger, showLarger, pictured } = told;
@@ -154,7 +167,7 @@ function acts(told) {
       : html`<button class="button plain" type="button" @click=${showLarger}>
           ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
           ${hint(desk, "Z")}</button>`;
-  return html`${place("way", chosen, desk)}<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div>${zoom}</div>`;
+  return html`<div class="foot">${place("way", chosen, desk)}<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div><span class="lesser">${zoom}</span></div>${others("others-side", html`${place("lesser", chosen, desk)}${zoom}`)}</div>`;
 }
 
 /** What is said where a mark stands less exactly than it names, or where no place on
@@ -193,13 +206,16 @@ function notRun({ desk }) {
   // nothing of the change having gone unchecked.
   const since = missed.find((check) => check.id === "changed")?.why;
   const unsummed = missed.find((check) => check.id === "totals")?.why;
-  return html`${
+  return [
     names.length
       ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`
-      : nothing
-  }${[unsummed, since].map((said) =>
-    said ? html`<p class="note" dir="auto">${markedUpTo(said, 500)}</p>` : nothing,
-  )}`;
+      : undefined,
+    ...[unsummed, since].map((words) =>
+      words
+        ? html`<p class="note" dir="auto">${markedUpTo(words, 500)}</p>`
+        : undefined,
+    ),
+  ].filter((one) => one !== undefined);
 }
 
 /**
@@ -233,12 +249,32 @@ function reasonOf(chosen, finding) {
   return [`This ${what} could not be read: `, markedUpTo(element.error, 500)];
 }
 
+/** The notes that hold. @param {[unknown, string, string][]} all Whether each holds,
+ * its words and what it is of. */
+const said = (all) =>
+  all
+    .filter(([holds]) => holds)
+    .map(([, words, of]) => html`<p class=${`note ${of}`}>${words}</p>`);
+
 /** @param {Told} told @param {Finding} finding */
 function ofMark(told, finding) {
   const { desk, chosen, where, at, total, pictured } = told;
   const kind = kindOf(finding);
   const dealt = kind === "corrected" || kind === "settled";
   const expected = dealt ? "" : expectation(finding);
+  // The first of what is said beside the reason stands with it, and the rest below
+  // what can be done, so that no number of notes pushes that out of sight.
+  const [first, ...more] = [
+    ...said([
+      ["rest" in finding && finding.rest, REST_AS_READ, ""],
+      ["since" in finding && finding.since, FROM_BEFORE, "since"],
+      [kind === "could_not_be_judged", "Nothing is claimed about this.", ""],
+      [sinceWords(finding), sinceWords(finding), "since"],
+      [dealt, foundIn(finding), ""],
+    ]),
+    ...notes(told),
+    ...notRun(told),
+  ];
   return html`<div class="head">
       ${sign(kind)}
       <h2 class="cut">${wordOf(finding)}</h2>
@@ -247,16 +283,11 @@ function ofMark(told, finding) {
     </div>
     <p class="reason" dir="auto">${reasonOf(chosen, finding)}</p>
     ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
-    ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
-    ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
-    ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
-    ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
-    ${dealt ? html`<p class="note">${foundIn(finding)}</p>` : nothing}
-    ${notes(told)}
-    ${notRun(told)}
-    ${unjudgedToo(desk, "note")}
+    ${first ? html`<div class="notes">${first}</div>` : nothing}
     ${chosen && pictured && !chosen.element.whole_page ? peek(chosen.element.box, notRead(chosen.element)) : nothing}
-    ${acts(told)}`;
+    ${acts(told)}
+    ${more.length ? html`<div class="notes">${more.map((one) => html`${one} `)}</div>` : nothing}
+    ${unjudgedToo(desk, "note")}`;
 }
 
 /** What is said of a part that is chosen and has no mark at hand.

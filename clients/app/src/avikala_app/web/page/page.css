@@ -1,3 +1,5 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is of another element or state. */
+
 /* The page's side: the strip of small pages, the pages with their boxes, and the
    size of the page. */
 
@@ -5,8 +7,7 @@
   grid-row: 1 / -1;
   grid-column: 1;
   overflow-y: auto;
-  padding: var(--s3) 0;
-  background: var(--ground);
+  padding: 14px 0;
   scrollbar-width: none;
 }
 
@@ -14,20 +15,23 @@
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 2px;
+  gap: 5px;
   width: 100%;
-  padding: 7px 0;
+  padding: 8px 0;
   border: 0;
   background: none;
   color: var(--ink-2);
-  font: 1.0625rem / 1.2 var(--display);
+  font: 1rem / 1.2 var(--display);
   cursor: pointer;
 
   .sheet {
     display: block;
-    width: 50px;
+    width: 48px;
+    border-radius: 1px;
     background: #fff;
+    box-shadow: 0 0 0 1px light-dark(rgb(30 40 50 / 0.08), transparent);
     overflow: hidden;
+    transition: box-shadow var(--quick) var(--ease);
   }
 
   img {
@@ -43,11 +47,18 @@
   .signs {
     position: absolute;
     top: 1px;
-    right: 8px;
+    right: 7px;
+
+    /* A sign is on paper, as on the page, in the page's own colours. */
+    .sign,
+    .ended {
+      --knock: #ffffff;
+      color-scheme: light;
+      background: #ffffff;
+      border-radius: 50%;
+    }
 
     .sign {
-      background: var(--panel);
-      border-radius: 50%;
       padding: 2px;
 
       svg {
@@ -60,9 +71,8 @@
   /* Not read to its end: the minus and the dashes of what was never read. */
   .signs .ended {
     display: grid;
-    background: var(--panel);
     border: 1.5px dashed var(--line-strong);
-    border-radius: 50%;
+    color: var(--ink-2);
     padding: 1px;
 
     svg {
@@ -80,15 +90,19 @@
     color: var(--ink);
 
     .sheet {
-      box-shadow: 0 0 0 3px var(--ink);
+      box-shadow:
+        0 0 0 3px var(--room),
+        0 0 0 5px var(--ink);
     }
   }
 }
 
+/* The page is what the light is on: white, in either theme and at every mark. */
 .paper {
   position: relative;
   background: #fff;
-  box-shadow: var(--paper);
+  border-radius: 1px;
+  box-shadow: var(--lit);
 
   /* A layer of its own for each filled page: else Firefox rounds its picture and
      its boxes to whole pixels in different ways, and they stand 1.5 px apart at
@@ -120,25 +134,24 @@
     gap: 16px;
     padding: 14%;
     font: var(--head-s) / 1.2 var(--display);
-    color: #111111;
+    color: #161718;
     text-wrap: balance;
+  }
+
+  /* In the page's own colours, which are never dark. */
+  .again {
+    background: #161718;
+    color: #ffffff;
+    font: 600 var(--text-m) / 1 var(--sans);
   }
 }
 
-/* In the page's own colours, which are never dark. */
-.again {
-  font: 600 var(--text-s) / 1 var(--sans);
-  border-color: #111111;
-  background: #ffffff;
-  color: #111111;
-}
-
 .pages {
-  padding: 24px 20px 76px;
+  padding: 24px 24px 84px;
 
   .paper {
     width: calc(100% * var(--zoom, 1));
-    margin: 0 auto 24px;
+    margin: 0 auto 28px;
   }
 }
 
@@ -242,9 +255,9 @@
   place-items: center;
   background: #fff;
   /* Its sign is in the page's own colour: a page is never dark. */
-  --failed: var(--page-failed);
+  color-scheme: light;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1);
 }
 
 .pin[data-kind="unread"] {
@@ -254,23 +267,19 @@
 
 .zoom {
   position: absolute;
-  left: 20px;
+  left: 24px;
   bottom: 16px;
   z-index: 4;
   display: flex;
-  background: var(--raised);
-  box-shadow: var(--lift);
-
-  .button {
-    min-height: 34px;
-  }
-
-  .icon {
-    width: 34px;
-  }
+  padding: 3px;
+  border-radius: var(--pill);
+  background: var(--glass);
+  box-shadow: 0 0 0 1px light-dark(rgb(30 40 50 / 0.1), rgb(255 255 255 / 0.14));
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
 
   .fit {
-    min-width: 60px;
+    min-width: 56px;
     padding: 0 4px;
     font-variant-numeric: tabular-nums;
   }
@@ -284,7 +293,11 @@
 
 @media (max-width: 899px) {
   .pages {
-    padding: 10px 10px 64px;
+    padding: 16px 16px 76px;
+  }
+
+  .zoom {
+    left: 16px;
   }
 }
 

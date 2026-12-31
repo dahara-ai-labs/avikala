@@ -2,7 +2,8 @@
 // contents, and the one at hand as a headline, with the page's own picture above
 // what was read right below it.
 
-import { hint, padded, placeCrop, unjudgedToo, walk } from "../dock.js";
+import { hint, others, padded, placeCrop, unjudgedToo, walk } from "../dock.js";
+import { ways } from "../figure/figure.js";
 import { place } from "../places.js";
 import { icon, sign } from "../signs.js";
 import { verdict } from "../state.js";
@@ -47,6 +48,9 @@ const AROUND = 3;
  * @property {number} total How many are stepped through.
  * @property {Target | null} target Where the mark at hand stands.
  * @property {Element | null} element The part it stands on.
+ * @property {number} [picture] Which of its page's pictures that part is, from 1.
+ * @property {import("../figure/take.js").Told} [taking] What is being made of it, and
+ *   said.
  * @property {Mark[]} marks Those of that part.
  * @property {boolean} whole Whether the whole page is shown.
  * @property {() => void} toggleWhole
@@ -169,8 +173,8 @@ function end({ desk, reading, after, total, start }) {
             @click=${() => desk.setUnjudged(true)}>Go through what could not be judged</button>`
           : nothing
       }
-      ${after ?? nothing}
     </div>
+    ${after ? html`<div class="acts of-whole">${after}</div>` : nothing}
   </div>`;
 }
 
@@ -287,11 +291,16 @@ function evidence(told) {
  * the whole document has no page to show.
  * @param {Told & { desk: Desk & { current: Finding } }} told */
 function pageHalf(told) {
-  const { desk, element, whole, toggleWhole } = told;
+  const { desk, element, picture, pictured, taking, whole, toggleWhole } = told;
   const table = markedTable(told);
   return html`<section class="half-page">
       <div class="label">
         <h3>On the page</h3>
+        ${
+          element && picture && pictured
+            ? ways(element, desk.current.page, { picture, reached: true, told: taking })
+            : nothing
+        }
         ${
           element && !fillsPage(element)
             ? html`<button class="button plain" type="button" @click=${toggleWhole}>
@@ -327,8 +336,8 @@ function story(told) {
   ].filter(Boolean);
   // Before an answer, moving on is the quieter way.
   const next = desk.correcting && !desk.correcting.done ? "button" : "button main next";
-  // Stop, "Read it again" and Delete are not lost by being at a mark.
-  const { reading: unended, after } = told;
+  // Stop is not lost by being at a mark; the rest is behind the dots above.
+  const { reading: unended } = told;
   return html`${notChecked(desk.document.checks, 2)}
     <header class="field" data-kind=${kind}>
       <div class="title">${sign(kind)}<h2 class="cut" tabindex="-1">${wordOf(finding)}</h2></div>
@@ -358,7 +367,7 @@ function story(told) {
       }
       <a class=${total > 1 ? "button plain across" : "button main across"}
         href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>
-      ${after ?? nothing}
+      ${others("others-one", place("lesser", told.chosen, desk))}
     </footer>`;
 }
 

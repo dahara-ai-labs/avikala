@@ -1,43 +1,69 @@
 # The app's design
 
-How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). That design's scripts went when the app took their place (task 14.3); pictures of the screens are in [`design/screens/`](design/screens/), those of the marks, of correcting, the list of what was found, the turned scan, the page read whole, the download screen, a table that may have lost a column, a mark about the whole document and a total that can no longer be judged as the app now shows them and the rest as that design drew them, and its style files, for the parts not built yet, in [`design/css/`](design/css/). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
+How the app looks and behaves, and why. The look is the owner's choice of 2026-12-30, out of two that ran in the app beside the one before them; the behaviour is as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1), and as it has grown since. Pictures of the screens are in [`design/screens/`](design/screens/), made from the running app by [`scripts/make_screens.py`](scripts/make_screens.py). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
 
-The values are in [`src/avikala_app/web/tokens.css`](src/avikala_app/web/tokens.css), which the app uses. That file is the record of them, and this one says what they are for.
+The values are in [`src/avikala_app/web/tokens.css`](src/avikala_app/web/tokens.css). That file is the record of them, and this one says what they are for.
 
 ## The idea
 
-Checking a page is what an editor does, so the app is an **editor's desk**: white paper, a red pencil, a highlighter, a blue pencil, and what was blacked out. It speaks with the large, sure voice of a magazine, and only where it has something to say. Everything else is quiet, so that the page is the evidence.
+Checking a page is what an editor does, so the app is an **editor's desk, cleared**. Two sheets lie on it: the person's page, and what was read from it. Everything else is the room round them, and keeps quiet.
 
-The one thing to remember is the **ribbon**: a mark's colour runs from its part of the page, across the fold, to the very row it is about.
+Three things follow from it.
+
+- **The light is on the page.** It is white, in full ink, in either theme and at every mark: it is the evidence, and a person compares with all of it. Nothing is laid over it but the frames of what was found. At a mark the room steps back a little, and never the page.
+- **The ribbon joins the sheets.** It is the one thing to remember: a mark's colour runs in full from its part of the page, across the fold, to the very row it is about, with an edge that is seen where its field is as light or as dark as the desk.
+- **The marks are done with the desk's own tools:** a red pencil, a blue pencil, a highlighter, and black tape for what was not read. So a colour is there only with a meaning, and what is pressed is ink.
+
+By day the desk stands in a cool north light; by night it is dark. The system's setting chooses, and a switch in the app overrules it.
+
+## Surfaces
+
+A change of surface divides, and not a line. There are five, and each says of itself what stands on it.
+
+| Surface | Token | What it is |
+|---|---|---|
+| The room | `--room`, and `--room-at-mark` | Behind everything, with the bars, the list of marks and the panel of the mark at hand, which lie on the desk and in no frame |
+| A shelf below | `--room-deep` | The samples, once a person has documents of their own |
+| The page | white | The picture of the person's page, always white |
+| A sheet | `--sheet` | What was read. White by day; dark by night, as a second white sheet glares there |
+| Laid over | `--raised` | Questions, menus, the list of what was found, the screen to take a document away. What is let into one of these or into a sheet is `--well` |
+
+There are two shadows: `--lit`, under paper, and `--lift`, under what is laid over the desk. Buttons, bars and panels have none. Blur is on two small bars that content passes under, the start page's masthead and the page's size; where a browser has none, or less of it is asked for, they are whole.
 
 ## Colour
 
-The greys have no tint and the paper is white, so that a page keeps its own colours. A colour is there only with a meaning. It is used as a full field, with a sign and a word, so that it can be told without colour.
+The greys of the sheets have no tint, and the room's by day has a little blue, as north light has; the page is white, so that it keeps its own colours. A colour with a meaning is always there with a sign and a word, and on the page with an outline of its own, so that it can be told without colour.
 
-| Meaning | The desk | Field | Sign | Outline on the page |
-|---|---|---|---|---|
-| Does not add up | red pencil | red, `#cf280f` | crossed equals sign in a diamond | double line |
-| Doubtful | highlighter | yellow, `#ffd60a` | question mark in a circle | dashed |
-| Not read | blacked out | black; white in the dark | cross in a square | solid, hatched |
-| Could not be judged | – | grey | bar in a dotted circle | dotted |
-| Changed by you | blue pencil | blue, `#1b3fe0` | pencil | thin line |
-| Chosen, with no mark | – | none | none | thick line |
+| Meaning | The tool | Field | Its name in the panel | Sign | Outline on the page |
+|---|---|---|---|---|---|
+| Does not add up | red pencil | red, `#cc2a10` | written in red | crossed equals sign in a diamond | double line |
+| Doubtful | highlighter | yellow, `#ffd60a` | in ink, highlighted | question mark in a circle | dashed |
+| Not read | black tape | black, `#0a0a0a`, with an edge in the dark | white on the tape | cross in a square | solid, hatched |
+| Could not be judged | none | grey | written in grey | bar in a dotted circle | dotted |
+| Changed by you | blue pencil | blue, `#1b3fe0` | written in blue | pencil | thin line |
+| Chosen, with no mark | none | none | none | none | thick line |
 
+- **How loud a mark is.** The ribbon, the cell and the entry in the list are full fields. The panel is not: it stands on the desk, with its name in the mark's colour, so that a person who goes through forty marks is not shouted at forty times. A row is tinted (`--tint`).
+- **Blue is the pencil's alone.** What is pressed is ink by day and white by night, never blue, so that nothing to press can be taken for a change.
 - Green is not used, as nothing is ever said to be right.
 - What was found and not read because the reading ended is not a part that failed: it is grey and dashed, on both sides, with a minus and the words why.
 - A mark that was looked at and left is neutral, with a tick. While something is being corrected, the mark keeps its colour until it is saved.
-- A document with marks of several kinds has a neutral sign for their count.
-- On the page's picture the colours are those of the light theme in both themes, as a page is never dark.
+- A document with marks of several kinds has a neutral sign for their count. On the start page each document shows the signs of the kinds it holds, before the words.
+- What stands on the page's picture, and the signs at the small pages, have the page's own colours in both themes.
 
-The app's name stands in the masthead of the start page, in both scripts and in the colours of the logo: ink and gold on white, ivory and gold on dark. The colours are the logo's alone. Beside a document they would read as a mark, since yellow is for what is doubtful, so the logo does not stand there. The files are copies of those in `docs/assets/logo/`, and a test holds them the same.
+The app's name stands in the masthead of the start page, in both scripts and in the colours of the logo: ink and gold by day, ivory and gold by night. The colours are the logo's alone. Beside a document they would read as a mark, since yellow is for what is doubtful, so the logo does not stand there. The files are copies of those in `docs/assets/logo/`, and a test holds them the same.
+
+Where the system chooses the colours, lines say what surfaces and fields said: round the sheets, the chosen view and the page at hand.
+
+Measured in both themes: text has at least 4.5:1 against what it stands on, and signs, frames and rings at least 3:1.
 
 ## Type
 
 | Face | For | Never for |
 |---|---|---|
 | **Redaction** | the document's name, headlines, the names of marks, page numbers | a sentence with a figure, or anything that was read: its 1 looks like an I |
-| **Redaction 35, 50, 70** | the name "Doubtful" (35) and "Not read" (70), and the headline of the first screen, which comes into focus as one reads it | anything longer than a few words |
-| **Atkinson Hyperlegible Next** | what was read, the reason for a mark, every control | – |
+| **Redaction 35, 50, 70** | the start page's headline, for about a second as the app opens | anything that stays: letters that break up would read as a fault of ours |
+| **Atkinson Hyperlegible Next** | what was read, the reason for a mark, every control | none |
 
 Atkinson Hyperlegible Next is there for a reason: its 0 and O, and its 1, l and I, cannot be taken for one another. What was read is 17 px, in lines under 70 characters, and 16 px in a table; on a phone a table is 13 px, so that its figures fit side by side. Figures have equal widths, and stand to the right.
 
@@ -45,14 +71,31 @@ A headline with a count says it in words, "Four places need a look". One that mu
 
 Both are under the SIL Open Font License 1.1 ([ADR 0005](../../docs/adr/0005-licence-and-terms-constraints.md), [`NOTICE`](../../NOTICE)).
 
+## Shape, space and motion
+
+- **A pill is pressed.** The one way on is filled with ink, others are paper or a shade, and the least of them have no ground until they are pointed at. The name of a mark in the text is a pill too, as it is pressed.
+- **Paper has the corners of paper** (`--cut-corner`, 2 px); what is let into a sheet, and a marked row, has soft ones (`--soft`, 8 px); a menu 14 px.
+- **Two things to choose between are one shape:** the two views, and which files to take.
+- The key of a button stands beside its words without a frame, for who looks for it.
+- On a phone what is pressed is at least 44 px high.
+- **Motion** answers a press, in under 200 ms: a button pales, the room steps back. Two things move by themselves: text appears as it is read, and the start page's headline comes into focus once, out of letters that cannot be made out, in 1.2 seconds. With `prefers-reduced-motion` nothing moves, and the headline stands clean.
+
+## The start page
+
+The documents lie in one row below the words, and **the one to open next is the large one** beside the headline: a person's latest, or, while there is none, the first sample, with "Open this sample". So there is never a second thing as large, and the headline, the button and the row stand still whether there are no documents, one or many, and the large page all but still: with one document it begins lower, by the height of its heading; what changes is what lies in the row. With one document of a person's own the row is the samples', and "Your documents" stands right above the large page, with how long it is kept and "Delete all", so that it is not taken for one of ours; with more the row is their own, latest first, and the samples lie on a shelf below.
+
+Each page is shown from its top, with its name, its pages, and what is to be said of it. A name can be in any script and is cut after three lines. "Delete" is a small grey sign beside the name, always there, as a person who does not know of it would not look for it by pointing; a screen reader is given the document's name with it. The picture of a page is asked for as large as it is shown, and only once it is near the window. A document that is held over the window draws a frame round all of it, as it can be dropped anywhere. One that is refused is said on black tape in the headline's place.
+
 ## The two views
 
-A switch in the masthead, or the key V, leads from one to the other. The corrections go along, and so does the place: a mark leads to the same mark, and a page to the first mark from that page on. The masthead is the same in both, but that only side by side has Find, and there the count of places opens the list of all that was found.
+A switch in the masthead, or the key V, leads from one to the other. The corrections go along, and so does the place: a mark leads to the same mark, and a page to the first mark from that page on. The masthead is the same in both, but that only side by side has Find, and there the count of places opens the list of all that was found. What can be done with the document as a whole, "Read it again" and "Delete", stands quietly at the foot of the panel while nothing in the document is at hand, and is always behind the three dots at the top, which say "More" from 1,100 px on.
 
-- **Side by side**, which opens first. The page left, what was read right, and the ribbon across, for the part that is chosen or pointed at; it starts at the part itself. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. After a change, the word that it is kept and "Next mark" stay at the panel's foot, and what is above them scrolls to the changed line; where there is no room for the line in both halves of its picture, they get lower and keep it. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
-- **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and what was read right below it, with the columns about where the page has them.
+- **Side by side**, which opens first. The page left, what was read right, and the ribbon across, for the part that is chosen or pointed at; it starts at the part itself. The two sides scroll together. Below the text a panel holds the mark's name, the row by its date and its words, the reason, that part of the page's picture enlarged, and what one can do. **What one can do stays at the panel's foot**, and what is above it scrolls, so that no button is ever cut. Of what is said beside the reason the first sentence stands with it, and the rest below the buttons. After a change, the word that it is kept and "Next mark" stand first at the foot, and what is above them scrolls to the changed line. **The row in question is whole above the panel**, also once the panel has grown, and until the person scrolls away. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
+- **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and below it, on a sheet as wide, what was read, so that the two are compared column by column. A picture with a mark has its own ways, "Save as PNG" and "Copy", in the line above it, on a phone too, as what comes of a press is said there.
 
-On a phone there are three tabs: the text, the page, and one at a time. The picture beside a mark is then in two halves, the row's name above and its figures below.
+On a phone there are three tabs: the text, the page, and one at a time. A mark's panel takes less than half of the screen, so that the row in question is seen whole above it: the name, the reason, one strip of the page twice as large, with the half that holds the named cell, and the buttons. Where a row is missing, and while a cell or a row is typed, both halves are shown, one under the other, as the date and the words are to be copied from the page too; the panel is then up to three fifths of the screen, and the row being typed stays above it. In a window less than 700 px high the strip is left out, but for these two halves, and in one less than 600 px high, as of a phone held sideways, they are too: what is to be copied is then under "Show larger" or on the page's own tab. Below 520 px the panel may be three fifths of the screen at any mark. What is done less often is in a menu at the end of that line. The theme and the keys are behind the three dots. In "One at a time" the picture is in two halves, the row's name above and its figures below.
+
+On paper, printing gives what was read, by day's colours, with its marks and without the desk.
 
 ## Rules of behaviour
 
@@ -64,8 +107,8 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 6. **"Right as read" is as good an answer as a change.** The button for a change says "Change it", and not "Correct", which could be read as a claim.
 7. **Where a check could not run, or ran on only part of the document, that is said first**, in both views, and never "No problem found" or "Every mark is dealt with". A part that was left unread, or a sum that was kept as read, still says so when it is chosen. After a change, each check is listed as not run on what it has not looked at since.
 8. **Sums run over the whole document.** While a page is not read, none are shown, and the app says which page is missing.
-9. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
-10. **Every action works by keyboard**, and the focus is always to be seen: after each step it is on the mark, or on what comes next. Single letters can be turned off as keys, for both views at once.
+9. **Motion answers an action**, in under 200 ms. What moves by itself is text appearing as it is read, and once, as the app opens, the start page's headline. With `prefers-reduced-motion` nothing moves.
+10. **Every action works by keyboard**, and what has the focus is in sight, with a ring, and clear of the bars over it: after each step it is on the mark, or on what comes next, and after a question from a menu, on the menu's button. Single letters can be turned off as keys, for both views at once.
 11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere. While it is typed, no key answers, undoes or starts it over. What could not be saved is kept when the document is left, and the list of documents says so. Nothing is called kept that was not: after another window saved first, or had the document read again, the app says what became of each change until the person closes the note. A reading that left no part unread is not given up without a question. Before a document is read again, also by giving the file again, the app says how many changes the new reading starts without, and lists them afterwards until the person closes the list, which can be folded to one line meanwhile. A change taken back and not saved counts like one typed and not saved. "Deleted" is said only of what the app says was deleted.
 12. **A figure shows its picture** (asked for by the owner on 2026-12-28). A chart, a photograph, a drawing or a seal stands in the text where it is read, cut from the page's picture by its box, at about its size on the page, so that a logo stays small. Under it the app says what was not read: what it shows, or all but its lettering, which follows as text; and its caption follows as the reading order has it. It keeps its room before the picture is there, and is never inverted. A logo or an emblem in a header or footer is shown the same way, in its place. Under each, two plain buttons save it as a PNG or copy it, where the app has the document's file to cut it from (#372). A button that is at work says "Making it…", as on the download screen. Each keeps the room of the longest it says, so that none moves. What was had, copied or saved, is said of one picture at a time, until the next press; why one could not be had stays at it until it is tried again; another reading takes both.
 13. **A changed place says so for as long as it is true:** "Changed by you", and, until a check has looked at it again, "Not checked since you changed it.", in both views, in the list and to a screen reader. A mark left open on a table where something else was changed says "Worked out before your change, and not again since." A mark is answered only by an answer to it: a change of all that it names, a row added where one is missing, or "Right as read".
@@ -87,7 +130,7 @@ Given by the owner on 2026-12-27.
 | Question | Answer |
 |---|---|
 | Which of the two directions? | Both, in one app, with a switch. Side by side opens first |
-| The look | Not the plain first round: one with more character, like an editorial magazine. The editor's desk was then agreed |
+| The look | Not the plain first round: one with more character, like an editorial magazine. The editor's desk was then agreed. On 2026-12-30 the owner asked for a calmer and finer look, and chose the desk, cleared, by day first |
 | Colours and signs | Agreed as above |
 | The wording of the marks | Agreed as above |
 | How correcting feels | It waits after each change, in both views |
@@ -97,6 +140,7 @@ Given by the owner on 2026-12-27.
 
 ## Known weaknesses
 
-- Side by side has less of the desk's character than one at a time.
-- On a phone a mark's panel takes about half of the screen.
-- Not yet tried: a screen reader; task 14.10 does so. The app's frame runs in the WebKit and Firefox that its tests drive (14.2); the design's screens were not tried in either, and Safari itself not at all.
+- A phone's strip shows the figures and not the row's name, which is in the panel's words.
+- On a phone a mark with three answers has two lines of buttons.
+- The names of files are set in Redaction, which has no Indian scripts: those are the system's.
+- Not yet tried: a screen reader; task 14.10 does so. Safari itself has not been tried, only the WebKit that the tests drive.
