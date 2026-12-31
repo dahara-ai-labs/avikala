@@ -1228,6 +1228,12 @@ _DETAILS = {
                 ("গ্রাহক", "৫৫১০২")],
     "rates": [("VAT", "5.00%"), ("CGST", "2.50%"), ("Qty", "12")],
     "one amount": [("Due", "1,234.50"), ("Order", "55102"), ("Lines", "3")],
+    "years": [("From", "2025"), ("To", "2026")],
+    "telephone": [("Phone", "98765 43210"), ("Office", "+91 98765-43210"),
+                  ("Toll free", "1800 180 1234")],
+    "whole numbers": [("Order", "55102"), ("Customer", "771205"), ("Pin", "700001")],
+    "grouped rates": [("Margin", "1,200%"), ("Yield", "12,000%")],
+    "one grouped": [("Due", "12,000"), ("Order", "55102")],
 }  # fmt: skip
 
 
@@ -1260,6 +1266,15 @@ def test_the_details_of_an_invoice_are_not_said_to_be_left_unsummed(
         ["5.00 Dr", "1,200.00 Cr"],
         ["रु. 500.00", "रुपये 450"],
         ["টাকা ৫০০", "৪৫০ টাকা"],
+        ["12,000", "1,500"],
+        ["1,20,000", "12,34,567"],
+        ["১২,০০০", "১,৫০০"],  # noqa: RUF001
+        ["१,२०,०००", "१२,०००"],  # noqa: RUF001
+        ["৫০০/=", "৪৫০/="],
+        ["500/-", "450/="],
+        # Four figures with two decimals, beside one that is no code.
+        ["1250.00", "8471.30"],
+        ["8471.30", "1,250.50"],
     ],
 )
 def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(
@@ -1269,3 +1284,16 @@ def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(
     document = _beside_a_summed_table(tmp_path, rows)
 
     assert [one.id for one in document.checks] == ["reading", "tables", "totals"]
+
+
+@pytest.mark.parametrize(
+    "codes",
+    [("8471.30", "9983.11"), ("8471.30.10", "9983.11"), ("৮৪৭১.৩০", "৯৯৮৩.১১")],
+)
+def test_a_column_of_dotted_codes_is_not_taken_for_amounts(
+    tmp_path: Path, codes: tuple[str, str]
+) -> None:
+    rows = [("Laptop", codes[0]), ("Service", codes[1])]
+    document = _beside_a_summed_table(tmp_path, rows)
+
+    assert [one.id for one in document.checks] == ["reading", "tables"]
