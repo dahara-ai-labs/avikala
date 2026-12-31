@@ -354,14 +354,16 @@ def has_table_in_memory(piece):
     return piece.metadata.get("tables", 0) > 0
 ```
 
-A filter on a count does not find the piece of a document that was not read, nor one that version 0.8.1 or earlier stored.
+A filter on a count does not find the piece of a document that was not read, nor one that version 0.8.1 or earlier stored. A filter on `words` does not find a text in a script that writes no spaces, such as Chinese, Japanese or Thai, either: use `characters`.
 
 #### Filter by date
 
 The keys on dates are there only with `AvikalaLoader(…, dates=True)`. **Think before you switch it on.** A date can be somebody's birth date where nothing near it says so. In a paper about people the earliest date is often one, `document_date_first` then shows it, and the metadata goes wherever the piece goes.
 
-- **Right for** invoices, statements, contracts, letters and minutes.
-- **Not for** identity papers, certificates, and forms and lists about people. A range there runs from a birth date to today: it is so wide that nearly everything is in Fits, and a filter on it helps no search.
+- **Meant for** invoices, statements, contracts, letters and minutes. One that names people with their dates of birth, such as an insurance policy with its nominees, a will or an application for a loan, is a paper about people.
+- **Not for** identity papers, certificates, and forms and lists about people. A range there can run from a birth date to today: it is then so wide that nearly everything is in Fits, and a filter on it helps no search.
+
+**Loading again with the switch off does not take dates out of a store.** Chroma keeps the old keys when a piece is stored again under its ID. Delete the document's pieces first, or store with `index()`, as [above](#store-the-pieces-without-doubles), which writes new ones and removes the old.
 
 **A store can hold pieces without these keys**, written with the switch off or by version 0.8.1 or earlier. The filters below take them for Perhaps, and never for Fits; a Milvus collection without dynamic fields gives an error instead. To sort such documents by date, load them with `dates=True` and store them again, in Milvus into a collection with `enable_dynamic_field=True`.
 
