@@ -8,6 +8,7 @@ import contextlib
 import gc
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -41,6 +42,23 @@ pytestmark = pytest.mark.skipif(
 )
 
 TESTS = Path(__file__).resolve().parent
+
+
+@pytest.fixture
+def engine_may_go(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For a test in which the engine stops while it is being read with.
+
+    asyncio sets TCP_NODELAY as it builds a connection. On macOS that fails if
+    the other side has reset it by then, and asyncio leaves what it had built
+    unclosed, which Python warns of when it is collected, in this test or a later
+    one. Without the failure the connection is built, found dead and closed."""
+    set_nodelay = getattr(asyncio.base_events, "_set_nodelay")  # noqa: B009 - private
+
+    def lenient(sock: socket.socket) -> None:
+        with contextlib.suppress(OSError):
+            set_nodelay(sock)
+
+    monkeypatch.setattr(asyncio.base_events, "_set_nodelay", lenient)
 
 
 @pytest.fixture
@@ -415,6 +433,7 @@ def test_an_iterator_closed_on_the_reader_s_own_thread_does_not_wait_there(
     eventually(lambda: engines.running_now() == 0)
 
 
+@pytest.mark.usefixtures("engine_may_go")
 def test_the_log_of_a_stopped_engine_is_named_outside_the_metadata(
     engines: Engines,
     documents: list[str],
@@ -438,6 +457,7 @@ def test_the_log_of_a_stopped_engine_is_named_outside_the_metadata(
     assert all(log in caplog.text for log in logs)
 
 
+@pytest.mark.usefixtures("engine_may_go")
 @pytest.mark.parametrize("on_error", ["raise", "mark"])
 def test_an_engine_that_stops_during_a_document_fails_it(
     engines: Engines,
@@ -464,6 +484,7 @@ def test_an_engine_that_stops_during_a_document_fails_it(
     assert list(local.directory.glob("engine-*.log"))
 
 
+@pytest.mark.usefixtures("engine_may_go")
 @pytest.mark.parametrize("when", ["during a document", "between documents"])
 def test_after_an_engine_stops_the_next_document_is_read_by_another(
     engines: Engines,

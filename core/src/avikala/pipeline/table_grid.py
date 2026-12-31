@@ -410,25 +410,36 @@ def _markdown_cell(field: str, *, header: bool) -> _Written:
     return _Written(text if parts else field, 1, 1, header, parts)
 
 
-def _from_markdown(markdown: str) -> Table | None:
-    lines = [line.strip() for line in markdown.split("\n")]
+def markdown_table_lines(lines: Sequence[str]) -> tuple[int, int] | None:
+    """Where the first table of ``lines`` of Markdown starts, and the line after
+    its last; ``None`` if they hold none."""
     for at in range(len(lines) - 1):
-        delimiters = _fields(lines[at + 1])
-        if "|" in lines[at] and all(map(_DELIMITER_CELL.fullmatch, delimiters)):
+        line = lines[at].strip()
+        if "|" in line and all(
+            map(_DELIMITER_CELL.fullmatch, _fields(lines[at + 1].strip()))
+        ):
             break
     else:
         return None
-    body: list[str] = []
-    for line in lines[at + 2 :]:
-        if "|" not in line or len(body) > MAX_ROWS:
-            break
-        body.append(line)
+    end = at + 2
+    while end < len(lines) and "|" in lines[end] and end - at - 2 <= MAX_ROWS:
+        end += 1
+    return at, end
+
+
+def _from_markdown(markdown: str) -> Table | None:
+    lines = [line.strip() for line in markdown.split("\n")]
+    found = markdown_table_lines(lines)
+    if found is None:
+        return None
+    at, end = found
+    body = lines[at + 2 : end]
     rows = [
         [_markdown_cell(field, header=number == 0) for field in _fields(line)]
         for number, line in enumerate([lines[at], *body])
     ]
     # The line between the header and the body is the table's syntax.
-    runs = [*_runs(lines[:at]), *_runs(lines[at + 2 + len(body) :])]
+    runs = [*_runs(lines[:at]), *_runs(lines[end:])]
     return _placed(rows, caption="", left_out=tuple(runs))
 
 
