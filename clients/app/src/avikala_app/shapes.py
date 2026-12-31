@@ -185,6 +185,39 @@ class Check(Shape):
     """In reading order; there only in a document, not in the list of them."""
 
 
+class NamedLanguage(Shape):
+    """What the line of a document's language says."""
+
+    code: str | None = None
+    name: str | None = None
+    """In English."""
+    own: str | None = None
+    """What it calls itself, where it is written otherwise."""
+    note: str | None = None
+    """What is to be known of one that cannot be read well yet."""
+    several: Literal[True] | None = None
+    """The person said that the document is in more than one language."""
+    english: Literal[True] | None = None
+    """There where a language remembered from before was taken not to be this
+    document's, as nearly all of it is in Latin letters; none is then named."""
+
+
+class Question(Shape):
+    """That the text is in two kinds of letters and no language is named."""
+
+    scripts: list[str]
+    """The one with the most letters first."""
+    languages: list[str]
+    """The codes of those to offer."""
+
+
+class Caution(Shape):
+    """What stands where "No problem found" would promise too much."""
+
+    head: str
+    text: str
+
+
 class Document(Shape):
     """``GET /api/documents/{id}``, and ``document.json`` of a recording."""
 
@@ -221,6 +254,10 @@ class Document(Shape):
     pages: list[DocumentPage]
     findings: Counts
     checks: list[Check]
+    language: NamedLanguage | None = None
+    """Absent for a sample, whose language cannot be named."""
+    asks: Question | None = None
+    caution: Caution | None = None
 
 
 class Answered(Shape):
@@ -277,6 +314,7 @@ class Listed(Shape):
     corrected: Answered | None = None
     """There where a person has changed or answered something (C317), so that the
     list does not say "no problem found" of what no check has run on."""
+    caution: Caution | None = None
 
     @field_validator("checks")
     @classmethod
@@ -292,6 +330,42 @@ class Documents(Shape):
     deleted: list[str] | None = None
     """The IDs of documents that were deleted since the app started and are not
     there again: what a page holds of one that is only not listed stays."""
+
+
+# --- Languages ---
+
+
+class LanguageEntry(Shape):
+    """One language that can be named."""
+
+    code: str
+    codes: list[str]
+    name: str
+    own: list[str]
+    also: list[str]
+    note: str | None = None
+
+
+class Chosen(Shape):
+    """A choice of a language: ``PUT /api/languages`` and ``PUT
+    /api/documents/{id}/language``. Empty: none is named."""
+
+    language: str | None = None
+    several: Literal[True] | None = None
+
+    @model_validator(mode="after")
+    def one_of_them(self) -> Self:
+        if self.language is not None and self.several:
+            raise ValueError("a language or several, not both")
+        return self
+
+
+class Languages(Shape):
+    """``GET /api/languages``."""
+
+    languages: list[LanguageEntry]
+    last: Chosen | None = None
+    """The one last chosen where a document is given."""
 
 
 # --- A page ---

@@ -26,6 +26,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Container,
+    Generator,
     Sequence,
 )
 from dataclasses import dataclass
@@ -38,12 +39,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from avikala.local import engine as local_engine
 from avikala.local.engine import LocalEngineError
 from avikala.pipeline.config import PipelineConfig
+from avikala.pipeline.figure_lines import LANGUAGE_CHECK
 from avikala.pipeline.models import FETCH_COMMAND
 from avikala.result import Element as ReadElement
 from avikala.result import Page as ResultPage
 from avikala.result import Result
 from avikala_app import engine as engines
-from avikala_app import findings, reading
+from avikala_app import findings, language, reading
 from avikala_app.commands import as_run
 from avikala_app.content import by_page, page_of
 from avikala_app.engine import EngineAddress, ReadSettings
@@ -97,6 +99,7 @@ _MAX_TOLD_BY = 64 * 1024
 # What the checks said of a result, kept beside it.
 _MARKS = "marks.json"
 _MAX_MARKS = 64 * 1024**2
+_MAX_FACTS = language.MAX_FACTS
 # Why a check of a document that was not read to its end did not look at it all.
 _ONLY_WHAT_WAS_READ = "Only what was read was checked."
 # After what could not be checked or kept, so long until it is tried again.
@@ -200,11 +203,16 @@ class _Marks:
     result: str
     """``sha256:`` and the hash of what was checked: the result, or what was read
     of a document that was not read to its end."""
-    said: findings.Marked
+    told: language.Told
+    """What the checks said, with what the document's language adds."""
     unkept: str | None = None
     """What is still to be kept beside the result."""
     again: float = 0
     """When keeping it may be tried again, by the monotonic clock."""
+
+    @property
+    def said(self) -> findings.Marked:
+        return self.told.marked
 
 
 @dataclass(frozen=True)
@@ -266,6 +274,12 @@ class Kept:
         """Whether another app is reading it."""
         self.stamp: tuple[int, int, int] | None = None
         """Which writing of ``about.json`` the app last saw."""
+        self.choice: language.Choice | None = None
+        """What was said of its language."""
+        self.choice_stamp: tuple[int, int, int] | None = None
+        self.checked: tuple[str, findings.Marked] | None = None
+        """What the checks said of a result, without its language: by the hash of
+        what was checked, so that another language does not run them again."""
         self.before: _Before | None = None
         """What is still shown until a new reading has laid out a page."""
         self.given_again = False
@@ -492,6 +506,7 @@ class Kept:
             else None,
             findings=self._counts(marks),
             checks=checks,
+            caution=None if marks is None else marks.told.caution,
         )
 
     async def document(self, since: int) -> Document:
@@ -525,6 +540,9 @@ class Kept:
             kept_whole=True if self.kept_whole() else None,
             reading=self.shown_reading(),
             given_again=True if self.given_again else None,
+            language=language.named(self.choice) if marks is None else marks.told.line,
+            asks=None if marks is None else marks.told.asks,
+            caution=None if marks is None else marks.told.caution,
         )
 
     async def _page_with_marks(self, number: int) -> tuple[_Marks | None, Page | None]:
@@ -558,7 +576,7 @@ class Kept:
                 said = marks.said.of_page(one.number)
                 pages.append(shown.model_copy(update={"findings": said}))
             if self.marking is told:
-                return AsRead(self.key, marks.result, pages)
+                return AsRead(self.key, marks.result, pages, marks.told.code)
 
     def _gaps(self) -> Gaps:
         """What a reading that ended early left unread."""
@@ -748,11 +766,13 @@ class Library:
         *,
         say: Callable[[str], None],
         checker: findings.Checker,
+        letters: language.LanguageCheck,
         version: str,
         command: Sequence[str] = reading.COMMAND,
         limits: Limits = _LIMITS,
     ) -> None:
         self._checker = checker
+        self._letters = letters
         self._version = version
         self._marking: set[asyncio.Task[_Marks | None]] = set()
         self.keep = keep
@@ -876,32 +896,99 @@ class Library:
                     self.keep.write(key, hashed, _RESULT, data)
                 except NotKeptError as error:
                     self.say(f"avikala app: what was read so far is not kept: {error}")
-        if (said := self._marks_kept(key, hashed)) is not None:
-            return _Marks(hashed, said)
-        if shown is None:
-            shown = await asyncio.to_thread(self._result_shown, document, hashed)
-        pages: asyncio.Future[list[Page]] = asyncio.get_running_loop().create_future()
-        pages.set_result(shown)
+        said = self._marks_kept(key, hashed)
+        if said is None and document.checked and document.checked[0] == hashed:
+            said = document.checked[1]
+        unkept = None
         path = self.keep.path(key, hashed, _RESULT)
-        if path.is_file():
-            said = await self._run_checks(path, hashed, pages)
-        elif account is None:
-            return None
-        else:
-            # What could not be kept is held for as long as it is checked.
-            with tempfile.NamedTemporaryFile(suffix=".json") as held:
-                held.write(data)
-                held.flush()
-                said = await self._run_checks(Path(held.name), hashed, pages)
-        content = _KeptMarks(
-            version=self._version,
-            findings=list(said.findings),
-            checks=list(said.checks),
+        if not path.is_file() and account is None:
+            if said is None:
+                return None
+            # What was found is kept, and the result is not: it is shown as it
+            # is, and nothing more can be counted.
+            code = document.choice.language if document.choice else None
+            facts = language.failed(code, self._version)
+            return _Marks(
+                hashed, language.told(said, facts, document.choice, ran=False)
+            )
+        with self._file_of(path, data) as result:
+            if said is None:
+                if shown is None:
+                    shown = await asyncio.to_thread(
+                        self._result_shown, document, hashed
+                    )
+                pages: asyncio.Future[list[Page]] = (
+                    asyncio.get_running_loop().create_future()
+                )
+                pages.set_result(shown)
+                said, (facts, ran) = await asyncio.gather(
+                    self._run_checks(result, hashed, pages),
+                    self._facts(document, hashed, result),
+                )
+                content = _KeptMarks(
+                    version=self._version,
+                    findings=list(said.findings),
+                    checks=list(said.checks),
+                )
+                # As the shapes are: what does not apply is absent.
+                unkept = content.model_dump_json(exclude_none=True)
+            else:
+                facts, ran = await self._facts(document, hashed, result)
+        document.checked = (hashed, said)
+        checked = _Marks(
+            hashed,
+            language.told(said, facts, document.choice, ran=ran),
+            unkept,
         )
-        # As the shapes are: what does not apply is absent.
-        checked = _Marks(hashed, said, content.model_dump_json(exclude_none=True))
         self._keep_marks(document, checked)
         return checked
+
+    @contextlib.contextmanager
+    def _file_of(self, path: Path, data: bytes) -> Generator[Path]:
+        """The result's file: what could not be kept is held in one for as long as
+        it is looked at."""
+        if path.is_file():
+            yield path
+            return
+        with tempfile.NamedTemporaryFile(suffix=".json") as held:
+            held.write(data)
+            held.flush()
+            yield Path(held.name)
+
+    async def _facts(
+        self, document: Kept, hashed: str, result: Path
+    ) -> tuple[language.Facts, bool]:
+        """What the check of the language says of the result, as it was kept or
+        else made now, and whether it ran."""
+        code = document.choice.language if document.choice else None
+        try:
+            data = self.keep.read(document.key, hashed, language.FACTS, _MAX_FACTS)
+        except NotKeptError as error:
+            self.say(f"avikala app: {error}")
+            data = None
+        if data is not None and len(data) <= _MAX_FACTS:
+            with contextlib.suppress(ValueError):
+                kept = language.Facts.model_validate_json(data)
+                if kept.version == self._version and kept.language == code:
+                    return kept, True
+        sha256 = hashed.removeprefix("sha256:")
+        found = await self._letters.run(result, sha256, result.stat().st_size, code)
+        if found is None:
+            return language.failed(code, self._version), False
+        self._keep_facts(document, hashed, found)
+        return found, True
+
+    def _keep_facts(self, document: Kept, hashed: str, found: language.Facts) -> None:
+        # As ``_keep_marks``: nothing of one deleted, or held by another.
+        path = self.keep.path(document.key, hashed, _RESULT)
+        content = found.model_dump_json(exclude_none=True).encode()
+        try:
+            with self.keep.changing():
+                if document.elsewhere or not path.is_file():
+                    return
+                self.keep.write(document.key, hashed, language.FACTS, content)
+        except (NotKeptError, OSError) as error:
+            self.say(f"avikala app: what was counted is not kept: {error}")
 
     def _result_shown(self, document: Kept, hashed: str) -> list[Page]:
         read = self.result_pages(document, hashed)
@@ -1028,6 +1115,8 @@ class Library:
                 return None
             document = Kept(self, key, about)
             document.stamp = stamp
+            document.choice_stamp = self.keep.stamp(key, language.CHOICE)
+            document.choice = self._choice(key)
             self._restore(document)
             self._claimed_elsewhere(document)
         except NotKeptError as error:
@@ -1061,6 +1150,10 @@ class Library:
         if document.claim is not None:
             return
         try:
+            chosen = self.keep.stamp(document.key, language.CHOICE)
+            if chosen != document.choice_stamp:
+                document.choice_stamp = chosen
+                self._retell(document, self._choice(document.key))
             stamp = self.keep.stamp(document.key, ABOUT)
             if stamp == document.stamp and not document.elsewhere:
                 return
@@ -1165,6 +1258,63 @@ class Library:
             document.revision = self.revised()
             self.say(f"avikala app: {error}")
 
+    # --- The language ---
+
+    def _choice(self, key: str) -> language.Choice | None:
+        """What was said of a document's language; ``NotKeptError``."""
+        data = self.keep.read_file(key, language.CHOICE, language.MAX_CHOICE)
+        return language.choice_of(data)
+
+    def last_chosen(self) -> language.Choice | None:
+        """The choice last made where documents are given."""
+        try:
+            data = self.keep.read_own(language.LAST, language.MAX_CHOICE)
+        except NotKeptError as error:
+            self.say(f"avikala app: {error}")
+            return None
+        return language.choice_of(data)
+
+    def keep_last(self, choice: language.Choice) -> None:
+        """``NotKeptError``."""
+        self.keep.write_own(language.LAST, choice.written())
+
+    async def choose(self, document: Kept, choice: language.Choice) -> None:
+        """Keep what a person said of a document's language; ``ElsewhereError``,
+        ``NotKeptError``, ``KeyError`` for one that was deleted."""
+        async with self._changing:
+            if not self._ours_to_change(document):
+                raise ElsewhereError
+            self._write_choice(document, choice)
+
+    def _write_choice(self, document: Kept, choice: language.Choice) -> None:
+        with self.keep.changing():
+            # One that was deleted is not made again.
+            if not self.keep.file(document.key, ABOUT).is_file():
+                raise KeyError(document.id)
+            unflushed = self.keep.write_file(
+                document.key, language.CHOICE, choice.written()
+            )
+            document.choice_stamp = self.keep.stamp(document.key, language.CHOICE)
+        if unflushed:
+            self.say(f"avikala app: {unflushed}")
+        self._retell(document, choice)
+
+    def _retell(self, document: Kept, choice: language.Choice | None) -> None:
+        """Say the document's marks anew in this language: the pages that had or
+        may have marks of one are asked for again."""
+        task = document.marking
+        before = None
+        if task is not None and task.done() and not task.cancelled():
+            before = task.result()
+        document.choice = choice
+        document.marking = None
+        document.revision = self.revised()
+        if before is None:
+            return
+        for one in before.said.findings:
+            if one.check == LANGUAGE_CHECK:
+                document.changed_page(one.page)
+
     # --- Taking a document in ---
 
     async def take(
@@ -1174,6 +1324,7 @@ class Library:
         length: int | None,
         *,
         unsaved: Container[str] = (),
+        said: language.Choice | None = None,
     ) -> str:
         """Take in the document whose bytes are ``chunks``, ``length`` of them if
         that is known, and give its ID; ``RefusedError``. One that is kept already
@@ -1211,6 +1362,7 @@ class Library:
                         name[:MAX_NAME],
                         opened,
                         waits=await self._waits(there, unsaved),
+                        said=said,
                     )
         except NotKeptError as error:
             message = f"It could not be kept: {error}"
@@ -1235,7 +1387,13 @@ class Library:
         return id_ in unsaved or await self.holds_changes(document)
 
     def _keep_it(
-        self, incoming: Incoming, name: str, opened: Opened, *, waits: bool
+        self,
+        incoming: Incoming,
+        name: str,
+        opened: Opened,
+        *,
+        waits: bool,
+        said: language.Choice | None,
     ) -> str:
         key = incoming.sha256
         id_ = key.removeprefix("sha256:")
@@ -1244,6 +1402,7 @@ class Library:
             # One that another app holds is opened as it stands.
             if self._ours_to_change(document):
                 self._update(document, name=name)
+                self._given_a_language(document, said)
                 # A whole result is not given up for a file that is given again.
                 short = document.state != "finished" and not document.kept_whole()
                 if short and not waits and document.claim is None:
@@ -1270,7 +1429,27 @@ class Library:
             claim.release()
             raise
         self._documents[id_] = document
+        self._given_a_language(document, said or self._as_remembered())
         return id_
+
+    def _as_remembered(self) -> language.Choice | None:
+        """The last choice, for a document of which nothing was said."""
+        last = self.last_chosen()
+        return last and last.model_copy(update={"by": "remembered", "asked": None})
+
+    def _given_a_language(self, document: Kept, said: language.Choice | None) -> None:
+        """The choice that came with a document, where it has none: never over one
+        made at the document. That it cannot be kept does not refuse the
+        document."""
+        held = document.choice
+        if said is None or not said.says_something:
+            return
+        if held is not None and (held.by == "person" or held.says_something):
+            return
+        try:
+            self._write_choice(document, said)
+        except (NotKeptError, KeyError) as error:
+            self.say(f"avikala app: its language is not kept: {error}")
 
     async def _take_given(self, given: _Given) -> None:
         async def chunks() -> AsyncIterable[bytes]:

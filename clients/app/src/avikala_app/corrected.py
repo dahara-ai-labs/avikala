@@ -29,6 +29,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
+from avikala.pipeline.figure_lines import LANGUAGE_CHECK
 from avikala.pipeline.numbers import read_number
 from avikala.pipeline.table_changes import with_cells, with_rows
 from avikala.pipeline.table_check import (
@@ -59,14 +60,18 @@ TABLES = "tables"
 # Which parts failed: no change of a table's figures bears on it.
 READING = "reading"
 
-# As ``findings`` names one of the check of tables.
-_FOUND_HERE = re.compile(TABLES + r"-[0-9a-f]{16}(-[0-9]{1,6})?", re.ASCII)
+# As ``findings`` names one of the check of tables, or of the language.
+_FOUND_HERE = re.compile(
+    rf"({TABLES}|{LANGUAGE_CHECK})-[0-9a-f]{{16}}(-[0-9]{{1,6}})?", re.ASCII
+)
 
 
 def may_be_found_again(identifier: str) -> bool:
-    """Whether ``identifier`` can be of a mark that the check gives on corrected
-    figures. Such a mark is none of those of what was read, and its ID changes
-    with the figures, so it is known by its form alone."""
+    """Whether ``identifier`` can be of a mark that is not among those of what was
+    read as it now stands, and yet was: one that the check of tables gives on
+    corrected figures, whose ID changes with the figures, or one of the language,
+    which goes and comes as another language is named. It is known by its form
+    alone."""
     return _FOUND_HERE.fullmatch(identifier) is not None
 
 

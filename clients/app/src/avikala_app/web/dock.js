@@ -317,8 +317,10 @@ function saidOf({ desk, marksHere, touched }, { element, page, cell }) {
     .flatMap((check) => check.unjudged ?? [])
     .find((place) => place.page === page && place.element === element.id);
   if (unjudged) return `Not marked. ${unjudged.reason}`;
-  return unchecked(desk.document.checks).length
-    ? "Not marked. Not everything was checked."
+  if (unchecked(desk.document.checks).length)
+    return "Not marked. Not everything was checked.";
+  return desk.document.caution
+    ? "Nothing was marked here. No check reads the words: compare them with the page."
     : "No problem found here.";
 }
 

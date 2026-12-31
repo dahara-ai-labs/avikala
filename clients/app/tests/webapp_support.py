@@ -25,7 +25,7 @@ import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
 from avikala.local.engine import Local
-from avikala_app import downloads, files, findings, reading, server
+from avikala_app import downloads, files, findings, language, reading, server
 from avikala_app.engine import EngineAddress, read_settings
 from avikala_app.sources.library import Limits
 from avikala_app.sources.opened import Files
@@ -162,6 +162,7 @@ def running(
     local: Local | None = None,
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
+    language_command: tuple[str, ...] = language.COMMAND,
     files_command: tuple[str, ...] = files.COMMAND,
     files_time_limit: float = downloads.TIME_LIMIT,
     samples: Path | None = None,
@@ -194,6 +195,7 @@ def running(
         local=local,
         checks=checks,
         check_time_limit=check_time_limit,
+        language_command=language_command,
         files_command=files_command,
         files_time_limit=files_time_limit,
         samples=samples or SAMPLES,

@@ -895,6 +895,7 @@ def test_no_process_of_the_app_loads_pillow_s_fonts(
     assert {line.split()[1] for line in written if line.startswith("started")} == {
         "avikala_app.reading",
         "avikala_app.findings",
+        "avikala_app.language",
         "avikala_app.pictures",
     }
     assert [line for line in written if line.startswith("fonts")] == []

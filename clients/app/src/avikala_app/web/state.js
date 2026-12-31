@@ -453,16 +453,18 @@ export function sinceChanged(checks, again = false, partly = false) {
  * What can be said of a document that was read: what needs a look, or else that no
  * problem was found, and with what was checked; a check that could not run first.
  * Never that anything is correct, and that no problem was found only of a document
- * that was read to its end.
+ * that was read to its end, and whose words a check or a person here can be
+ * thought to read: of another the app sends its `caution` instead.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[], dealt?: Dealt }} document
+ *   checks: Check[], dealt?: Dealt,
+ *   caution?: import("./types.js").Caution }} document
  *   `findings` counts what still needs a look, and `dealt` what a person has
  *   answered.
  * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
  *   place to show first.
  */
-export function verdict({ state, findings, checks, dealt }) {
+export function verdict({ state, findings, checks, dealt, caution }) {
   const count = places(findings);
   const missed = unchecked(checks);
   const unjudged = findings.could_not_be_judged;
@@ -507,7 +509,7 @@ export function verdict({ state, findings, checks, dealt }) {
   if (done && state === "finished" && !dealt?.lost) {
     return {
       head: "Every mark is dealt with",
-      text: join(done, judged, unseen),
+      text: join(done, judged, unseen, caution?.text ?? ""),
       first: false,
     };
   }
@@ -527,7 +529,10 @@ export function verdict({ state, findings, checks, dealt }) {
       first: false,
     };
   }
-  const caveat = "A mistake that these checks cannot see is still possible.";
+  // The caution says more than this, and in its place.
+  const caveat = caution
+    ? ""
+    : "A mistake that these checks cannot see is still possible.";
   // Of a document that a person has changed, it is never said that no problem
   // was found: the figures are theirs.
   if (dealt?.edited)
@@ -535,6 +540,7 @@ export function verdict({ state, findings, checks, dealt }) {
       head: "Checked again",
       text: join(
         "With your changes, these checks found nothing.",
+        caution?.text ?? "",
         looked,
         unseen,
         caveat,
@@ -542,8 +548,8 @@ export function verdict({ state, findings, checks, dealt }) {
       first: false,
     };
   return {
-    head: unseen ? NONE_IN_CHECKED : "No problem found",
-    text: join(looked, unseen, caveat),
+    head: caution?.head ?? (unseen ? NONE_IN_CHECKED : "No problem found"),
+    text: join(caution?.text ?? "", looked, unseen, caveat),
     first: false,
   };
 }
@@ -566,7 +572,7 @@ function answered(dealt) {
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
  *   checks: Check[], pages?: number, pages_read?: number, pages_in_part?: number,
  *   corrected?: { changed: number, left: number }, unsaved?: boolean,
- *   earlier?: boolean }} listed Its
+ *   earlier?: boolean, caution?: import("./types.js").Caution }} listed Its
  *   pages where it is read here; `corrected` counts what a person has changed and
  *   left as read, and `unsaved` says that this browser holds changes of the
  *   document that are not saved, so that nothing is said of its checks.
@@ -615,7 +621,9 @@ export function listedWords(listed) {
     changed ? "Changed by you" : "",
     before,
   ].filter(Boolean);
-  const clear = listed.findings.gathered ? NONE_IN_CHECKED : "No problem found";
+  const clear =
+    listed.caution?.head ??
+    (listed.findings.gathered ? NONE_IN_CHECKED : "No problem found");
   return open.join(". ") || clear;
 }
 

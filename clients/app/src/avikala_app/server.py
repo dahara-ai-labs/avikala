@@ -18,7 +18,15 @@ from starlette.types import ASGIApp
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from avikala.local.engine import Local
-from avikala_app import corrections, documents, downloads, files, findings, reading
+from avikala_app import (
+    corrections,
+    documents,
+    downloads,
+    files,
+    findings,
+    language,
+    reading,
+)
 from avikala_app import engine as engines
 from avikala_app.commands import as_run
 from avikala_app.guards import AnswerHeaders, Guard
@@ -119,6 +127,7 @@ def create_app(
     limits: ReadLimits = _LIMITS,
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
+    language_command: tuple[str, ...] = language.COMMAND,
     files_command: tuple[str, ...] = files.COMMAND,
     files_time_limit: float = downloads.TIME_LIMIT,
     web: Path = WEB,
@@ -149,6 +158,9 @@ def create_app(
     checker = findings.Checker(
         checks or findings.checks(), time_limit=check_time_limit, say=say
     )
+    letters = language.LanguageCheck(
+        version=version("avikala-app"), command=language_command, say=say
+    )
     library = Library(
         Keep(folder),
         pictures,
@@ -157,6 +169,7 @@ def create_app(
         own,
         say=say,
         checker=checker,
+        letters=letters,
         version=version("avikala-app"),
         command=reading_command,
         limits=limits,
@@ -169,6 +182,7 @@ def create_app(
             opened,
             pictures,
             checker,
+            letters,
             max_document_bytes=max_bytes,
             max_pages=max_pages,
             max_result_bytes=MAX_RESULT_BYTES,
@@ -264,6 +278,7 @@ def create_app(
             await own.close()
             await pictures.close()
             await checker.close()
+            await letters.close()
             await taking.close()
 
     made = Starlette(routes=routes, lifespan=lifespan)

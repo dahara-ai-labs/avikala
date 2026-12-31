@@ -229,6 +229,12 @@ class _Pages(Sequence[Page]):
         return self._made[at]
 
 
+def pages_of(result: Result) -> Sequence[Page]:
+    """The pages of ``result`` as the app shows them, each made when it is first
+    looked at."""
+    return _Pages(by_page(result))
+
+
 def subject(result: Result) -> Subject:
     """What the checks look at in ``result``."""
     elements = by_page(result)
@@ -448,6 +454,19 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
         if (placed := _placed(found, len(pages), elements)) is not None:
             made.append((one.check, placed))
     return made
+
+
+def placed_findings(
+    said: Sequence[ResultFinding], pages: Sequence[Page]
+) -> list[Finding]:
+    """Findings as ``result.v1`` holds them, each held to a place of ``pages`` and
+    with its ID, as those of a result are."""
+    return identified(_of_result(_Lists(findings=tuple(said)), pages))
+
+
+def check_of(identifier: str, state: CheckState, why: str | None) -> CheckShape:
+    """A check of a result by its ID, as the app says it."""
+    return CheckShape(id=identifier, name=_named(identifier), state=state, why=why)
 
 
 def _with_result(

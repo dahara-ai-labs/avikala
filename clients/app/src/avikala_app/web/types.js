@@ -62,6 +62,25 @@
  * @property {string} [why]
  * @property {Unjudged[]} [unjudged] In a document, not in the list of them.
  *
+ * @typedef {object} Caution What stands where "No problem found" would promise
+ *   too much.
+ * @property {string} head
+ * @property {string} text
+ *
+ * @typedef {object} NamedLanguage What the line of a document's language says.
+ * @property {string} [code]
+ * @property {string} [name] In English.
+ * @property {string} [own] What it calls itself, where it is written otherwise.
+ * @property {string} [note] What is to be known of one that cannot be read well.
+ * @property {true} [several] In more than one language.
+ * @property {true} [english] A remembered language was taken not to be this
+ *   document's, as nearly all of it is in Latin letters.
+ *
+ * @typedef {object} Question That the text is in two kinds of letters and no
+ *   language is named.
+ * @property {string[]} scripts The one with the most letters first.
+ * @property {string[]} languages The codes of those to offer.
+ *
  * @typedef {object} DocumentShape `GET /api/documents/{id}`.
  * @property {string} id
  * @property {string} name
@@ -87,6 +106,9 @@
  * @property {DocumentPage[]} pages
  * @property {Counts} findings
  * @property {Check[]} checks
+ * @property {NamedLanguage} [language] Absent for a sample.
+ * @property {Question} [asks]
+ * @property {Caution} [caution]
  *
  * @typedef {object} Listed One document of `GET /api/documents`.
  * @property {string} id
@@ -106,6 +128,7 @@
  *   changed and left as read.
  * @property {true} [earlier] Changes of an earlier reading are not on this one,
  *   and their list has not been closed.
+ * @property {Caution} [caution]
  *
  * @typedef {{ text: string } | { math: string }} Run
  *
