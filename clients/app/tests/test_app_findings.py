@@ -1276,6 +1276,8 @@ def test_the_details_of_an_invoice_are_not_said_to_be_left_unsummed(
         ["1234.50", "2499.99"],
         ["১২৩৪.৫০", "২৪৯৯.৯৯"],
         ["8471.30", "9983.11"],
+        ["12, 000", "1, 20, 000"],
+        ["12,000/- only", "450/= only"],
     ],
 )
 def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(
@@ -1303,7 +1305,9 @@ def _is_said_unsummed(tmp_path: Path, *rows: Sequence[str]) -> bool:
     "heading",
     ["HSN", "SAC", "HS Code", "HSN/SAC", "HSN / SAC Code", "HSN No.", "SAC No", "Code",
      "Item Code", "Item No.", "H.S.N.", "Tariff", "Tariff Heading", "कोड", "কোড",
-     "एचएसएन", "एचएसएन कोड", "এইচএসএন", "এইচএসএন/কোড নং"],
+     "एचएसएन", "एचएसएन कोड", "এইচএসএন", "এইচএসএন/কোড নং",
+     "HSNCode", "HSN Code*", "HSN (GST)", "Customs Tariff Heading", "Tariff Code (HS)",
+     "एसएसी", "एचएसएन/एसएसी", "এসএসি", "এইচএসএন/এসএসি"],
 )  # fmt: skip
 def test_a_column_that_its_heading_calls_codes_holds_no_amounts(
     tmp_path: Path, heading: str
@@ -1315,7 +1319,7 @@ def test_a_column_that_its_heading_calls_codes_holds_no_amounts(
 
 @pytest.mark.parametrize(
     "heading",
-    ["Value", "Item", "HSN / Amount", "Code / Rate", "Amount (SAC)", "No.", "কোড ও টাকা"],
+    ["Value", "Item", "HSN / Amount", "Code / Rate", "Amount (SAC)", "কোড ও টাকা"],
 )
 def test_a_heading_that_says_more_than_codes_leaves_the_amounts(
     tmp_path: Path, heading: str
@@ -1343,7 +1347,14 @@ def test_a_column_of_amounts_beside_one_of_codes_is_still_summed_or_said(
 @pytest.mark.parametrize(
     ("other", "said"),
     # An amount beyond doubt beside them shows them to be no amounts.
-    [("₹500", False), ("12,000", False), ("500/-", False), ("12", True), ("x", True)],
+    [
+        ("₹500", False),
+        ("12,000", False),
+        ("45,000.00", False),
+        ("500/-", False),
+        ("12", True),
+        ("x", True),
+    ],
 )
 def test_with_no_heading_another_column_of_amounts_shows_which_are_codes(
     tmp_path: Path, codes_first: bool, other: str, said: bool
@@ -1354,3 +1365,71 @@ def test_with_no_heading_another_column_of_amounts_shows_which_are_codes(
     rows = zip(("", "Laptop", "Service"), *columns, strict=True)
 
     assert _is_said_unsummed(tmp_path, *rows) is said
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["No.", "Nos", "Roll Nos", "Number", "Khasra No.", "Khata", "Plot", "Token",
+     "Account", "A/c No.", "Invoice", "खसरा नं.", "खाता संख्या", "क्रमांक", "দাগ নং",
+     "হিসাব নম্বর", "রোল"],
+)  # fmt: skip
+def test_a_column_of_numbers_of_something_holds_no_amounts(
+    tmp_path: Path, heading: str
+) -> None:
+    rows = [("Owner", heading), ("Ram", "101,102"), ("Shyam", "215,216")]
+
+    assert not _is_said_unsummed(tmp_path, *rows)
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["No. / Amount", "Invoice Amount", "Invoice Value", "Account Balance", "Plot Price",
+     "खाता राशि", "হিসাব নম্বর / টাকা", "Note"],
+)  # fmt: skip
+def test_a_heading_that_names_an_amount_too_keeps_them(
+    tmp_path: Path, heading: str
+) -> None:
+    rows = [("Owner", heading), ("Ram", "101,102"), ("Shyam", "215,216")]
+
+    assert _is_said_unsummed(tmp_path, *rows)
+
+
+def _titled(*headings: str) -> dict[str, Any]:
+    """A table with a title across it, above its row of headings."""
+    heads = "".join(f"<th>{one}</th>" for one in headings)
+    body = "<tr><td>Laptop</td><td>8471.30</td><td>{}</td></tr>"
+    text = (
+        f"<table><thead><tr><th colspan='3'>Tax Invoice</th></tr><tr>{heads}</tr>"
+        f"</thead>{body.format('1234.50')}{body.format('')}</table>"
+    )
+    return element(1, type="table", text=text, text_format="html")
+
+
+@pytest.mark.parametrize(
+    ("headings", "said"),
+    # A title is no heading of a column: it neither hides codes nor makes numbers.
+    [(("Item", "HSN", "Amount"), False), (("Item", "Value", "Amount"), True)],
+)
+def test_a_title_above_the_headings_says_nothing_of_a_column(
+    tmp_path: Path, headings: tuple[str, str, str], said: bool
+) -> None:
+    summed = _table(*_GOODS, ("Total", "36.50"))
+    other = _titled(*headings) | {"id": "p1-9", "reading_order": 1009}
+
+    checks = [one.id for one in _findings(tmp_path, other, summed)[0].checks]
+
+    assert ("totals" in checks) is said
+
+
+def test_one_amount_that_spans_two_rows_counts_once(tmp_path: Path) -> None:
+    text = (
+        "<table><thead><tr><th>Item</th><th>Value</th></tr></thead>"
+        "<tr><td>a</td><td rowspan='2'>12,000</td></tr><tr><td>b</td></tr></table>"
+    )
+    other = element(1, type="table", text=text, text_format="html")
+    summed = _table(*_GOODS, ("Total", "36.50"))
+    other |= {"id": "p1-9", "reading_order": 1009}
+
+    checks = [one.id for one in _findings(tmp_path, other, summed)[0].checks]
+
+    assert checks == ["reading", "tables"]

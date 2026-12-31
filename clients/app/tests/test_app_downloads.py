@@ -1244,7 +1244,9 @@ def test_what_is_not_seen_is_shown_in_each_file_and_in_one_form_each(
             2,
             type="table",
             text="<table><tr><th>Item</th><th>Amount</th></tr>"
-            "<tr><td>Pens\u2060\ufeff</td><td>\u202e001</td></tr></table>",
+            "<tr><td>Pens\u2060\ufeff</td><td>\u202e001</td></tr>"
+            "<tr><td>in\u00adk 1\u180e2</td><td>\u1820\u180e\u1820\u200f</td></tr>"
+            "</table>",
             text_format="html",
         ),
     ]
@@ -1275,5 +1277,8 @@ def test_what_is_not_seen_is_shown_in_each_file_and_in_one_form_each(
     for held in (written, "\n".join(cells)):
         assert "Pens[U+2060][U+FEFF]" in held
         assert "[RLO]001" in held
+        assert "in[U+00AD]k 1[U+180E]2" in held
+        # Mongolian's own separator and a mark of direction are left.
+        assert "\u1820\u180e\u1820\u200f" in held
         assert "\u2060" not in held
         assert "\ufeff" not in held

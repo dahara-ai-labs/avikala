@@ -19,9 +19,11 @@ const NAMES = new Map([
 const REORDERING = /([\u202a-\u202e\u2066-\u2069])/;
 
 // Those that are named where they stand: the ones that reorder, those with no
-// width, and tags, which can spell words that a program reads and nobody sees.
+// width, the soft hyphen, and tags, which can spell words that a program reads and
+// nobody sees. So is the Mongolian vowel separator, but between two Mongolian
+// letters.
 const MARKED =
-  /([\u202a-\u202e\u2066-\u2069\u200b\u2060-\u2064\ufeff\u{e0000}-\u{e007f}])/u;
+  /([\u202a-\u202e\u2066-\u2069\u00ad\u200b\u2060-\u2064\ufeff\u{e0000}-\u{e007f}]|(?<![\u1820-\u18aa]|\u180b|\u180c|\u180d|\u180f)\u180e|\u180e(?![\u1820-\u18aa]))/u;
 
 // The flags of England, Scotland and Wales are tags that show, and stay whole.
 const FLAGS =
