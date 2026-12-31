@@ -121,14 +121,9 @@ def test_each_finding_is_said_once_and_in_its_place(tmp_path: Path, state: str) 
         assert answered_there is (state == "answered"), markdown
     for kind in ("docx", "html"):
         lines = [line for line in said[kind] if line]
-        # The page's finding stands at its page too, after its first part; the
-        # document's only in the list.
-        assert lines.count(_PAGE) == 1, lines
-        assert lines.index(_PAGE) == lines.index(BENGALI) + 1
-        assert _DOCUMENT not in lines
-        after = lines[lines.index(_PAGE) + 1]
-        assert (after == "Left as read by you.") is (state == "answered"), lines
         assert not [line for line in lines if line.startswith(("[Page", "[Text of"))]
+        assert _PAGE not in lines, lines
+        assert _DOCUMENT not in lines, lines
     # As read, nothing a person typed, and no mark of what was changed.
     for kind, lines in before.items():
         text = "\n".join(lines)
@@ -155,18 +150,57 @@ def _export_knows_the_check() -> bool:
     return to_html([element], findings=[finding]) != to_html([element])
 
 
-@pytest.mark.skipif(
+_WAITS = pytest.mark.skipif(
     not _export_knows_the_check(),
     reason="waits for core: its Word and HTML export does not know the unsure check",
 )
-@pytest.mark.parametrize("kind", ["docx", "html"])
-def test_word_and_the_web_page_say_it_under_an_unsure_part(
-    tmp_path: Path, kind: str
-) -> None:
+
+
+def _outside_the_list(tmp_path: Path, kind: str) -> list[str]:
+    """The lines of the file below what it says of itself at its top."""
     with app(tmp_path / "kept", how_sure=True) as one:
         id_ = give(one, _all_four(), "bn")
         read(one, id_)
         lines = [line for line in _said(one, id_)[kind] if line]
+    return lines[lines.index("Page 1") - 2 :]
+
+
+@_WAITS
+@pytest.mark.parametrize("kind", ["docx", "html"])
+def test_word_and_the_web_page_say_it_under_an_unsure_part(
+    tmp_path: Path, kind: str
+) -> None:
+    lines = _outside_the_list(tmp_path, kind)
 
     under = lines[lines.index(_TEXTS[2]) + 1]
-    assert "not sure" in under, lines
+    assert "read wrongly" in under or "not sure" in under, lines
+
+
+@_WAITS
+@pytest.mark.parametrize("kind", ["docx", "html"])
+def test_word_and_the_web_page_say_once_that_a_page_is_unsure(
+    tmp_path: Path, kind: str
+) -> None:
+    lines = _outside_the_list(tmp_path, kind)
+
+    of_a_page = [
+        line
+        for line in lines
+        if ("read wrongly" in line or "not sure" in line) and "age 1" in line
+    ]
+    assert len([line for line in of_a_page if "above" not in line]) == 1, lines
+
+
+@_WAITS
+@pytest.mark.parametrize("kind", ["docx", "html"])
+def test_word_and_the_web_page_say_once_that_the_document_is_unsure(
+    tmp_path: Path, kind: str
+) -> None:
+    lines = _outside_the_list(tmp_path, kind)
+
+    of_the_document = [
+        line
+        for line in lines
+        if ("read wrongly" in line or "not sure" in line) and "document" in line
+    ]
+    assert len(of_the_document) == 1, lines

@@ -1000,34 +1000,20 @@ def _left_out(made: taken_pictures.Cut) -> str | None:
     return f"{made.saved:,} of {made.of:,} pictures are in this file. Not in it: {why}."
 
 
-def _under(
-    result: Result, elements: Sequence[Element], said: _Said
-) -> dict[str, list[str]]:
-    """What the Word file and the web page say under each element. A finding
-    about a page or the whole document stands in the list at the top; one about a
-    page stands at that page too, after its first part."""
+def _under(said: _Said) -> dict[str, list[str]]:
+    """What the Word file and the web page say under each element. Core writes
+    its own line for each finding: what was answered of it stands under that of a
+    part, and under that of a document in Latin letters. Of an unsure page or
+    document the list at the top says it."""
     after: dict[str, list[str]] = {key: [_TYPED] for key in said.typed}
-    answered = _answered_by(said.done)
-    if _latin(result):  # Core writes its line above all the parts.
-        latin = [
-            one
-            for one in said.done
-            if one.finding.whole_document and one.finding.check == LANGUAGE_CHECK
-        ]
-        after[""] = list(_answered_by(latin).values())
-    first: dict[int, str] = {}
-    for element in shown_elements(elements):
-        first.setdefault(element.page, element.id)
-    for finding in result.findings:
-        page = finding.page
-        if finding.element is None and page in first:
-            after.setdefault(first[page], []).append(finding.reason)
-    for key, answer in answered.items():
-        if not key:
-            continue
-        element = first.get(int(key)) if key.isdigit() else key
-        if element is not None:
-            after.setdefault(element, []).append(answer)
+    placed = [
+        one
+        for one in said.done
+        if one.finding.element
+        or (one.finding.whole_document and one.finding.check == LANGUAGE_CHECK)
+    ]
+    for key, answer in _answered_by(placed).items():
+        after.setdefault(key, []).append(answer)
     return after
 
 
@@ -1051,7 +1037,7 @@ def document(
     said = _said(
         taken, elements, as_read=as_read, named=places.of, pictures=of_pictures
     )
-    after = _under(taken.result, elements, said)
+    after = _under(said)
     write = export_docx.to_docx if kind == "docx" else export_html.to_html
     content = write(
         elements,
