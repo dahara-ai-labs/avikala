@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from avikala.pipeline.export_html import to_html
-from avikala.pipeline.markdown import to_markdown
 from avikala.result import Element, Finding
 from findings_support import change, looked_at, put
 from library_support import answered, page
@@ -113,6 +112,13 @@ def test_each_finding_is_said_once_and_in_its_place(tmp_path: Path, state: str) 
             ]
             assert len(listed) == 1, (kind, reason, lines)
             assert len(_ending(lines, f": {reason}")) == 1, (kind, reason)
+    # In the Markdown core's line stands once at each place, the answer under it.
+    markdown = [line for line in said["markdown"] if line]
+    at = [place for place, line in enumerate(markdown) if line.startswith("[")]
+    assert len({markdown[place] for place in at}) == len(at) == 4, markdown
+    for place in at:
+        answered_there = markdown[place + 1] == "*Left as read by you.*"
+        assert answered_there is (state == "answered"), markdown
     for kind in ("docx", "html"):
         lines = [line for line in said[kind] if line]
         # The page's finding stands at its page too, after its first part; the
@@ -132,28 +138,6 @@ def test_each_finding_is_said_once_and_in_its_place(tmp_path: Path, state: str) 
             assert any(reason in line for line in lines), (kind, reason)
 
 
-def _core_writes(finding: dict[str, Any]) -> bool:
-    return bool(to_markdown([], findings=[Finding.model_validate(finding)]).strip())
-
-
-@pytest.mark.skipif(
-    not _core_writes(unsure()),
-    reason="waits for core: its Markdown writer's lines for the unsure check (#311)",
-)
-def test_the_markdown_has_core_s_lines_at_their_places(tmp_path: Path) -> None:
-    with app(tmp_path / "kept", how_sure=True) as one:
-        id_ = give(one, _all_four(), "bn")
-        read(one, id_)
-        lines = [line for line in _said(one, id_)["markdown"] if line]
-
-    body = lines[lines.index(BENGALI) - 2 :]
-    assert [line for line in body if line.startswith("[")] == [
-        line for line in lines if line.startswith("[")
-    ]
-    marked = [line for line in lines if line.startswith("[")]
-    assert len(marked) == len(set(marked)) == 4, marked
-
-
 def _export_knows_the_check() -> bool:
     element = Element.model_validate(
         {
@@ -168,12 +152,12 @@ def _export_knows_the_check() -> bool:
         }
     )
     finding = Finding.model_validate(unsure("p1-1"))
-    return b"not sure" in to_html([element], findings=[finding])
+    return to_html([element], findings=[finding]) != to_html([element])
 
 
 @pytest.mark.skipif(
     not _export_knows_the_check(),
-    reason="waits for core: its document export does not know the unsure check (#386)",
+    reason="waits for core: its Word and HTML export does not know the unsure check",
 )
 @pytest.mark.parametrize("kind", ["docx", "html"])
 def test_word_and_the_web_page_say_it_under_an_unsure_part(
