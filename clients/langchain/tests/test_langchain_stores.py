@@ -380,23 +380,48 @@ def test_the_documented_filters_of_the_store_in_memory(
     _check_the_documents(dated, fits, perhaps)
 
 
+KINDS = ("letter", "invoice", "not_known", "statement")
+
+
+def _with_kinds() -> list[Document]:
+    """A document of two pages for each kind, one that was not read, and one
+    whose pieces were stored without the key."""
+    given = [p for kind in KINDS for p in _dated("page", kind, "One.", "Two.")]
+    given.append(_unread("page"))
+    for piece in given:
+        kind = str(piece.metadata["source"]).removesuffix(".pdf")
+        piece.metadata["document_kind"] = kind if kind in KINDS else "not_known"
+    return [*given, *_dated("page", "earlier", "One.")]
+
+
+def _of_kind(given: list[Document], kind: str) -> set[str | None]:
+    return {p.id for p in given if p.metadata.get("document_kind") == kind}
+
+
 @IN_STORES
 @pytest.mark.parametrize("store", BY_KIND)
 def test_the_documented_filters_find_what_is_an_invoice_and_what_may_be(
     store: str,
 ) -> None:
-    kinds = ("letter", "invoice", "not_known", "statement")
-    given = [p for kind in kinds for p in _dated("page", kind, "One.", "Two.")]
-    given.append(_unread("page"))
-    for piece in given:
-        kind = str(piece.metadata["source"]).removesuffix(".pdf")
-        piece.metadata["document_kind"] = kind if kind in kinds else "not_known"
+    given = _with_kinds()
     names = _on_the_page()
 
     found = _found(store, given, *(names[name] for name in BY_KIND[store]))
 
-    assert found == [
-        {p.id for p in given if p.metadata["document_kind"] == wanted}
-        for wanted in ("invoice", "not_known")
-    ]
+    assert found == [_of_kind(given, "invoice"), _of_kind(given, "not_known")]
     assert [len(group) for group in found] == [2, 3]
+
+
+def test_the_documented_filters_by_kind_of_the_store_in_memory() -> None:
+    given = _with_kinds()
+    names = _on_the_page()
+    store = InMemoryVectorStore.from_documents(
+        given, DeterministicFakeEmbedding(size=64)
+    )
+
+    found = [
+        {p.id for p in store.similarity_search("question", k=99, filter=names[name])}
+        for name in ("invoices_in_memory", "perhaps_invoices_in_memory")
+    ]
+
+    assert found == [_of_kind(given, "invoice"), _of_kind(given, "not_known")]

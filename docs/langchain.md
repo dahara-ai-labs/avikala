@@ -97,7 +97,7 @@ The metadata is flat: text, whole numbers and decimals, never `None`, a list or 
 | `checks_named` | where the result names any | The checks, with a comma between, such as `lost_column`. |
 | `remarks` | where there is something to say | One line for each thing not read or in doubt. |
 | `characters`, `tables`, `pictures`, `charts`, `headings`, `formulas`, `code_blocks`, `pictures_not_read` | every piece of a document that was read | [What stands in the piece](details.md#what-is-on-a-page), counted without a search: the characters of its text, the parts that are or hold a table, the pictures, the charts, the titles and section headings, the formulas that stand alone, the blocks of code, and the pictures and charts that came with no text. |
-| `code_language`, `code_languages` | where [the language of its code](details.md#the-language-of-code) is certain | The one language of the piece's code; and all of them, with a comma between. **A block of code often gets no name**, so a filter for one language misses code: `code_blocks` counts every block. |
+| `code_language`, `code_languages` | where a block of its code can be [given a language](details.md#the-language-of-code) by rules | The language, where the blocks that could be named have one; and every language that was named, with a comma between. **A block often gets no name:** it may be in another language, and a filter for one language misses it. `code_blocks` counts every block that was taken for code. A name can be wrong. |
 | `words` | the same, but where most letters are of a script that puts no spaces between words | The runs of text between spaces that hold a letter or a digit. |
 | `page_empty_percent`, `page_pictures_percent` | the whole document, and the pieces of a page or an element | The share of the page that no element's box covers, and that the boxes of pictures and charts cover, from 0 to 100; of a whole document the mean over its pages, and of an element that of its whole page. **A high `page_empty_percent` is no sign that something was lost:** margins and the space between parts are most of it. |
 | `script`, `scripts` | where the piece has 20 letters or more | The script of 8 letters in 10, such as `Latin`, where one holds so many; and every script, the one with most letters first, with a comma between. |
@@ -359,15 +359,18 @@ A filter on a count does not find the piece of a document that was not read, nor
 
 #### Filter by the kind of document
 
-The loader does not say what kind of document a piece is from. [`avikala kind`](pipeline.md#the-kind-of-a-document) says it of saved results, with a small model on your computer that `avikala setup --kind` fetches:
+The loader does not say what kind of document a piece is from. [`avikala kind`](pipeline.md#the-kind-of-a-document) says it of saved results, with a small model on your computer that `avikala setup --kind` fetches. It needs a Mac with an Apple chip, also where the loader reads through a server.
 
 ```sh
-avikala parse march.pdf --output march.json
-avikala parse april.pdf --output april.json
-avikala kind march.json april.json --json > kinds.json
+rm -f march.pdf.json april.pdf.json kinds.json
+avikala parse march.pdf --output march.pdf.json
+avikala parse april.pdf --output april.pdf.json
+avikala kind march.pdf.json april.pdf.json --json > kinds.json
 ```
 
-Write its answers into the metadata before you store the pieces:
+Give each document a result file of its own, and remove the old ones first, as here: a parse that fails leaves an earlier result where it is, and the kind would be that of the old one.
+
+Write the answers into the metadata before you store the pieces:
 
 ```python
 import json
@@ -376,9 +379,12 @@ from pathlib import Path
 from langchain_avikala import AvikalaLoader
 
 # Each document, and its result by the name that was given to avikala kind.
-results = {"march.pdf": "march.json", "april.pdf": "april.json"}
+results = {"march.pdf": "march.pdf.json", "april.pdf": "april.pdf.json"}
 answers = json.loads(Path("kinds.json").read_text(encoding="utf-8"))
 kinds = {answer["file"]: answer["document_kind"] for answer in answers}
+for result in results.values():
+    if result not in kinds:
+        print(f"{result}: avikala kind gave no answer")
 
 pieces = AvikalaLoader(list(results), on_error="mark").load()
 for piece in pieces:
@@ -386,7 +392,7 @@ for piece in pieces:
     piece.metadata["document_kind"] = kinds.get(result, "not_known")
 ```
 
-The loader reads the documents itself and gives out no result, so each is read twice this way. Run one after the other: the model does not run beside the engine that reads.
+The loader reads the documents itself and gives out no result, so each is read twice this way. Nothing notices a document that changed between the two. Run one after the other: the model does not run beside the engine that reads.
 
 **`not_known` is a common answer, so a filter for one kind makes two groups:** what is of that kind, and what perhaps is. Show both, or say how many the second holds.
 
@@ -406,6 +412,15 @@ invoices_qdrant = {
 perhaps_invoices_qdrant = {
     "must": [{"key": "metadata.document_kind", "match": {"value": "not_known"}}]
 }
+
+
+# LangChain's store in memory, where a filter is a function of the piece.
+def invoices_in_memory(piece):
+    return piece.metadata.get("document_kind") == "invoice"
+
+
+def perhaps_invoices_in_memory(piece):
+    return piece.metadata.get("document_kind") == "not_known"
 ```
 
 A piece that was stored without the key is in neither group: write the key into every piece, as above, and store the earlier documents again. A kind can be wrong, and a document's text can sway its own. When an answer changes, `index()` writes that document's pieces anew.
