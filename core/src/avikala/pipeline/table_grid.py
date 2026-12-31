@@ -482,13 +482,20 @@ def read_lines(text: str, text_format: TextFormat) -> TableLines:
         )
     before: list[str] = []
     rows: list[str] = []
+    # Of the table being read: its lines so far, and whether the line under
+    # its headings has been passed over. No other line of dashes is one.
+    seen, passed = 0, False
     for line in text.split("\n"):
         if "|" not in line:
             if line.strip():
                 before.append(line.strip())
+            seen, passed = 0, False
             continue
         fields = _fields(line)
-        if not all(map(_DELIMITER_CELL.fullmatch, fields)):
+        seen += 1
+        if seen > 1 and not passed and all(map(_DELIMITER_CELL.fullmatch, fields)):
+            passed = True
+        else:
             cells = [_markdown_cell(field, header=False).text for field in fields]
             rows.append("\t".join(cells))
     return TableLines(tuple(before), "", tuple(rows))

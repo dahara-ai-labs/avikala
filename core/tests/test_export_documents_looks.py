@@ -9,6 +9,7 @@ from xml.etree import ElementTree
 
 import pytest
 
+from avikala.pipeline import table_grid
 from avikala.pipeline.export_docx import to_docx
 from avikala.pipeline.export_html import to_html
 from document_export_support import (
@@ -174,6 +175,26 @@ def test_an_empty_place_of_a_word_table_is_as_high_as_its_cells() -> None:
         style = cell.find(f"{W}p/{W}pPr/{W}pStyle")
         assert style is not None
         assert style.get(f"{W}val") == "Cell"
+
+
+def test_two_marks_one_after_the_other_are_not_read_as_one_number() -> None:
+    page, document = table("<table><tr><td>$x^2$<sup>1</sup></td></tr></table>")
+    for text in (visible(page), "\n".join(one for _, one in paragraphs(document))):
+        assert "x^{2}^1" in text
+        assert "x^21" not in text
+    assert "<sup>21</sup>" not in page
+
+
+def test_a_row_of_dashes_of_a_large_table_of_markdown_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(table_grid, "MAX_ROWS", 1)
+    text = "| a | b |\n|---|---|\n| - | - |\n| 1 | 2 |"
+    page, document = files(element(text, "table", text_format="markdown"))
+    assert "-\t-" in page
+    xml = parts(document)["word/document.xml"].decode()
+    assert xml.count("<w:tab/>") == 3
+    assert "---" not in xml
 
 
 def widths(document: bytes) -> list[int]:

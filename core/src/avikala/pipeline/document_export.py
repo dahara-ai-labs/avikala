@@ -542,9 +542,12 @@ class _Document:
 
     def _cleaned(self, table: Table) -> Table:
         def cell(one: Cell) -> Cell:
+            # Two marks set one after the other would be read as one, so the
+            # cell is written as its text, which keeps them apart.
+            parts = () if _runs_together(one.parts) else one.parts
             parts = tuple(
                 Part(self._clean(part.text), part.position, part.struck)
-                for part in one.parts
+                for part in parts
             )
             return replace(one, text=self._clean(one.text), parts=parts)
 
@@ -667,8 +670,13 @@ _LISTED = r"([ \t]*)([-+*]|[0-9]{1,9}[.)])[ \t]+(.*)"
 _RULE = re.compile(r"[ \t]*[-*_][-*_ \t]*")
 _MOST_LOOKED_THROUGH = 5_000_000
 
-# What stands before the first digit of a figure: signs, brackets and currencies.
-_FIGURE_AHEAD = re.compile(r"(?:[^\w\s]|(?:Rs|INR|USD|EUR|GBP)\.?|[ \t])*\d")
+# What stands before the first digit of a figure: signs, brackets and currencies,
+# as ``-``, ``(``, ``US$``, ``CHF`` or ``Rs.``. Each part begins as no other
+# does and is taken once, so that no text takes long.
+_FIGURE_AHEAD = re.compile(
+    r"(?:[\W_]|(?:[A-Z]{2,4}|Rs|Re|Rp|Tk|Nu|kr|zł|Fr|Dh|[A-Z](?=[^\w\s]))(?![a-z]))*+"
+    r"\d"
+)
 # The signs that are nothing but a bullet.
 _BULLETS = "•◦▪‣●○∙"
 
@@ -778,6 +786,17 @@ def _without_strong(line: str) -> str:
         done = at + 2
     kept.append(line[done:])
     return "".join(kept)
+
+
+def _runs_together(parts: Sequence[Part]) -> bool:
+    """Whether two marks of one height follow one another with digits."""
+    return any(
+        one.position is not None
+        and one.position == other.position
+        and one.text[-1:].isdigit()
+        and other.text[:1].isdigit()
+        for one, other in pairwise(parts)
+    )
 
 
 def _lines(text: str) -> str:
