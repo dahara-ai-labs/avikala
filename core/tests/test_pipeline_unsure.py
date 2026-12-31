@@ -1,5 +1,6 @@
 """A parse whose recogniser profile asks for token probabilities (#311), against
-an engine stand-in. No shipped profile asks, so the tests give one that does."""
+an engine stand-in. The tests of marking use GLM-OCR's profile made to ask; the
+default recogniser's asks by itself."""
 
 import asyncio
 import io
@@ -24,9 +25,13 @@ from avikala.pipeline.layout import Region
 from avikala.pipeline.markdown import to_markdown
 from avikala.pipeline.parsing import ParseOutcome, Pipeline
 from avikala.pipeline.profiles import RecogniserProfile, load_profile
-from avikala.pipeline.recognition import RecognitionConfig
+from avikala.pipeline.recognition import (
+    RecognisedText,
+    RecognitionConfig,
+    RegionRef,
+)
 from avikala.result import Check, CheckState
-from pipeline_support import completion, pipeline_config
+from pipeline_support import ScriptedRecogniser, completion, pipeline_config
 
 LINE = "[Print p1-2 on page 1: may be read wrongly]"
 PAGE_LINE = "[Page 1: much of its text may be read wrongly]"
@@ -107,6 +112,7 @@ def parse(
     language: str | None = None,
     documents: int = 1,
     layout: Sequence[Parts] | None = None,
+    recognition: RecognitionConfig | None = None,
 ) -> ParseOutcome:
     """The last of ``documents`` parses, of the same document, by one pipeline."""
     images = [Image.new("RGB", (1000, 1400), "white") for _ in range(pages)]
@@ -116,7 +122,7 @@ def parse(
     pipeline = Pipeline(
         # One request at a time, so that the answers go to the parts in turn.
         pipeline_config(
-            recognition=RecognitionConfig(profile="glm-ocr"),
+            recognition=recognition or RecognitionConfig(profile="glm-ocr"),
             concurrency=1,
             page_images=1,
         ),
@@ -437,3 +443,50 @@ def test_one_part_is_not_marked_by_both_checks() -> None:
     ]
     assert parsed.result is not None
     assert "may be read wrongly" not in parsed.result.markdown
+
+
+DEFAULT = "paddleocr-vl-1.8"
+
+
+def test_the_default_recogniser_marks_what_it_was_unsure_of() -> None:
+    engine = Engine([given("one", 0.99), given("two", 0.1)])
+
+    parsed = parse(engine, recognition=RecognitionConfig(profile=DEFAULT))
+
+    assert [body["logprobs"] for body in engine.sent] == [True, True]
+    assert [(one.check, one.element) for one in parsed.findings] == [
+        ("unsure_reading", "p1-2")
+    ]
+    assert checked(parsed).state is CheckState.DONE
+
+
+def test_marking_can_be_left_out_and_then_all_is_as_without_it() -> None:
+    off = RecognitionConfig(profile=DEFAULT, mark_unsure=False)
+    engine = Engine([given("one", 0.99), given("two", 0.1)])
+
+    parsed = parse(engine, recognition=off)
+
+    assert not any({"logprobs", "top_logprobs"} & body.keys() for body in engine.sent)
+    assert parsed.result is not None
+    assert parsed.result.markdown == "one\n\ntwo\n"
+    assert (parsed.findings, [one.id for one in parsed.checks]) == (
+        (),
+        ["lost_column"],
+    )
+
+
+def test_a_recogniser_of_the_callers_has_no_such_check() -> None:
+    page = io.BytesIO()
+    Image.new("RGB", (1000, 1400), "white").save(page, "PNG")
+    recogniser = ScriptedRecogniser(
+        {RegionRef(1, 0): RecognisedText(text="one", attempts=1)}
+    )
+    pipeline = Pipeline(
+        pipeline_config(recognition=RecognitionConfig(profile=DEFAULT)),
+        layout=Parts(["text"]),  # type: ignore[arg-type]
+        recogniser=recogniser,
+    )
+
+    parsed = asyncio.run(pipeline.parse(page.getvalue()))
+
+    assert [one.id for one in parsed.checks] == ["lost_column"]

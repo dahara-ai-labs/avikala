@@ -87,7 +87,7 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 
 **What it cannot see.** It tells scripts apart and nothing else:
 
-- **A wrong reading in the right script** is not marked. No finding is no proof that a part was read well.
+- **A wrong reading in the right script** is not marked by this check. No finding is no proof that a part was read well.
 - **Languages that share a script** cannot be told apart: Hindi, Marathi, Nepali, Sanskrit and the others written in Devanagari; Bengali and Assamese; the languages written in the Arabic script.
 - **Short parts** of fewer than 20 letters are not judged.
 - **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
@@ -470,13 +470,13 @@ The code is [`table_columns.py`](https://github.com/daharalabs/avikala/blob/main
 
 ## A reading the recogniser was unsure of
 
-**This is built and not turned on** ([#311](https://github.com/daharalabs/avikala/issues/311)). Its rule is not confirmed, and no shipped profile asks the engine, so a parse's requests, result and Markdown are as without it.
+With the default recogniser, a part that the reader itself was unsure of is marked ([#311](https://github.com/daharalabs/avikala/issues/311)). **It misses badly read print more often than not, single wrong letters, a wrong figure in a table, and most bad English handwriting. A part without a mark is not proven right.**
+
+**Where it was confirmed.** With the local engine: llama.cpp with the weights `avikala setup` fetches. With another engine, such as vLLM on the [Modal target](modal.md) or one of your own, or with other weights, the numbers can differ: the check runs there too, and has not been confirmed there. The `glm-ocr` and `qwen3.5-4b` profiles ask for nothing and list no such check. There is no flag to turn it off; in the library, `RecognitionConfig(mark_unsure=False)` does, and the [benchmarks](benchmarks.md) run so.
 
 A recogniser profile with `token_probabilities` asks the engine for the probability of each token it writes (`logprobs`, with `top_logprobs: 1`, the fewest that llama.cpp gives any for). Of each answer a few numbers are kept and no token: how many entries, the mean of their probabilities and of their logarithms, the lowest, and how many are under one half. Every entry counts, spaces, markup and the token that ends the answer among them. The element's `confidence` is not filled.
 
 A part is unsure where the mean probability of its tokens is too low. Figures, pictures and formulas are not judged; a part cut off at the token limit is a failed element. A part that the check of the named language has marked has no second mark.
-
-**What it does not see.** It tells of a part that is lost, not of a wrong letter in one. It does not find a wrong figure in a table, and says little about handwriting in English. No finding is no proof that a part is right.
 
 The check is `unsure_reading`, beside the result and never in an element:
 

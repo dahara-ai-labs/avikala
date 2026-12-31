@@ -5,6 +5,7 @@ and one finding for a page or document that is mostly so."""
 import pytest
 
 from avikala.certainty import Certainty
+from avikala.local.engine import DEFAULT_PROFILE
 from avikala.pipeline.profiles import load_profile, profile_names
 from avikala.pipeline.unsure_check import (
     MAX_FINDINGS,
@@ -288,5 +289,8 @@ def test_findings_past_the_bound_are_left_out_and_said() -> None:
     assert str(MAX_FINDINGS) in check.why
 
 
-def test_no_shipped_profile_asks_until_the_rule_is_confirmed() -> None:
-    assert not any(load_profile(name).token_probabilities for name in profile_names())
+def test_the_default_recognisers_profile_alone_asks() -> None:
+    # The rule's cut was confirmed for that model, and for no other.
+    asking = [n for n in profile_names() if load_profile(n).token_probabilities]
+
+    assert asking == [DEFAULT_PROFILE]

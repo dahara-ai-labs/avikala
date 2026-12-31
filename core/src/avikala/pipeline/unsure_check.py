@@ -6,9 +6,9 @@ text was read is judged by the few numbers made of it (``certainty``,
 ``is_unsure``). No model is asked, and no part is changed. It is not the
 element's ``confidence``, which stays unfilled.
 
-It tells of a part that is lost, not of a wrong letter in one. It does not find a
-wrong figure in a table, and says little about handwriting in English. No finding
-is no proof that a part is right.
+It marks a part that the reader itself was unsure of. It misses badly read print
+more often than not, single wrong letters, a wrong figure in a table, and most bad
+English handwriting. A part without a mark is not proven right.
 
 Figures, pictures and formulas are not judged. A part cut off at the token
 limit is a failed element, and none of this check's. A part that the check of the
@@ -21,7 +21,7 @@ one and nothing else. A page with more than ``MOST_MARKS_ON_A_PAGE`` unsure part
 and not mostly so has its first ones marked, and one finding that says how many
 there are.
 
-The rule is not confirmed, and no shipped profile asks.
+The default recogniser's profile alone asks (``token_probabilities``).
 """
 
 from collections.abc import Mapping, Sequence, Set
@@ -60,8 +60,8 @@ _LEAST_GATHERED = 3
 
 MOST_DOUBT = 0.2618705751925068
 """A part is unsure where 1 less the mean probability of its tokens is this or
-more. Provisional: to be confirmed for a recogniser and its engine before its
-profile asks."""
+more. Confirmed for the default recogniser with llama.cpp, and for no other
+recogniser, engine or weights."""
 
 
 def is_unsure(certainty: Certainty) -> bool:

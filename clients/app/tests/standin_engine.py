@@ -186,12 +186,15 @@ def serve(options: argparse.Namespace) -> None:
             content, finish = engine.answer(prompt["text"])
             engine.wait_for_a_turn()
             time.sleep(options.delay)
+            choice = {"message": {"content": content}, "finish_reason": finish}
+            if asked.get("logprobs"):
+                # As the real engine when asked, and sure of every token.
+                tokens = [{"token": content, "logprob": 0.0}]
+                choice["logprobs"] = {"content": tokens}
             self.send(
                 200,
                 {
-                    "choices": [
-                        {"message": {"content": content}, "finish_reason": finish}
-                    ],
+                    "choices": [choice],
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1},
                 },
             )

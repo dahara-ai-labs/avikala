@@ -113,7 +113,7 @@ The checks there are now:
 
   `done` means that every part that was read with 20 letters or more was looked at. A shorter part is not judged, and no finding says so; nor are formulas and pictures looked at, and a part with no more than half of its letters in such a script has no finding. It is `incomplete` past 1,000 findings.
 
-- `unsure_reading`: whether [the recogniser was unsure of what it wrote](../docs/pipeline.md#a-reading-the-recogniser-was-unsure-of). **Built and not turned on: no result lists it yet.** Its rules are `unsure_part`, of an element, `several_unsure`, of a page with more such parts than are marked one by one, whose `reason` counts them, and `mostly_unsure`, of a page or the whole document; its findings are all `doubtful`.
+- `unsure_reading`: whether [the recogniser was unsure of what it wrote](../docs/pipeline.md#a-reading-the-recogniser-was-unsure-of). It runs, and is listed in `checks`, with the default recogniser. Its rules are `unsure_part`, of an element, `several_unsure`, of a page with more such parts than are marked one by one, whose `reason` counts them, and `mostly_unsure`, of a page or the whole document; its findings are all `doubtful`.
 
 ## Versioning
 
