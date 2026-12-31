@@ -963,17 +963,41 @@ test("where reading it again would help, that is said beside the headline", () =
   );
 });
 
+const MUCH = "The reader was not sure of much of";
+
 test("where much is unsure, that is the headline, and the count is under it", () => {
-  const unsure = "The reader was not sure of much of this page";
-  const given = { ...read({ doubtful: 2 }), unsure };
+  const unsure = [{ id: "a", page: 1 }];
+  const given = { ...read({ doubtful: 2 }), pages: [{}], unsure };
   const { head, text, first } = verdict(given);
-  assert.equal(head, unsure);
+  assert.equal(head, `${MUCH} this page`);
   assert.match(text, /^Compare it with the page\. 2 doubtful\./);
   assert.equal(first, true);
-  assert.equal(listedWords(given), `${unsure}. 2 places need a look`);
+  assert.equal(listedWords(given), `${MUCH} this page. 2 places need a look`);
   // With every mark answered it stands no longer.
-  const answered = verdict({ ...read(), unsure, dealt: { changed: 0, left: 2 } });
+  const answered = verdict({ ...read(), unsure: [], dealt: { changed: 0, left: 2 } });
   assert.equal(answered.head, "Every mark is dealt with");
+});
+
+test("it names the pages that are left, or the document", () => {
+  const pages = [{}, {}, {}];
+  const of = (unsure) => verdict({ ...read({ doubtful: 1 }), pages, unsure }).head;
+  assert.equal(of([{ id: "a", page: 1 }]), `${MUCH} page 1`);
+  assert.equal(
+    of([
+      { id: "a", page: 2 },
+      { id: "b", page: 2 },
+    ]),
+    `${MUCH} page 2`,
+  );
+  assert.equal(
+    of([
+      { id: "a", page: 1 },
+      { id: "b", page: 3 },
+    ]),
+    `${MUCH} 2 pages`,
+  );
+  assert.equal(of([{ id: "a" }, { id: "b", page: 3 }]), `${MUCH} this document`);
+  assert.equal(of([]), "One place needs a look");
 });
 
 test("while letters are counted and other marks stand, that is said too", () => {

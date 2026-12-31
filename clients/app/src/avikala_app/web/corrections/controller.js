@@ -1090,9 +1090,16 @@ export function correcting({ send, key, id, host }) {
     places: (read) => placeCounts(read, checkedNow()),
     /** The document with what still needs a look, what was answered, and what no
      * check has run on.
-     * @param {DocumentShape} document @param {Finding[]} findings */
-    document(document, findings) {
+     * @param {DocumentShape} read @param {Finding[]} findings */
+    document(read, findings) {
       const checked = checkedNow();
+      // Only what is still open says in the headline that much is unsure.
+      const answered = new Set(
+        entries().map((entry) => ("finding" in entry ? entry.finding : "")),
+      );
+      const unsure = read.unsure?.filter((mark) => !answered.has(mark.id));
+      const document =
+        unsure?.length === read.unsure?.length ? read : { ...read, unsure };
       const open = openCounts(document.findings, findings, checked);
       const since = changedAny(entries());
       const counted = JSON.stringify(open.counts) !== JSON.stringify(document.findings);

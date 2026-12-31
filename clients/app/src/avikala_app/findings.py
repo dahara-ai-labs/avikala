@@ -382,7 +382,7 @@ _MUCH = "mostly_unsure"
 
 def asks_how_sure(profile: str) -> bool:
     """Whether the reader, with ``profile``, asks how sure it was of what it
-    wrote; no shipped profile does yet."""
+    wrote."""
     try:
         loaded = load_profile(profile)
     except (OSError, ValueError):
