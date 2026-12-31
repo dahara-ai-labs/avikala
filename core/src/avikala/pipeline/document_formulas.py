@@ -8,7 +8,9 @@ without a trace by the readers of a Mac, and was not tried in Word.
 
 A formula that looks right and is wrong would be worse than its LaTeX, so
 ``parse`` knows a short list of LaTeX and gives ``None`` for all else: the file
-then shows the LaTeX as it was read. Dollars are taken as delimiters of math
+then shows the LaTeX as it was read. What it reads is checked too: its MathML,
+read back, must say what the LaTeX says, each sign at its height, and each
+element must have the parts it takes. Dollars are taken as delimiters of math
 only where what they hold is surely math, so that no amount of money loses one.
 """
 
@@ -19,6 +21,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from html import escape
+from xml.etree import ElementTree
 
 from avikala.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
 
@@ -154,6 +157,7 @@ _SPACES = {",": 0.167, ":": 0.222, ">": 0.222, ";": 0.278, " ": 0.333}
 _WIDE_SPACES = {"quad": 1.0, "qquad": 2.0}
 _IGNORED = frozenset({"limits", "nolimits", "displaystyle", "textstyle", "!"})
 _WORDS = frozenset({"text", "textrm", "mathrm", "operatorname"})
+_NOT_WORDS = frozenset("{_^$&#%~")
 _LITERAL = _names("%=% $=$ &=& #=# _=_ {={ }=} |=‖")
 _FENCES = {
     "(": "(",
@@ -179,8 +183,10 @@ _PLAIN_SIGNS = "+=<>()[]|,.;:!?/"
 _UNICODE_SIGNS = frozenset(_OPERATORS.values()) | frozenset("−·≤≥×÷±°")
 _UNICODE_LETTERS = frozenset(_SMALL_GREEK.values()) | frozenset(_LARGE_GREEK.values())
 
+# A number keeps the commas that part its groups, of three or, as in a lakh, two.
 _TOKEN = re.compile(
-    r"\\[A-Za-z]+|\\.|[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?|\s+|.", re.DOTALL
+    r"\\[A-Za-z]+|\\.|[0-9]+(?:,[0-9]{2,3}(?![0-9]))*(?:\.[0-9]+)?|\s+|.",
+    re.DOTALL,
 )
 # Two letters or numbers with only space between them: LaTeX sets them with
 # none, which can join two words or two figures.
@@ -267,7 +273,7 @@ class _Parser:
         sign = self.peek()
         if sign is not None and sign[0].isdigit() and len(sign) > 1:
             # Without braces only the first digit is taken.
-            self._tokens[self._at] = sign[1:]
+            self._tokens[self._at : self._at + 1] = _TOKEN.findall(sign[1:])
             return Token("n", sign[0])
         # Commands that take commands, with no braces, nest as groups do.
         self._depth += 1
@@ -351,7 +357,8 @@ class _Parser:
             self._at += 1
             if sign == "}":
                 return "".join(made)
-            if sign == "{" or sign.startswith("\\") or sign == "$":
+            # Marks of LaTeX's own are not words: as in ``\mathrm{H_2O}``.
+            if sign.startswith("\\") or sign in _NOT_WORDS:
                 break
             made.append(" " if sign.isspace() else sign)
         raise _UnknownError
@@ -367,9 +374,174 @@ def parse(latex: str) -> Node | None:
     if _JOINED_BY_LATEX.search(_BARE_SCRIPT.sub(";", bare)):
         return None
     try:
-        return _Parser(latex).row(None)
+        node = _Parser(latex).row(None)
     except _UnknownError:
         return None
+    return node if _reads_back(node, latex) else None
+
+
+# The check that what is set says what was read. It reads the LaTeX for itself,
+# as a sequence of signs, each after ``_`` or ``^`` for each time it is lowered
+# or raised, and the MathML back into the same.
+
+
+def _reads_back(node: Node, latex: str) -> bool:
+    try:
+        element = ElementTree.fromstring(mathml(node, block=False))  # noqa: S314 - ours
+        return _from_mathml(element) == _Reader(latex).run(None)
+    except (_UnknownError, ElementTree.ParseError):
+        return False
+
+
+# How many parts an element of MathML takes; any number where it is not here.
+_PARTS = {
+    "msub": 2,
+    "msup": 2,
+    "munder": 2,
+    "mover": 2,
+    "mfrac": 2,
+    "mroot": 2,
+    "msubsup": 3,
+    "munderover": 3,
+}
+
+
+def _lowered(signs: list[str]) -> list[str]:
+    return [f"_{sign}" for sign in signs]
+
+
+def _raised(signs: list[str]) -> list[str]:
+    return [f"^{sign}" for sign in signs]
+
+
+def _from_mathml(element: ElementTree.Element) -> list[str]:
+    if element.tag in ("mi", "mn", "mo", "mtext"):
+        text = element.text or ""
+        return [] if text == "\u2061" else [text]
+    parts = [_from_mathml(part) for part in element]
+    if element.tag in _PARTS and len(parts) != _PARTS[element.tag]:
+        raise _UnknownError
+    match element.tag:
+        case "math" | "mrow":
+            return [sign for part in parts for sign in part]
+        case "mspace":
+            return []
+        case "mover" if element.get("accent") == "true":
+            mark = next(n for n, s in _ACCENT_SIGNS.items() if s == parts[1][0])
+            return [f"{mark}(", *parts[0], ")"]
+        case "msub" | "munder":
+            return parts[0] + _lowered(parts[1])
+        case "msup" | "mover":
+            return parts[0] + _raised(parts[1])
+        case "msubsup" | "munderover":
+            return parts[0] + _lowered(parts[1]) + _raised(parts[2])
+        case "mfrac":
+            return ["frac(", *parts[0], "|", *parts[1], ")"]
+        case "msqrt":
+            return ["root[", "](", *(s for part in parts for s in part), ")"]
+        case "mroot":
+            return ["root[", *parts[1], "](", *parts[0], ")"]
+        case _:
+            raise _UnknownError
+
+
+class _Reader:
+    """The signs of a formula's LaTeX, apart from the parser."""
+
+    def __init__(self, latex: str) -> None:
+        self._tokens: list[str] = _TOKEN.findall(latex)
+        self._at = 0
+        self._depth = 0
+
+    def peek(self) -> str | None:
+        while self._at < len(self._tokens) and self._tokens[self._at].isspace():
+            self._at += 1
+        return self._tokens[self._at] if self._at < len(self._tokens) else None
+
+    def take(self) -> str:
+        sign = self.peek()
+        if sign is None:
+            raise _UnknownError
+        self._at += 1
+        return sign
+
+    def run(self, end: str | None) -> list[str]:
+        made: list[str] = []
+        while (sign := self.peek()) != end:
+            body = [] if sign in ("_", "^") else self.item()
+            lower: list[str] = []
+            upper: list[str] = []
+            while (mark := self.peek()) in ("_", "^"):
+                self._at += 1
+                degrees = mark == "^" and self.peek() == "\\circ"
+                held = self.one()
+                if mark == "_":
+                    lower = held
+                elif degrees and not lower and self.peek() not in ("_", "^"):
+                    body = [*body, "°"]
+                else:
+                    upper = held
+            made += body + _lowered(lower) + _raised(upper)
+        if end is not None:
+            self._at += 1
+        return made
+
+    def one(self) -> list[str]:
+        """What a mark or a command takes."""
+        sign = self.peek()
+        if sign is not None and sign[0].isdigit() and len(sign) > 1:
+            self._tokens[self._at : self._at + 1] = [
+                sign[0],
+                *_TOKEN.findall(sign[1:]),
+            ]
+        return self.item()
+
+    def item(self) -> list[str]:
+        self._depth += 1
+        if self._depth > 3 * _MAX_DEPTH:
+            raise _UnknownError
+        sign = self.take()
+        if sign == "{":
+            made = self.run("}")
+        elif sign.startswith("\\"):
+            made = self.command(sign[1:])
+        else:
+            made = [] if sign == "~" else [_SIGNS.get(sign, sign)]
+        self._depth -= 1
+        return made
+
+    def command(self, name: str) -> list[str]:
+        for table in (_SMALL_GREEK, _LARGE_GREEK, _OPERATORS, _LITERAL, _BIG):
+            if name in table:
+                return [table[name]]
+        if name in _SPACES or name in _WIDE_SPACES or name in _IGNORED:
+            return []
+        if name in _FUNCTIONS:
+            return [name]
+        if name in _ACCENTS:
+            return [f"{_ACCENTS[name]}(", *self.one(), ")"]
+        if name in ("frac", "dfrac", "tfrac"):
+            top = self.one()
+            return ["frac(", *top, "|", *self.one(), ")"]
+        if name == "sqrt":
+            degree: list[str] = []
+            if self.peek() == "[":
+                self._at += 1
+                degree = self.run("]")
+            return ["root[", *degree, "](", *self.one(), ")"]
+        if name in _WORDS and self.take() == "{":
+            end = self._tokens.index("}", self._at)
+            words = "".join(
+                " " if sign.isspace() else sign for sign in self._tokens[self._at : end]
+            )
+            self._at = end + 1
+            return [words]
+        if name == "left":
+            opening = _FENCES.get(self.take(), "")
+            body = self.run("\\right")
+            closing = _FENCES.get(self.take(), "")
+            return [*filter(None, [opening]), *body, *filter(None, [closing])]
+        raise _UnknownError
 
 
 # Set as text.
@@ -440,8 +612,8 @@ def _flat(node: Node) -> str | None:
     for item in _spread(node):
         if not isinstance(item, Token):
             return None
-        made.append(item.text)
-    return "".join(made)
+        made.append(f"{item.text} " if item.kind == "f" else item.text)
+    return "".join(made).rstrip()
 
 
 # MathML.
@@ -478,8 +650,9 @@ def _ml(node: Node | None, *, block: bool) -> str:
                 return f"<mo>{text}</mo>"
             if kind == "t":
                 return f"<mtext>{text}</mtext>"
-            if kind == "f":
-                return f'<mi mathvariant="normal">{text}</mi><mo>\u2061</mo>'
+            if kind == "f":  # One element, with what applies it.
+                named = f'<mi mathvariant="normal">{text}</mi>'
+                return f"<mrow>{named}<mo>\u2061</mo></mrow>"
             upright = ' mathvariant="normal"' if kind == "v" else ""
             return f"<mi{upright}>{text}</mi>"
         case Space(width):
