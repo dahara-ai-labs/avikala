@@ -13,6 +13,7 @@ from browser.conftest import Open
 from browser.viewer_support import open_document
 from findings_support import added, change, kept, put
 from marks_support import finding, paragraph, recording
+from opened_support import element, files, plain_pages
 from webapp_support import running
 
 _PAGES = 40
@@ -359,4 +360,77 @@ def test_a_held_first_column_can_be_read_on_paper_whatever_is_chosen(
             expect(_cell(page, row, 1)).to_have_attribute("aria-current", "true")
             on_paper(f"cell {row} chosen")
     assert lost == []
+    assert tab.errors == []
+
+
+def _summed(number: int, total: str) -> dict[str, Any]:
+    """A table of two amounts and their total, which holds."""
+    amounts = [f"{int(total[:-3]) - 50}.00", "50.00"]
+    rows = "".join(
+        f"<tr><td>{name}</td><td>{amount}</td></tr>"
+        for name, amount in zip(("Pens", "Paper"), amounts, strict=True)
+    )
+    html = (
+        "<table><thead><tr><th>Item</th><th>Amount</th></tr></thead>"
+        f"{rows}<tr><td>Total</td><td>{total}</td></tr></table>"
+    )
+    return element(number, type="table", text=html, text_format="html")
+
+
+@pytest.mark.parametrize("theme", _AT_PAPER)
+def test_a_total_changed_and_then_marked_can_be_read_on_paper(
+    open_tab: Open,
+    tmp_path: Path,
+    browser_name: str,
+    theme: Literal["light", "dark"],
+) -> None:
+    """Changed and found not to add up, and the same answered "Right as read":
+    each with its row chosen."""
+    tables = [_summed(1, "110.00"), _summed(2, "210.00")]
+    tab = open_tab(color_scheme=theme)
+    lost: list[str] = []
+    with running(
+        opened=files(tmp_path, plain_pages(1), tables), folder=tmp_path / "k"
+    ) as app:
+        page = open_document(tab, app, "opened")
+        parts = page.locator(".read .part.table")
+        totals = [
+            parts.nth(at).locator('td[data-row="4"][data-column="2"]').first
+            for at in (0, 1)
+        ]
+        names = [
+            parts.nth(at).locator('td[data-row="4"][data-column="1"]').first
+            for at in (0, 1)
+        ]
+
+        def choose(at: int) -> None:
+            names[at].click()
+            expect(names[at]).to_have_attribute("aria-current", "true")
+            page.keyboard.press("ArrowRight")
+            expect(totals[at]).to_have_attribute("aria-current", "true")
+
+        for at, now in enumerate(("112.00", "212.00")):
+            choose(at)
+            page.keyboard.press("e")
+            page.locator(".edit:visible").fill(now)
+            page.keyboard.press("Enter")
+            expect(page.locator(".saving")).to_have_text("Saved")
+            # It keeps the field of a change, and the panel says that it fails.
+            expect(totals[at]).to_have_attribute("data-kind", "corrected")
+            expect(page.locator(".dock")).to_contain_text("add up to")
+        choose(1)
+        page.keyboard.press("a")
+        expect(page.locator(".dock")).to_contain_text("Left as read")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        cells = {"changed and marked": totals[0], "changed and left": totals[1]}
+        for at in (0, 1):
+            names[at].click()
+            expect(names[at]).to_have_attribute("aria-current", "true")
+            for pressed in ("the row", "the cell"):
+                page.emulate_media(media="print", color_scheme=theme)
+                state = f"{pressed} of table {at + 1} chosen"
+                lost.extend(f"{state}: {one}" for one in _unreadable(page, cells))
+                page.emulate_media(media="screen", color_scheme=theme)
+                page.keyboard.press("ArrowRight")
+    assert lost == [], browser_name
     assert tab.errors == []
