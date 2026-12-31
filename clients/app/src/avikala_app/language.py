@@ -50,6 +50,7 @@ from avikala_app.shapes import (
     Chosen,
     Finding,
     LanguageEntry,
+    MuchUnsure,
     NamedLanguage,
     Question,
 )
@@ -336,7 +337,7 @@ class Told:
     line: NamedLanguage
     asks: Question | None = None
     caution: Caution | None = None
-    unsure: str | None = None
+    unsure: list[MuchUnsure] | None = None
 
 
 def told(
@@ -362,7 +363,7 @@ def told(
     if code is not None:
         marked = _with_language(marked, facts)
     line = named(choice, latin=latin)
-    unsure = _unsure_head(marked, pages)
+    unsure = _much_unsure(marked)
     if counting:
         caution = Caution(head=_COUNTING, text="", counting=True)
         marked = _with_how_sure(marked, asked, again, helps=False)
@@ -403,22 +404,15 @@ def _with_how_sure(
     return replace(marked, checks=[*marked.checks, findings.not_asked(again, helps)])
 
 
-def _unsure_head(marked: findings.Marked, pages: int) -> str | None:
-    """What stands as the headline where the reader was not sure of much of a page
-    or of the document."""
-    mostly = [one for one in marked.findings if one.much]
-    if not mostly:
-        return None
-    numbers = sorted({one.page for one in mostly})
-    if any(one.whole_document for one in mostly):
-        what = "this document"
-    elif pages == 1:
-        what = "this page"
-    elif len(numbers) == 1:
-        what = f"page {numbers[0]}"
-    else:
-        what = f"{len(numbers)} pages"
-    return f"The reader was not sure of much of {what}"
+def _much_unsure(marked: findings.Marked) -> list[MuchUnsure] | None:
+    """The marks that say that much of a page, or of the document, is unsure.
+    The headline is made of those that are open, which only the one that knows
+    the answers can tell."""
+    return [
+        MuchUnsure(id=one.id, page=None if one.whole_document else one.page)
+        for one in marked.findings
+        if one.much
+    ] or None
 
 
 def _all_latin(facts: Facts) -> bool:

@@ -469,7 +469,8 @@ export function sinceChanged(checks, again = false, partly = false) {
 
  * @typedef {{ state: import("./types.js").DocumentState, findings: Counts,
  *   checks: Check[], dealt?: Dealt, caution?: import("./types.js").Caution,
- *   unsure?: string }} Said `findings` counts what still needs a look, and `dealt`
+ *   unsure?: import("./types.js").MuchUnsure[],
+ *   pages?: number | object[]  }} Said `findings` counts what still needs a look, and `dealt`
  *   what a person has answered.
  *
  * @param {Said} document
@@ -485,8 +486,26 @@ export function verdict(document) {
     : found;
 }
 
+/**
+ * What stands as the headline while the reader was not sure of much, of those
+ * marks that say so and are still open.
+ *
+ * @param {import("./types.js").MuchUnsure[] | undefined} marks
+ * @param {number | object[]} [pages] Of the document.
+ */
+function muchUnsure(marks, pages = 0) {
+  if (!marks?.length) return undefined;
+  const all = typeof pages === "number" ? pages : pages.length;
+  const numbers = [...new Set(marks.map((mark) => mark.page))];
+  let what = `${numbers.length} pages`;
+  if (numbers.includes(undefined)) what = "this document";
+  else if (all === 1) what = "this page";
+  else if (numbers.length === 1) what = `page ${numbers[0]}`;
+  return `The reader was not sure of much of ${what}`;
+}
+
 /** @param {Said} document */
-function concluded({ state, findings, checks, dealt, caution, unsure }) {
+function concluded({ state, findings, checks, dealt, caution, unsure, pages }) {
   const count = places(findings);
   const missed = unchecked(checks).filter((check) => !stillCounted(check, caution));
   const unjudged = findings.could_not_be_judged;
@@ -505,12 +524,13 @@ function concluded({ state, findings, checks, dealt, caution, unsure }) {
   // problem was found is said only of what was checked.
   const unseen = join(...checks.map(unjudgedWords));
   if (count > 0) {
+    const much = muchUnsure(unsure, pages);
     // Where the reader was not sure of much, that is the headline, and the
     // count is said under it.
-    const head = unsure ?? needing(count, findings.failed, inWords(count));
+    const head = much ?? needing(count, findings.failed, inWords(count));
     // Where none of them was read, the headline has said so.
-    const told = !unsure && count === findings.failed ? "" : `${summary(findings)}.`;
-    const compare = unsure ? "Compare it with the page." : "";
+    const told = !much && count === findings.failed ? "" : `${summary(findings)}.`;
+    const compare = much ? "Compare it with the page." : "";
     return {
       head,
       text: join(
@@ -615,7 +635,7 @@ function answered(dealt) {
  *   checks: Check[], pages?: number, pages_read?: number, pages_in_part?: number,
  *   corrected?: { changed: number, left: number }, unsaved?: boolean,
  *   earlier?: boolean, caution?: import("./types.js").Caution,
- *   unsure?: string }} listed Its
+ *   unsure?: import("./types.js").MuchUnsure[] }} listed Its
  *   pages where it is read here; `corrected` counts what a person has changed and
  *   left as read, and `unsaved` says that this browser holds changes of the
  *   document that are not saved, so that nothing is said of its checks.
@@ -654,7 +674,7 @@ export function listedWords(listed) {
   // Everything that is left open, so that "No problem found" stands only alone.
   const open = [
     came,
-    count ? (listed.unsure ?? "") : "",
+    count ? (muchUnsure(listed.unsure, pages) ?? "") : "",
     // Which of the marks are answered is not known here.
     !count ? "" : changed || left ? marked : needing(count, listed.findings.failed),
     unchecked(listed.checks).some((check) => !stillCounted(check, listed.caution))

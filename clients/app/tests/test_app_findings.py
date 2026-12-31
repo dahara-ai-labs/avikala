@@ -49,8 +49,8 @@ def test_a_part_that_was_not_read_is_a_finding(tmp_path: Path) -> None:
         "kind": "failed",
         "page": 1,
         "element": "p1-2",
-        "reason": "This part could not be read: the token limit cut off the "
-        "recogniser's answer.",
+        "reason": "This part could not be read. The answer broke off before its "
+        "end, so nothing of it was kept.",
     }
     assert finding.id.startswith("reading-")
     assert document.findings.failed == 1
@@ -106,6 +106,85 @@ def test_a_total_that_does_not_add_up_is_marked_at_its_cell(tmp_path: Path) -> N
         {"id": "reading", "name": "Every part found was read", "state": "done"},
         {"id": "tables", "name": name, "state": "done"},
     ]
+
+
+_HEADS = ("Item", "Amount")
+
+
+def _over_pages(
+    *tables: tuple[tuple[str, str], list[str]],
+    total_of_first: str | None = None,
+    total_of_last: str,
+) -> list[dict[str, Any]]:
+    """A table on each page, of these figures under these headings, with a total
+    stated under the last and, where given, under the first."""
+    made: list[dict[str, Any]] = []
+    for number, (heads, figures) in enumerate(tables, 1):
+        rows: list[tuple[str, str]] = list(zip(("Pens", "Paper"), figures, strict=True))
+        if number == 1 and total_of_first is not None:
+            rows.append(("Total", total_of_first))
+        if number == len(tables):
+            rows.append(("Total", total_of_last))
+        table = _table(heads, *rows)
+        made.append({**table, "id": f"p{number}-1", "page": number})
+        made[-1]["reading_order"] = number
+    return made
+
+
+@pytest.mark.parametrize(
+    ("elements", "found", "expected"),
+    [
+        pytest.param(
+            _over_pages(
+                (_HEADS, ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                (_HEADS, ["60", "70"]),
+                total_of_last="220",
+            ),
+            "220",
+            "130",
+            id="a total over pages that forgot the first",
+        ),
+        pytest.param(
+            _over_pages(
+                (_HEADS, ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                total_of_first="30",
+                total_of_last="120",
+            ),
+            "120",
+            "90",
+            id="a second account that holds the first too",
+        ),
+        pytest.param(
+            _over_pages(
+                (("Name", "Qty"), ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                total_of_first="30",
+                total_of_last="120",
+            ),
+            "120",
+            "90",
+            id="the same under other headings",
+        ),
+    ],
+)
+def test_a_wrong_total_after_a_page_is_marked(
+    tmp_path: Path, elements: list[dict[str, Any]], found: str, expected: str
+) -> None:
+    """However the tables of neighbouring pages may come to be judged together."""
+    last = len(elements)
+    opened = files(tmp_path, plain_pages(last), elements)
+    with running(opened=opened) as app:
+        document = opened_document(app)
+        [mark] = opened_page(app, last).findings
+
+    assert (mark.kind, mark.found, mark.expected) == (
+        "does_not_add_up",
+        found,
+        expected,
+    )
+    assert document.findings.does_not_add_up == 1
 
 
 def test_a_total_that_holds_is_no_finding(tmp_path: Path) -> None:
@@ -326,15 +405,21 @@ def test_more_findings_than_are_listed_are_said_to_be(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "message",
+    ("message", "said"),
     [
-        "the engine did not answer in time.",
+        (
+            "the engine did not answer in time.",
+            ". No answer came in time, so nothing of it was read.",
+        ),
         # The pipeline's two messages where an inked part or page came back empty.
-        "layout detection found no region on this page, which has ink on it",
+        (
+            "layout detection found no region on this page, which has ink on it",
+            ": layout detection found no region on this page, which has ink on it.",
+        ),
     ],
 )
 def test_a_whole_page_that_failed_is_a_finding_for_the_page(
-    tmp_path: Path, message: str
+    tmp_path: Path, message: str, said: str
 ) -> None:
     whole = element(
         1,
@@ -350,7 +435,7 @@ def test_a_whole_page_that_failed_is_a_finding_for_the_page(
     assert page.elements[0].whole_page is None
     (finding,) = page.findings
     assert finding.element == "p1-1"
-    assert finding.reason == f"This page could not be read: {message.rstrip('.')}."
+    assert finding.reason == f"This page could not be read{said}"
     assert document.findings.failed == 1
     # It was not read whole: it was not read, and so not checked.
     (tables,) = [one for one in document.checks if one.id == "tables"]
@@ -619,6 +704,33 @@ def test_the_check_process_answers_one_check_of_one_result(tmp_path: Path) -> No
     assert findings.handle(request) == ({"changed": True}, b"")
     result.unlink()
     assert findings.handle(request) == ({"changed": True}, b"")
+
+
+@pytest.mark.parametrize(
+    ("message", "plain"),
+    [
+        (
+            "the engine did not answer in time: ReadTimeout",
+            "No answer came in time, so nothing of it was read.",
+        ),
+        (
+            "the recogniser's table cannot be read: a row is short",
+            "Its table came back broken, so nothing of it was kept.",
+        ),
+        (
+            "not read: the reading ended before this part was read",
+            "The reading ended before it was read.",
+        ),
+    ],
+)
+def test_why_a_part_was_not_read_is_said_in_plain_words(
+    tmp_path: Path, message: str, plain: str
+) -> None:
+    _, page = _findings(
+        tmp_path, element(1, status="failed", error={"message": message})
+    )
+
+    assert page.findings[0].reason == f"This part could not be read. {plain}"
 
 
 def test_a_long_error_message_is_not_quoted_whole(tmp_path: Path) -> None:

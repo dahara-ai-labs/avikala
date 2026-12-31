@@ -227,6 +227,14 @@ class Caution(Shape):
     """There while the letters are still being counted: it is asked again."""
 
 
+class MuchUnsure(Shape):
+    """A mark that says that much of a page, or of the document, is unsure."""
+
+    id: str
+    page: int | None = None
+    """Absent for the whole document."""
+
+
 class Document(Shape):
     """``GET /api/documents/{id}``, and ``document.json`` of a recording."""
 
@@ -267,9 +275,9 @@ class Document(Shape):
     """Absent for a sample, whose language cannot be named."""
     asks: Question | None = None
     caution: Caution | None = None
-    unsure: str | None = None
-    """The headline while something is marked, where the reader was not sure of
-    much of a page or of the document."""
+    unsure: list[MuchUnsure] | None = None
+    """There where the reader was not sure of much of a page or of the
+    document."""
 
 
 class Answered(Shape):
@@ -327,9 +335,9 @@ class Listed(Shape):
     """There where a person has changed or answered something (C317), so that the
     list does not say "no problem found" of what no check has run on."""
     caution: Caution | None = None
-    unsure: str | None = None
-    """The headline while something is marked, where the reader was not sure of
-    much of a page or of the document."""
+    unsure: list[MuchUnsure] | None = None
+    """There where the reader was not sure of much of a page or of the
+    document."""
 
     @field_validator("checks")
     @classmethod

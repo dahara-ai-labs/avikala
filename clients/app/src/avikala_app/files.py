@@ -874,30 +874,25 @@ def _paper_places(taken: Taken) -> list[PaperPlace]:
         key=lambda pair: list(_KIND_WORDS).index(pair[1].finding.kind),
     )
     done = [pair for pair in pairs if pair[1].state != "open"]
+    # All of them: paper is what somebody else gets, and no "and more".
     made: list[PaperPlace] = []
-    for listed, more in (
-        (still, "places still marked"),
-        (done, "places that you answered"),
-    ):
-        for screen, written in listed[:_ANSWERS_WRITTEN]:
-            finding = screen.finding
-            words = _line(written, named)
-            if finding.whole_document:
-                made.append(PaperPlace(words=words))
-                continue
-            made.append(
-                PaperPlace(
-                    words=words,
-                    page=finding.page,
-                    element=finding.element,
-                    block=finding.block,
-                    row=finding.rows[0] if finding.rows else None,
-                    column=finding.columns[0] if finding.columns else None,
-                    added=finding.rows_added[0] if finding.rows_added else None,
-                )
+    for screen, written in (*still, *done):
+        finding = screen.finding
+        words = _line(written, named)
+        if finding.whole_document:
+            made.append(PaperPlace(words=words))
+            continue
+        made.append(
+            PaperPlace(
+                words=words,
+                page=finding.page,
+                element=finding.element,
+                block=finding.block,
+                row=finding.rows[0] if finding.rows else None,
+                column=finding.columns[0] if finding.columns else None,
+                added=finding.rows_added[0] if finding.rows_added else None,
             )
-        if (rest := len(listed) - _ANSWERS_WRITTEN) > 0:
-            made.append(PaperPlace(words=f"And {rest:,} more {more}."))
+        )
     return made
 
 
@@ -1005,6 +1000,23 @@ def _left_out(made: taken_pictures.Cut) -> str | None:
     return f"{made.saved:,} of {made.of:,} pictures are in this file. Not in it: {why}."
 
 
+def _under(said: _Said) -> dict[str, list[str]]:
+    """What the Word file and the web page say under each element. Core writes
+    its own line for each finding: what was answered of it stands under that of a
+    part, and under that of a document in Latin letters. Of an unsure page or
+    document the list at the top says it."""
+    after: dict[str, list[str]] = {key: [_TYPED] for key in said.typed}
+    placed = [
+        one
+        for one in said.done
+        if one.finding.element
+        or (one.finding.whole_document and one.finding.check == LANGUAGE_CHECK)
+    ]
+    for key, answer in _answered_by(placed).items():
+        after.setdefault(key, []).append(answer)
+    return after
+
+
 def document(
     taken: Taken, kind: Literal["docx", "html"], *, as_read: bool
 ) -> tuple[dict[str, object], bytes]:
@@ -1025,16 +1037,7 @@ def document(
     said = _said(
         taken, elements, as_read=as_read, named=places.of, pictures=of_pictures
     )
-    # The lines about a page or the whole document, which no element carries: of
-    # the document under the top, of a page among the notes.
-    lines = dict(_of_no_part(taken.result))
-    whole = lines.pop(0, "")
-    said.top.extend(lines[page] for page in sorted(lines))
-    after: dict[str, list[str]] = {"": [whole]} if whole else {}
-    for key in said.typed:
-        after.setdefault(key, []).append(_TYPED)
-    for key, answer in _answered_by(said.done).items():
-        after.setdefault(key, []).append(answer)
+    after = _under(said)
     write = export_docx.to_docx if kind == "docx" else export_html.to_html
     content = write(
         elements,

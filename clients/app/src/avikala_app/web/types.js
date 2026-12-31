@@ -118,8 +118,11 @@
  * @property {NamedLanguage} [language] Absent for a sample.
  * @property {Question} [asks]
  * @property {Caution} [caution]
- * @property {string} [unsure] The headline while something is marked, where the
- *   reader was not sure of much of a page or of the document.
+ * @property {MuchUnsure[]} [unsure] The marks that say that the reader was not
+ *   sure of much of a page or of the document.
+ *
+ * @typedef {{ id: string, page?: number }} MuchUnsure Without a page, it is of
+ *   the whole document.
  *
  * @typedef {object} Listed One document of `GET /api/documents`.
  * @property {string} id
@@ -140,8 +143,8 @@
  * @property {true} [earlier] Changes of an earlier reading are not on this one,
  *   and their list has not been closed.
  * @property {Caution} [caution]
- * @property {string} [unsure] The headline while something is marked, where the
- *   reader was not sure of much of a page or of the document.
+ * @property {MuchUnsure[]} [unsure] The marks that say that the reader was not
+ *   sure of much of a page or of the document.
  *
  * @typedef {{ text: string } | { math: string }} Run
  *

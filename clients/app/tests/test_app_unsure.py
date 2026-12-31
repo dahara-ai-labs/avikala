@@ -123,25 +123,35 @@ def test_an_engine_that_gives_no_probabilities_is_a_check_that_did_not_run(
     assert "quiet" not in check
 
 
-@pytest.mark.parametrize(
-    ("found", "head"),
-    [
-        ((unsure(),), "The reader was not sure of much of this page"),
-        (
-            (unsure(page_number=None),),
-            "The reader was not sure of much of this document",
-        ),
-    ],
-)
-def test_where_much_is_unsure_that_is_the_headline(
-    tmp_path: Path, found: tuple[dict[str, Any], ...], head: str
+@pytest.mark.parametrize("page_number", [1, None])
+def test_where_much_is_unsure_the_document_says_which_marks_say_so(
+    tmp_path: Path, page_number: int | None
 ) -> None:
+    """The headline is made of those that are open, which the page knows."""
+    found = (unsure(page_number=page_number),)
     with app(tmp_path / "kept") as one:
         id_ = a_read(one, a_document((ENGLISH, ENGLISH), found))
         opened = document(one, id_)
         [entry] = listed(one)
+        [mark] = page(one, id_, 1)["findings"]
 
-    assert opened["unsure"] == entry["unsure"] == head
+    said = {"id": mark["id"]} | ({} if page_number is None else {"page": 1})
+    assert opened["unsure"] == entry["unsure"] == [said]
+
+
+def test_the_list_says_nothing_of_much_unsure_once_it_is_answered(
+    tmp_path: Path,
+) -> None:
+    content = a_document((ENGLISH,), (unsure(),))
+    with app(tmp_path / "kept") as one:
+        id_ = a_read(one, content)
+        [mark] = page(one, id_, 1)["findings"]
+        kept = answered(one.call(f"/api/documents/{id_}/corrections"))
+        put(one, {**kept, "corrections": [looked_at(mark["id"])]}, document=id_)
+        [entry] = listed(one)
+
+    assert "unsure" not in entry
+    assert entry["corrected"] == {"changed": 0, "left": 1}
 
 
 def test_a_part_in_other_letters_is_not_marked_twice_and_answers_stay(

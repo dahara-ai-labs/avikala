@@ -382,7 +382,7 @@ _MUCH = "mostly_unsure"
 
 def asks_how_sure(profile: str) -> bool:
     """Whether the reader, with ``profile``, asks how sure it was of what it
-    wrote; no shipped profile does yet."""
+    wrote."""
     try:
         loaded = load_profile(profile)
     except (OSError, ValueError):
@@ -648,13 +648,31 @@ def _print_not_read(element: Element) -> str | None:
     return f"Print{where} here was not read."
 
 
+# Why a part was not read, where it can be said in words that mean something to a
+# person who knows nothing of engines: by what the reason holds, and the sentence.
+_PLAIN = (
+    ("cut off", "The answer broke off before its end, so nothing of it was kept."),
+    ("table cannot be read", "Its table came back broken, so nothing of it was kept."),
+    ("did not answer", "No answer came in time, so nothing of it was read."),
+    ("ended before this", "The reading ended before it was read."),
+)
+
+
+def _why_not_read(what: str, message: str | None) -> str:
+    """Why the ``what`` was not read: in plain words, or as the reason says it."""
+    said = message or ""
+    for held, plain in _PLAIN:
+        if held in said:
+            return f"This {what} could not be read. {plain}"
+    return f"This {what} could not be read: {_said(message)}"
+
+
 def _not_read(page: int, element: Element) -> Found:
     what = "page" if _page_not_read(element) else "part"
     return Found(
         kind="failed",
         rule="not_read",
-        reason=_print_not_read(element)
-        or f"This {what} could not be read: {_said(element.error)}",
+        reason=_print_not_read(element) or _why_not_read(what, element.error),
         page=page,
         element=element.id,
     )

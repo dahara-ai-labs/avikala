@@ -943,7 +943,9 @@ def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Liste
     }
     left = sum(finding not in apart for finding in looked)
     answered = Answered(changed=len(entries) - len(looked), left=left)
-    return listed.model_copy(update={"corrected": answered})
+    # Only what is still open says in the headline that much is unsure.
+    unsure = [one for one in listed.unsure or () if one.id not in looked]
+    return listed.model_copy(update={"corrected": answered, "unsure": unsure or None})
 
 
 async def held_back(document: Kept, corrections: Corrections) -> HeldBack | None:

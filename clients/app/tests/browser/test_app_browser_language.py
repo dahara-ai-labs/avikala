@@ -607,6 +607,12 @@ def test_how_sure_the_reader_was_is_said_and_never_claimed(
         )
         expect(page.locator(".dock")).to_contain_text("Compare it with the page.")
         assert_no_finding_of_axe(tab)
+        # Answered, it is no longer the headline: only open marks make that.
+        page.keyboard.press("j")
+        page.keyboard.press("a")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        page.keyboard.press("Escape")
+        expect(page.locator(".dock h2")).to_have_text("Every mark is dealt with")
 
         open_document(tab, app, before)
         dock = page.locator(".dock")

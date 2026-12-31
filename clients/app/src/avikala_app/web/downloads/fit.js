@@ -10,8 +10,8 @@ const SHEET = 680;
 const SMALLEST = 8;
 
 const TABLE = "This table is too wide for paper: the Excel file has all of it.";
-const FORMULA =
-  "This formula is too wide for paper: the web page has it at its full size.";
+// Of a formula no other file is promised: the web page may have its source only.
+const FORMULA = "This formula is too wide for paper to be read here.";
 
 /**
  * Note on each table and formula under `root` how much smaller it is printed; only
