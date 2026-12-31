@@ -30,7 +30,7 @@ from starlette.routing import Route
 
 from avikala.pipeline.figure_files import MANIFEST
 from avikala.pipeline.figure_lines import LANGUAGE_CHECK
-from avikala_app import files, taken_pictures
+from avikala_app import files, language, taken_pictures
 from avikala_app.corrected import Entry
 from avikala_app.corrections import Corrections, RefusedError
 from avikala_app.processes import Answer, DocumentProcess, DocumentProcessError
@@ -413,9 +413,17 @@ class Downloads:
         kind = request.path_params["kind"]
         if kind not in _TYPES:
             raise _RefusedError(404, "there is no such thing here")
-        if source := self._sources.get(request.path_params["document"]):
+        source = self._sources.get(request.path_params["document"])
+        # A file is kept: it says what was found, not that it is being looked for.
+        if source:
             await source.counted()
         wanted = await self._wanted(request)
+        for _ in range(2):
+            # Another language was named between the two.
+            if not (source and language.still_counting(wanted.asked["checks"])):
+                break
+            await source.counted()
+            wanted = await self._wanted(request)
         if kind in ("pictures", "markdown_pictures") and wanted.held.document is None:
             raise _RefusedError(404, "there is no such thing here")
         if kind == "corrections" and wanted.kept is None:

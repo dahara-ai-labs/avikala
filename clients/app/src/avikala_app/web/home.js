@@ -120,6 +120,8 @@ export function openHome({ container, key, send, give, given, language }) {
   let intake = given;
   let copied = false;
   let closed = false;
+  // What was asked of this page goes with it.
+  const leaving = new AbortController();
   // Whether the app did not answer when the documents were last asked for.
   let silent = false;
   // Also what came while another page was shown.
@@ -162,6 +164,7 @@ export function openHome({ container, key, send, give, given, language }) {
       languages,
       current: last ?? {},
       last: last?.language,
+      signal: leaving.signal,
       text: "Which language are your documents in? Parts that come back in other letters are then marked. It does not change how well they are read.",
     });
     if (!chosen) return;
@@ -604,6 +607,7 @@ export function openHome({ container, key, send, give, given, language }) {
     },
     close() {
       closed = true;
+      leaving.abort();
       unheard();
       unwatch();
       clearTimeout(again);

@@ -932,3 +932,11 @@ test("once counted, a count that did not run is said as any check that did not",
   };
   assert.match(listedWords(given), /Not everything was checked/);
 });
+
+test("while letters are counted and other marks stand, that is said too", () => {
+  const given = { ...read({ doubtful: 1 }, [READ, NOT_YET]), caution: COUNTING };
+  const { head, text } = verdict(given);
+  assert.equal(head, "One place needs a look");
+  assert.match(text, /The letters are still being checked\./);
+  assert.doesNotMatch(text, /Not everything was checked/);
+});

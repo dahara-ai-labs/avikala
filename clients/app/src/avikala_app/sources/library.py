@@ -216,6 +216,7 @@ class _Marks:
 
 
 type _Count = asyncio.Task[tuple[language.Facts, bool]]
+_COUNTS_WAITED_FOR = 4
 
 
 @dataclass(frozen=True)
@@ -571,9 +572,14 @@ class Kept:
         return shown.model_copy(update={"findings": marks.said.of_page(number)})
 
     async def counted(self) -> None:
-        await self._library.marks(self)
-        if self.waits_for is not None:
-            await asyncio.wait({self.waits_for})
+        # Another language named meanwhile starts another count, in place of the
+        # one waited for.
+        for _ in range(_COUNTS_WAITED_FOR):
+            await self._library.marks(self)
+            count = self.waits_for
+            if count is None or (count.done() and not count.cancelled()):
+                return
+            await asyncio.wait({count})
 
     async def as_read(self) -> AsRead | None:
         self._library.refresh(self)

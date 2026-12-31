@@ -395,8 +395,14 @@ class Opened:
 
     async def counted(self) -> None:
         await self._found()
-        if self._count is not None:
-            await asyncio.wait({self._count})
+        # Another language named meanwhile starts another count, in place of the
+        # one waited for.
+        for _ in range(4):
+            async with self._changing:
+                count = self._count
+            if count is None or count.done():
+                return
+            await asyncio.wait({count})
 
     async def as_read(self) -> AsRead | None:
         found = await self._found()

@@ -23,6 +23,7 @@ from playwright.sync_api import Locator, Page, Route, expect
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
 from avikala.local import engine as local_engine
+from avikala_app import language
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
@@ -63,6 +64,8 @@ def app_with(**options: Any) -> Generator[Running]:
     with standin_engine() as engine:
         address = options.pop("address", None) or EngineAddress(engine.url)
         options.setdefault("command", _COMMAND)
+        # The app's own wait for the letters, and not the tests' long one.
+        options.setdefault("language_wait", language.WAIT)
         with running(address, **options) as app:
             yield app
 
@@ -1931,6 +1934,11 @@ def test_delete_is_always_to_be_seen_at_each_document(
         samples = page.get_by_role("region", name="Samples")
         expect(samples.get_by_role("button")).to_have_count(0)
         assert_no_finding_of_axe(tab)
+        # The pictures are in: one still asked for would find its document gone.
+        for at in range(3):
+            one = shelf.locator("li").filter(has_text=f"own-{at}.pdf")
+            one.scroll_into_view_if_needed()
+            expect(one.locator("img")).to_be_visible()
         shelf.get_by_role("button", name="Delete own-1.pdf").click()
         page.get_by_role("dialog").get_by_role(
             "button", name="Delete", exact=True

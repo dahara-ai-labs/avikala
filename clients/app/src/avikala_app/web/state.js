@@ -488,7 +488,15 @@ export function verdict({ state, findings, checks, dealt, caution }) {
     const told = count === findings.failed ? "" : `${summary(findings)}.`;
     return {
       head,
-      text: join(short, notAll(missed), told, done, judged, unseen),
+      text: join(
+        caution?.counting ? "The letters are still being checked." : "",
+        short,
+        notAll(missed),
+        told,
+        done,
+        judged,
+        unseen,
+      ),
       first: true,
     };
   }
