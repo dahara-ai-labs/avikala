@@ -13,7 +13,7 @@ avikala parse document.pdf --output result.json
 avikala details result.json --output details.json
 ```
 
-The command works on any result of `result.v1`, from any server. It needs no **engine** and not the file, changes nothing, and gives the same for the same result. From Python it is `find_details(result)` of `avikala.pipeline.details`.
+The command works on any result of `result.v1`, from any server. It needs no **engine** and not the file, changes nothing, and gives the same for the same result. It writes the details, and [what is on each page](#what-is-on-a-page) and in the document. From Python these are `find_details(result)` and `count_contents(result)` of `avikala.pipeline.details`.
 
 ## An example
 
@@ -68,7 +68,6 @@ A check digit also fits by luck, about once in 36 for a GSTIN and once in 97 for
 | `issn` | After its label | `proved` |
 | `web_address` | From `http`, `https` or `www.`. [A long number cuts it](#addresses) | `as_read` |
 | `script` | The script of the document and of each part of 20 letters or more: the one of 8 letters in 10, else every one | `as_read` |
-| `tables`, `pictures`, `charts`, `characters` | Counts of the whole document | `as_read` |
 | `birth_date`, `aadhaar`, `pan`, `card`, `email` | [Values known to be personal](#values-known-to-be-personal) | `as_read` |
 
 **Aadhaar and payment card numbers are only ever given by their last four digits:** `value` holds the four, and `text` is `XXXX 1234`. The full number stays in the result's text and nowhere in the details.
@@ -132,23 +131,61 @@ Two lists name the elements behind such a reason, and are absent when empty: `un
 
 ## Facts to file and filter by
 
-`summarise_details(result, found, elements)` gives the flat facts of some elements of a result, such as those of one page, or of the whole document without `elements`:
+`summarise_dates(result, found, elements)` gives the flat facts of the dates of some elements of a result, such as those of one page, or of the whole document without `elements`:
 
 | Field | What it is |
 |---|---|
 | `dates`, `dates_unsure` | How many different dates stand in the range, and how many of those can be read two ways. `dates` is 0 exactly where `date_first` and `date_last` are `None` |
 | `date_first`, `date_last` | The earliest and latest reading of any of them, as `20260312`; `None` with no date |
 | `dates_open` | 1 where the range may not hold every date: a part failed, came without text or is doubted by a check, something written as a date could not be turned into one, a short year was left open, a labelled birth date was left out, or something that may be a date was not taken for one. Else 0 |
-| `script`, `scripts` | The main script, and every script with commas; `None` under 20 letters |
-| `tables`, `pictures`, `charts`, `characters` | Counts |
 
 A date among these can be somebody's birth date where nothing near it says so: use them [for the papers they suit](#for-which-papers).
 
 **To find the documents of a time**, search in two groups and show them as such. **Fits:** the document's range meets the time asked for, whatever `dates_open` says. **Perhaps:** it does not, and the document cannot be ruled out: no date stands in a range (`dates` is 0), or `dates_open` is 1. Search the first group, then the second. A range is two edges: one that runs from January to December meets March without holding a date in March, so who needs the day itself looks in the list of details. A filter lets a document through, but a search gives only the nearest pieces, so "is there a document that …" needs the list, or a `k` as large as the store. The [LangChain loader's page](langchain.md) shows how to filter.
 
-**Pictures and charts that were not read do not count.** A date that stands only in a picture, or on a chart's axis, is in no range and leaves `dates_open` at 0. `looked_for` says that they were not read, and `pictures` and `charts` count them: if that matters to you, add the documents with `charts` over 0 to the second group. Labelled birth dates are never in the range, even when you asked for them. A birth date with no label is.
+**Pictures and charts that were not read do not count.** A date that stands only in a picture, or on a chart's axis, is in no range and leaves `dates_open` at 0. `looked_for` says that they were not read, and `pictures_not_read` [counts them](#what-is-on-a-page): if that matters to you, add the documents with `charts` over 0 to the second group. Labelled birth dates are never in the range, even when you asked for them. A birth date with no label is.
 
-**A document that could not be read** has no result, so there is nothing to ask. Give for it `dates` 0 and `dates_open` 1, and nothing else: counts of 0 would read as nothing found.
+**A document that could not be read** has no result, so there is nothing to ask. Give for it `dates` 0 and `dates_open` 1, and no counts: counts of 0 would read as nothing found.
+
+## What is on a page
+
+`count_contents(result)` counts what is in the whole document, `count_contents(result, page=2)` what is on one page, and `count_contents(result, elements)` what some elements hold. It searches nothing and needs no `find_details`, and none of these is a date or another value of the document.
+
+| Field | What it counts |
+|---|---|
+| `words` | Runs of text between spaces that hold a letter or a digit, so the vowel signs and joiners of the scripts of India are inside their word; absent where most letters are Chinese characters, Japanese kana, Thai, Lao, Khmer or Burmese, which write no spaces between words |
+| `characters` | The characters of the text as read, without markup, line breaks and characters that are not seen |
+| `tables` | The parts that are a table or hold one |
+| `pictures` | Figures, and pictures in a header or footer, charts apart |
+| `charts` | The figures that the layout calls a chart |
+| `headings` | Titles and section headings |
+| `formulas` | Formulas that stand alone, not those inside a sentence |
+| `code_blocks` | The parts that are code, and the fenced blocks of code in a page read as Markdown |
+| `code_language` | The programming language of its code, where exactly one [is certain](#the-language-of-code) |
+| `code_languages` | Every language that is certain, with commas, in the order of the alphabet; both are absent where none is |
+| `pictures_not_read` | The pictures and charts that came with no text |
+| `page_empty_percent` | The share of the page that no element's box covers, from 0 to 100; margins and the space between parts are most of it |
+| `page_pictures_percent` | The share of the page that the boxes of pictures and charts cover, from 0 to 100 |
+| `script`, `scripts` | The main script, and every script with commas; absent under 20 letters |
+
+The two shares are of the union of the boxes, so that boxes over one another count once. They are 0 only where there is nothing and 100 only where there is all. Of several pages each is the mean over the pages, a page with no element among them; of some elements it is that of the whole pages they are on, and absent with no element. A fence in the middle of a part that was not read as Markdown is not looked for.
+
+## The language of code
+
+The language of each code block is told by rules of our own, from the words and signs that only one language has: Python, JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP, Ruby, SQL, HTML, CSS, Shell, JSON, YAML, R, Kotlin or Swift. A wrong name weighs more than none, so there is none where two would read the code alike (`x = x + 1`, a loop that C, C++ and Java share), for a language that is not on the list, and for pseudo-code, formulas, logs and tables. C that has nothing of C++ is called C, and JavaScript with no types JavaScript. The name after a fence, such as `python`, is not taken on trust. Code read from a picture may have lost its indents, which the rules do not need, and may have misread signs, which can cost it its name.
+
+`language_of(text)` of `avikala.pipeline.code_language` gives the name of one piece of code, or `None`.
+
+## A piece of a long table
+
+Where a long table is cut into pieces of whole rows, each piece is to carry the figures of its rows, not of the whole table. Both functions take `rows`, for a table's element ID the numbers of the rows that count, from 1, as an entry's `row`:
+
+```python
+count_contents(result, [table], rows={table.id: range(17, 25)})
+summarise_dates(result, found, [table], rows={table.id: range(17, 25)})
+```
+
+A cell over several rows counts with its first, and a caption or other text outside the rows with row 1, so that the rows of a table add up to it. `dates_open` is 1 for what stands in those rows, or concerns the whole table, such as a lost column. `tables` is 1 for each piece, and the shares are those of the page. The left-out list and `passed_over_rows` say in which rows of a table their values stand.
 
 ## Limits
 

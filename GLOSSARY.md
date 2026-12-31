@@ -45,7 +45,7 @@ What the LangChain loader gives: a document, a page or an element, with its text
 _Avoid_: document (for a piece), chunk
 
 **Detail**:
-Something a **document** states, taken out with its place, as printed and, where it can mean only one thing, as a value: a date, a number with a check digit, an address, a count. It says what the document says, not that it is true. Its mark, `proved`, `as_read` or `unsure`, says how sure it is, and is not the mark of a part that was not read. A value **known to be personal**, such as a labelled birth date, is left out unless asked for; a date with no such label can still be somebody's birth date.
+Something a **document** states, taken out with its place, as printed and, where it can mean only one thing, as a value: a date, a number with a check digit, an address, the script of a part. A count of what is on a page is not one. It says what the document says, not that it is true. Its mark, `proved`, `as_read` or `unsure`, says how sure it is, and is not the mark of a part that was not read. A value **known to be personal**, such as a labelled birth date, is left out unless asked for; a date with no such label can still be somebody's birth date.
 _Avoid_: fact, field, entity, metadata (what LangChain calls what it files a **piece** by)
 
 **Finding**:

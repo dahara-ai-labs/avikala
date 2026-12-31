@@ -51,7 +51,13 @@ from avikala.local.engine import Local, LocalEngineError
 from avikala.old_settings import old_settings_line
 from avikala.pipeline import export_command, models
 from avikala.pipeline.config import Shape
-from avikala.pipeline.details import PERSONAL_KINDS, find_details
+from avikala.pipeline.details import (
+    PERSONAL_KINDS,
+    Contents,
+    Details,
+    count_contents,
+    find_details,
+)
 from avikala.pipeline.documents import MAX_DOCUMENT_BYTES, DocumentError
 from avikala.pipeline.export import ExportError
 from avikala.pipeline.figure_files import (
@@ -209,9 +215,10 @@ def _parser(local: Local) -> argparse.ArgumentParser:
         "details",
         help="take out what a result's document states",
         description="List what the document of a result states, as JSON: dates, "
-        "numbers with a check digit, web and e-mail addresses, the script of each "
-        "part and counts, each with its place and a mark, proved, as_read or "
-        "unsure. A detail says what the document says, not that it is true. "
+        "numbers with a check digit, web and e-mail addresses, each with its place "
+        "and a mark, proved, as_read or unsure, and counts of what is on each page "
+        "and in the document. A detail says what the document says, not that it is "
+        "true. "
         "Values known to be personal (a labelled birth date, Aadhaar, card, PAN, "
         "e-mail) are left out and counted. A date can be somebody's birth date "
         "where nothing near it says so.",
@@ -453,6 +460,17 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     return _EXIT_CODES["partial"] if report.findings or doubted else 0
 
 
+class _PageContents(Contents):
+    page: int
+
+
+class _Report(Details):
+    """What ``details`` writes: what the document states, and what is on it."""
+
+    counts: Contents
+    pages: tuple[_PageContents, ...]
+
+
 def _details(
     arguments: argparse.Namespace, transport: httpx.BaseTransport | None
 ) -> int:
@@ -460,7 +478,17 @@ def _details(
         return 1
     asked = [kind for kinds in arguments.personal or () for kind in kinds]
     found = find_details(result, personal=asked, date_order=arguments.date_order)
-    written = found.model_dump_json(indent=2).encode() + b"\n"
+    report = _Report(
+        **dict(found),
+        counts=count_contents(result),
+        pages=tuple(
+            _PageContents(
+                page=one.number, **dict(count_contents(result, page=one.number))
+            )
+            for one in result.pages
+        ),
+    )
+    written = report.model_dump_json(indent=2).encode() + b"\n"
     try:
         _write_json(written, arguments.output)
     except OSError as error:

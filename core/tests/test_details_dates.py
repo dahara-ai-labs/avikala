@@ -2,7 +2,7 @@
 
 import pytest
 
-from avikala.pipeline.details import find_details, summarise_details
+from avikala.pipeline.details import find_details, summarise_dates
 from details_support import dates_said, details_of, result_of, said, stated
 
 
@@ -490,7 +490,7 @@ def test_what_cannot_be_read_safely_leaves_the_range_open(
 ) -> None:
     result = result_of(blocks)
 
-    assert summarise_details(result, find_details(result)).dates_open == 1
+    assert summarise_dates(result, find_details(result)).dates_open == 1
 
 
 @pytest.mark.parametrize(
@@ -506,7 +506,7 @@ def test_what_cannot_be_read_safely_leaves_the_range_open(
 def test_a_fraction_or_a_count_leaves_the_range_closed(text: str) -> None:
     result = result_of(text)
 
-    assert summarise_details(result, find_details(result)).dates_open == 0
+    assert summarise_dates(result, find_details(result)).dates_open == 0
 
 
 @pytest.mark.parametrize(
@@ -536,7 +536,7 @@ def test_numbers_that_only_stand_together_leave_the_range_closed(
 ) -> None:
     result = result_of(blocks)
 
-    assert summarise_details(result, find_details(result)).dates_open == 0
+    assert summarise_dates(result, find_details(result)).dates_open == 0
 
 
 def test_a_date_broken_over_two_rows_after_its_separator_is_said() -> None:
@@ -544,7 +544,7 @@ def test_a_date_broken_over_two_rows_after_its_separator_is_said() -> None:
         ("table", "<table><tr><td>12/03/</td></tr><tr><td>2026</td></tr></table>")
     )
 
-    assert summarise_details(result, find_details(result)).dates_open == 1
+    assert summarise_dates(result, find_details(result)).dates_open == 1
 
 
 @pytest.mark.parametrize(
@@ -586,7 +586,7 @@ def test_both_ends_of_a_range_of_days_are_dates(text: str) -> None:
     found = find_details(result)
 
     assert [one.value for one in stated(found)] == ["2026-07-12", "2026-07-14"]
-    assert summarise_details(result, found).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 0
 
 
 def test_a_range_over_two_months_is_read() -> None:
@@ -600,7 +600,7 @@ def test_a_range_over_two_months_is_read() -> None:
 def test_a_range_that_cannot_be_read_safely_leaves_the_range_open(text: str) -> None:
     result = result_of(text)
 
-    assert summarise_details(result, find_details(result)).dates_open == 1
+    assert summarise_dates(result, find_details(result)).dates_open == 1
 
 
 @pytest.mark.parametrize(
@@ -612,7 +612,7 @@ def test_a_number_and_a_dash_before_a_date_start_no_range(text: str) -> None:
     found = find_details(result)
 
     assert [one.value for one in stated(found)] == ["2026-12-25"]
-    assert summarise_details(result, found).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 0
 
 
 # A date in words over two lines.
@@ -672,7 +672,7 @@ def test_a_month_or_a_day_that_is_not_whole_leaves_the_range_open(text: str) -> 
     found = find_details(result)
 
     assert dates_said(text) == []
-    assert summarise_details(result, found).dates_open == 1
+    assert summarise_dates(result, found).dates_open == 1
     looked = {one.kind: one for one in found.looked_for}
     assert looked["date"].why == "something that may be a date was not taken for one"
 
@@ -690,7 +690,7 @@ def test_a_month_or_a_day_that_is_not_whole_leaves_the_range_open(text: str) -> 
 def test_no_month_of_a_year_leaves_the_range_closed(text: str) -> None:
     result = result_of(text)
 
-    assert summarise_details(result, find_details(result)).dates_open == 0
+    assert summarise_dates(result, find_details(result)).dates_open == 0
 
 
 # A short year that nothing settles.
@@ -701,7 +701,7 @@ def test_a_date_of_an_open_century_is_listed_and_is_not_in_the_range() -> None:
     found = find_details(result)
 
     [one] = stated(found)
-    facts = summarise_details(result, found)
+    facts = summarise_dates(result, found)
 
     assert len(one.readings) == 4
     assert (facts.dates, facts.dates_unsure, facts.dates_open) == (0, 0, 1)
@@ -710,7 +710,7 @@ def test_a_date_of_an_open_century_is_listed_and_is_not_in_the_range() -> None:
 
 def test_a_date_of_two_orders_stays_in_the_range() -> None:
     result = result_of("Signed 03/04/2026.")
-    facts = summarise_details(result, find_details(result))
+    facts = summarise_dates(result, find_details(result))
 
     assert (facts.date_first, facts.date_last) == (20260304, 20260403)
 
@@ -766,7 +766,7 @@ def test_each_day_of_a_list_is_a_date(text: str, days: list[str]) -> None:
     values = [one.value for one in stated(found)]
     assert [str(value)[5:] for value in values] == days
     assert {one.mark for one in stated(found)} == {"as_read"}
-    assert summarise_details(result, found).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 0
 
 
 def test_the_days_of_a_list_are_quoted_as_printed() -> None:
@@ -802,7 +802,7 @@ def test_a_number_that_may_be_no_day_is_no_date(text: str) -> None:
         for value in given
     )
     assert len(given) <= 1
-    assert summarise_details(result, found).dates_open == 1
+    assert summarise_dates(result, found).dates_open == 1
 
 
 def test_a_span_after_a_date_written_as_numbers_opens_nothing() -> None:
@@ -810,7 +810,7 @@ def test_a_span_after_a_date_written_as_numbers_opens_nothing() -> None:
     found = find_details(result)
 
     assert [one.value for one in stated(found)] == ["2025-07-16", "2027-11-22"]
-    assert summarise_details(result, found).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 0
 
 
 # A number of a paragraph or a rule.
@@ -839,7 +839,7 @@ def test_a_number_right_after_a_word_of_reference_is_no_date(text: str) -> None:
     found = find_details(result)
 
     assert stated(found) == []
-    assert summarise_details(result, found).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 0
 
 
 @pytest.mark.parametrize(

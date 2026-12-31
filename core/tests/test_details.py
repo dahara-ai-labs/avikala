@@ -1,4 +1,4 @@
-"""What ``find_details`` and ``summarise_details`` say of a whole document."""
+"""What ``find_details`` and ``summarise_dates`` say of a whole document."""
 
 import random
 import time
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from avikala.pipeline.details import Summary, find_details, summarise_details
+from avikala.pipeline.details import DateSummary, find_details, summarise_dates
 from avikala.result import Result
 from details_support import FAILED, details_of, result_of, stated
 
@@ -231,7 +231,7 @@ def test_a_kind_is_incomplete_where_something_was_not_looked_at(
     looked = {one.kind: one for one in find_details(result_of(blocks)).looked_for}
 
     assert (looked["date"].state, looked["date"].why) == ("incomplete", why)
-    assert looked["tables"].state == "done"
+    assert looked["gstin"].state == "incomplete"
 
 
 @pytest.mark.parametrize(
@@ -249,8 +249,8 @@ def test_what_succeeded_without_text_and_is_no_picture_leaves_the_range_open(
 
     looked = {one.kind: one for one in found.looked_for}
     assert (looked["date"].state, looked["date"].why) == ("incomplete", why)
-    assert summarise_details(result, found).dates_open == 1
-    assert summarise_details(result, found, result.elements[:1]).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 1
+    assert summarise_dates(result, found, result.elements[:1]).dates_open == 0
 
 
 @pytest.mark.parametrize("picture", ["figure", "header_image"])
@@ -258,7 +258,7 @@ def test_a_picture_that_was_not_read_does_not_open_the_range(picture: str) -> No
     result = result_of([("paragraph", "On 25/03/2026."), (picture, "")])
     found = find_details(result)
 
-    assert summarise_details(result, found).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 0
     looked = {one.kind: one for one in found.looked_for}
     assert looked["date"].why == "1 picture was not read"
 
@@ -286,9 +286,9 @@ def test_a_number_that_may_be_a_short_date_leaves_the_range_open(
     found = find_details(result)
 
     assert [one for one in stated(found) if one.kind == "date"] == []
-    assert summarise_details(result, found).dates_open == 1
-    assert summarise_details(result, found, result.elements[:1]).dates_open == 1
-    assert summarise_details(result, found, result.elements[1:]).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 1
+    assert summarise_dates(result, found, result.elements[:1]).dates_open == 1
+    assert summarise_dates(result, found, result.elements[1:]).dates_open == 0
     looked = {one.kind: one for one in found.looked_for}
     assert (looked["date"].state, looked["date"].why) == ("incomplete", _PASSED_OVER)
     assert (looked["gstin"].state, looked["gstin"].why) == ("done", None)
@@ -310,11 +310,11 @@ def test_what_cannot_be_a_short_date_leaves_the_range_closed(text: str) -> None:
     result = result_of(text)
     found = find_details(result)
 
-    assert summarise_details(result, found).dates_open == 0
+    assert summarise_dates(result, found).dates_open == 0
     assert {one.state for one in found.looked_for} == {"done"}
 
 
-# Script and counts.
+# Script.
 
 
 def test_the_script_of_the_document_and_of_each_part_is_said() -> None:
@@ -324,16 +324,6 @@ def test_the_script_of_the_document_and_of_each_part_is_said() -> None:
 
     scripts = [(d.element, d.value) for d in found.details if d.kind == "script"]
     assert scripts == [(None, "Bengali"), ("p1-1", "Bengali")]
-
-
-def test_the_counts_part_charts_from_pictures() -> None:
-    result = result_of(
-        [("figure", ""), ("chart", ""), ("table", "<table><tr><td>a</td></tr></table>")]
-    )
-
-    values = {d.kind: d.value for d in find_details(result).details}
-
-    assert values == {"tables": 1, "pictures": 1, "charts": 1, "characters": 1}
 
 
 # The flat facts.
@@ -346,23 +336,15 @@ def test_the_facts_of_the_document_and_of_a_page() -> None:
     )
     found = find_details(result, date_order=None)
 
-    whole = summarise_details(result, found)
-    second = summarise_details(
-        result, found, [e for e in result.elements if e.page == 2]
-    )
+    whole = summarise_dates(result, found)
+    second = summarise_dates(result, found, [e for e in result.elements if e.page == 2])
 
-    assert whole == Summary(
+    assert whole == DateSummary(
         dates=2,
         dates_unsure=0,
         date_first=20260325,
         date_last=20270403,
         dates_open=0,
-        script="Latin",
-        scripts="Latin",
-        tables=0,
-        pictures=0,
-        charts=0,
-        characters=sum(len(e.text or "") for e in result.elements),
     )
     assert (second.dates, second.date_first, second.dates_open) == (0, None, 0)
 
@@ -370,7 +352,7 @@ def test_the_facts_of_the_document_and_of_a_page() -> None:
 def test_an_unsure_date_widens_the_range() -> None:
     result = result_of("On 03/04/2026.")
 
-    facts = summarise_details(result, find_details(result))
+    facts = summarise_dates(result, find_details(result))
 
     assert (facts.dates, facts.dates_unsure) == (1, 1)
     assert (facts.date_first, facts.date_last) == (20260304, 20260403)
@@ -391,7 +373,7 @@ def test_an_unsure_date_widens_the_range() -> None:
 def test_the_range_is_open_where_a_date_may_be_missing(blocks: list[str]) -> None:
     result = result_of(blocks)
 
-    assert summarise_details(result, find_details(result)).dates_open == 1
+    assert summarise_dates(result, find_details(result)).dates_open == 1
 
 
 @pytest.mark.parametrize("check", ["lost_column", "language_script"])
@@ -415,17 +397,17 @@ def test_a_doubted_part_leaves_the_range_open(check: str) -> None:
     )
     found = find_details(doubted)
 
-    assert summarise_details(doubted, found).dates_open == 1
-    assert summarise_details(doubted, found, doubted.elements[:1]).dates_open == 0
+    assert summarise_dates(doubted, found).dates_open == 1
+    assert summarise_dates(doubted, found, doubted.elements[:1]).dates_open == 0
 
 
 def test_a_chart_that_was_not_read_is_counted_and_leaves_the_range_closed() -> None:
     result = result_of(["On 25/03/2026.", ("chart", "")])
     found = find_details(result)
 
-    facts = summarise_details(result, found)
+    facts = summarise_dates(result, found)
 
-    assert (facts.dates_open, facts.charts) == (0, 1)
+    assert facts.dates_open == 0
     looked = {one.kind: one for one in found.looked_for}
     assert (looked["date"].state, looked["date"].why) == (
         "incomplete",
@@ -453,15 +435,15 @@ def test_a_doubt_about_a_page_with_no_part_opens_the_whole_range(check: str) -> 
     )
     found = find_details(doubted)
 
-    assert summarise_details(doubted, found).dates_open == 1
-    assert summarise_details(doubted, found, doubted.elements).dates_open == 0
+    assert summarise_dates(doubted, found).dates_open == 1
+    assert summarise_dates(doubted, found, doubted.elements).dates_open == 0
 
 
 def test_a_birth_date_that_was_asked_for_stays_out_of_the_facts() -> None:
     result = result_of("DOB 25/03/1990")
     found = find_details(result, personal=("birth_date",))
 
-    facts = summarise_details(result, found)
+    facts = summarise_dates(result, found)
 
     assert (facts.dates, facts.date_first, facts.dates_open) == (0, None, 1)
 
@@ -475,7 +457,7 @@ def test_every_golden_and_contract_result_has_details(path: Path) -> None:
 
     found = find_details(result)
 
-    summarise_details(result, found)
+    summarise_dates(result, found)
     ids = {element.id for element in result.elements}
     assert all(one.element in ids for one in found.details if one.element)
 
@@ -532,7 +514,7 @@ def test_no_text_makes_it_raise_and_every_value_has_its_place() -> None:
         )
 
         found = find_details(result, personal=("email", "pan", "card"))
-        summarise_details(result, found)
+        summarise_dates(result, found)
 
         found.model_dump_json().encode()
         for one in stated(found):
@@ -596,7 +578,7 @@ def test_500_pages_are_searched_in_time() -> None:
     found = find_details(result)
     started = time.process_time()
     for number in range(500):
-        summarise_details(result, found, result.elements[3 * number : 3 * number + 3])
+        summarise_dates(result, found, result.elements[3 * number : 3 * number + 3])
     assert time.process_time() - started < 6
 
 
@@ -693,7 +675,7 @@ def test_dates_counts_those_that_stand_in_the_range(
 ) -> None:
     result = result_of(blocks)
 
-    facts = summarise_details(result, find_details(result))
+    facts = summarise_dates(result, find_details(result))
 
     assert (facts.dates, facts.dates_unsure) == (dates, unsure)
     assert (facts.date_first, facts.date_last) == (first, last)
@@ -719,7 +701,7 @@ def test_no_dates_and_no_edges_are_the_same_thing() -> None:
         text = "".join(seeded.choices(pieces, k=seeded.randrange(1, 12)))
         result = result_of(text)
 
-        facts = summarise_details(result, find_details(result))
+        facts = summarise_dates(result, find_details(result))
 
         none = facts.dates == 0
         assert none == (facts.date_first is None) == (facts.date_last is None), text

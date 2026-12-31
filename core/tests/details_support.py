@@ -14,7 +14,8 @@ FAILED = ("failed", "")
 
 def result_of(*blocks: Block | Sequence[Block], version: str = "1.1.0") -> Result:
     """A result with a page for each argument: one block, or a list of them. A
-    ``failed`` element was not read, a ``chart`` is a figure, a table is HTML."""
+    ``failed`` element was not read, a ``chart`` is a figure, a table is HTML
+    and a formula is LaTeX."""
     pages: list[dict[str, object]] = []
     elements: list[dict[str, object]] = []
     for number, page in enumerate(blocks, start=1):
@@ -35,6 +36,8 @@ def result_of(*blocks: Block | Sequence[Block], version: str = "1.1.0") -> Resul
             }
             if kind == "table":
                 element["text_format"] = "html"
+            if kind == "formula":
+                element["text_format"] = "latex"
             if kind == "failed":
                 del element["text"]
                 element |= {
@@ -59,12 +62,9 @@ def result_of(*blocks: Block | Sequence[Block], version: str = "1.1.0") -> Resul
 
 
 # The kinds that are facts of the text as a whole, not things it states.
-_PROPERTIES = frozenset({"tables", "pictures", "charts", "characters", "script"})
-
-
 def stated(found: Details) -> list[Detail]:
-    """The details that the document states."""
-    return [one for one in found.details if one.kind not in _PROPERTIES]
+    """The details that the document states, the script of each part apart."""
+    return [one for one in found.details if one.kind != "script"]
 
 
 def details_of(*blocks: Block | Sequence[Block]) -> list[Detail]:

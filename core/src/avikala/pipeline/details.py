@@ -1,9 +1,10 @@
 """Details: what a document states, taken out of a finished result with its place.
 
-``find_details`` is the library function, and ``summarise_details`` gives the
-flat facts of the whole document or of any of its elements, so that whoever
-files or filters by them counts them alike. Both are pure: they need no engine
-and no file, and they give the same for the same result.
+``find_details`` is the library function. ``summarise_dates`` gives the flat
+facts of its dates for the whole document or any of its elements, and
+``count_contents``, which needs no search, what is on a page or in a part: so
+that whoever files or filters by them counts them alike. All are pure: they need
+no engine and no file, and they give the same for the same result.
 
 A detail says what the document says, not that it is true. Each has one of three
 marks:
@@ -30,7 +31,7 @@ import logging
 import re
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cached_property
@@ -41,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from avikala.pipeline import details_dates as dates
 from avikala.pipeline import details_words as words
+from avikala.pipeline.code_language import language_of
 from avikala.pipeline.details_numbers import (
     Numbered,
     find_addresses,
@@ -54,10 +56,18 @@ from avikala.pipeline.details_text import (
     searchable,
 )
 from avikala.pipeline.figure_lines import COLUMN_CHECK, LANGUAGE_CHECK
+from avikala.pipeline.page_area import Box, covered_share
 from avikala.pipeline.scripts import letters_by_script
 from avikala.pipeline.table_grid import Cell, Table
 from avikala.pipeline.tables import ElementTable, tables_in
-from avikala.result import CheckState, Element, ElementStatus, ElementType, Result
+from avikala.result import (
+    CheckState,
+    Element,
+    ElementStatus,
+    ElementType,
+    Result,
+    TextFormat,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -93,15 +103,15 @@ _TEXT_KINDS = (
     "email",
     "web_address",
     "script",
-    "characters",
 )
-_COUNTED_KINDS = ("tables", "pictures", "charts")
 
 # The labels of pictures that are not of the type `figure`.
 _PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 # The checks whose finding says that something of a part may not have been read.
 _DOUBTING = frozenset({COLUMN_CHECK, LANGUAGE_CHECK})
+
+_HEADED = frozenset({ElementType.TITLE, ElementType.SECTION_HEADING})
 
 _HEADINGS = frozenset(
     {ElementType.TITLE, ElementType.SECTION_HEADING, ElementType.LIST_ITEM}
@@ -173,6 +183,14 @@ class LeftOut(_Model):
     page: int
     element: str
     count: int
+    rows: tuple[int, ...] = Field(default=(), exclude_if=_empty)
+    """In a table, the rows the values stand in, what is outside the rows with
+    row 1."""
+
+
+class TableRow(_Model):
+    element: str
+    row: int
 
 
 class Details(_Model):
@@ -188,6 +206,9 @@ class Details(_Model):
     passed_over: tuple[str, ...] = Field(default=(), exclude_if=_empty)
     """The elements with something that may be a date and was not taken for
     one."""
+
+    passed_over_rows: tuple[TableRow, ...] = Field(default=(), exclude_if=_empty)
+    """The rows of those of them that are tables where it stands."""
 
     @cached_property
     def by_element(self) -> dict[str, tuple[Detail, ...]]:
@@ -205,8 +226,9 @@ class Details(_Model):
         return {element: tuple(held) for element, held in found.items()}
 
 
-class Summary(_Model):
-    """The flat facts of the whole document or of some of its elements."""
+class DateSummary(_Model):
+    """The flat facts of the dates of the whole document or of some of its
+    elements."""
 
     dates: int
     """The different dates that stand in the range: those with a reading and a
@@ -230,18 +252,60 @@ class Summary(_Model):
     date left out; or something that may be a date was not taken for one. Else 0.
     Pictures and charts that were not read do not count."""
 
-    script: str | None
-    """The script of 8 letters in 10; ``None`` under 20 letters or with none
-    that holds so many."""
 
-    scripts: str | None
-    """Every script, most letters first, with commas; ``None`` under 20
-    letters."""
+class Contents(_Model):
+    """What is on a page or in some parts, counted from a result."""
+
+    words: int | None = Field(default=None, exclude_if=_none)
+    """Runs between spaces that hold a letter or a digit; absent where most
+    letters are of a script that writes no spaces."""
+
+    characters: int
+    """Of the text as read, markup, line breaks and unseen characters apart."""
 
     tables: int
+    """Parts that are a table or hold one."""
+
     pictures: int
+    """Figures and pictures in a header or footer, charts apart."""
+
     charts: int
-    characters: int
+    """Figures that the layout calls a chart."""
+
+    headings: int
+    """Titles and section headings."""
+
+    formulas: int
+    """Formulas that stand alone, not those inside a sentence."""
+
+    code_blocks: int
+    """Parts that are code, and fenced blocks of code in a part read as
+    Markdown."""
+
+    code_language: str | None = Field(default=None, exclude_if=_none)
+    """The language of its code, where exactly one is certain."""
+
+    code_languages: str | None = Field(default=None, exclude_if=_none)
+    """Every language that is certain, with commas, in the alphabet's order."""
+
+    pictures_not_read: int
+    """Pictures and charts that came with no text."""
+
+    page_empty_percent: int | None = Field(default=None, exclude_if=_none)
+    """The share of the page, or the mean over the pages, that no element's box
+    covers, margins and space among it: 0 only where nothing is left, 100 only
+    where nothing covers. Of some elements, that of their whole pages."""
+
+    page_pictures_percent: int | None = Field(default=None, exclude_if=_none)
+    """The same, of what the boxes of pictures and charts cover."""
+
+    script: str | None = Field(default=None, exclude_if=_none)
+    """The script of 8 letters in 10; absent under 20 letters or with none that
+    holds so many."""
+
+    scripts: str | None = Field(default=None, exclude_if=_none)
+    """Every script, most letters first, with commas; absent under 20
+    letters."""
 
 
 # What is read of one element.
@@ -386,10 +450,37 @@ class _Read:
     """The elements that are tables or hold one."""
 
 
-def _read(elements: Sequence[Element]) -> _Read:
-    """The lines of the elements that were read, in reading order."""
+Rows = Mapping[str, Collection[int]]
+"""For a table's element id, the numbers of its rows that count, from 1, as an
+entry's ``row``. An element that is not named counts whole. What a table holds
+outside its rows, such as its caption, counts with row 1, and a cell over
+several rows with the first, so that the rows of a table add up to it."""
+
+
+_Place = tuple[str, int | None]
+"""An element and, in a table, the row."""
+
+
+def _chosen(chosen: Rows, element_id: str, row: int | None) -> bool:
+    return element_id not in chosen or (row or 1) in chosen[element_id]
+
+
+def _check_rows(tables: Mapping[str, ElementTable], ids: set[str], rows: Rows) -> None:
+    for element_id in rows.keys() & ids:
+        held = tables.get(element_id)
+        if held is None or held.table is None:
+            raise ValueError("rows are of a table that was read")
+        if not all(1 <= row <= held.table.row_count for row in rows[element_id]):
+            raise ValueError("a table has no such row")
+
+
+def _read(elements: Sequence[Element], rows: Rows | None = None) -> _Read:
+    """The lines of the elements that were read, in reading order, of the rows
+    that are chosen."""
     ordered = sorted(elements, key=lambda element: element.reading_order)
     tables = {held.element.id: held for held in tables_in(ordered)}
+    rows = rows or {}
+    _check_rows(tables, {element.id for element in ordered}, rows)
     found: list[_Line] = []
     unsearched: list[str] = []
     before: tuple[int, str] | None = None
@@ -406,6 +497,8 @@ def _read(elements: Sequence[Element]) -> _Read:
             continue
         if not whole:
             unsearched.append(element.id)
+        if element.id in rows:
+            lines = [line for line in lines if _chosen(rows, element.id, line.row)]
         for line in lines:
             if line.row is not None:
                 found.append(line)
@@ -724,15 +817,6 @@ def _letters(lines: Iterable[_Line]) -> Counter[str]:
     return letters_by_script("\n".join(line.text for line in lines))
 
 
-def _counts(elements: Sequence[Element], tables: int) -> dict[str, int]:
-    charts = sum(map(_is_chart, elements))
-    return {
-        "tables": tables,
-        "pictures": sum(map(_is_picture, elements)) - charts,
-        "charts": charts,
-    }
-
-
 # The details.
 
 
@@ -765,7 +849,7 @@ def find_details(
     siblings = {prefix for i in searched for prefix in dates.siblings_of(plains[i])}
     mentioned = _mentioned(read.lines)
     found: list[tuple[int, int, _Date | Numbered]] = []
-    passed: list[str] = []
+    passed: list[_Place] = []
     unread: list[dates.Found] = []
     for index in searched:
         line, plain = read.lines[index], plains[index]
@@ -790,7 +874,9 @@ def find_details(
         ones.sort(key=lambda one: one.found.start)
     _reach_birth(read.lines, by_line)
     passed.extend(_foreign(read.lines, plains, by_line))
-    passed.extend(one.line.element.id for one in _dates(held, date_order, unread))
+    passed.extend(
+        (one.line.element.id, one.line.row) for one in _dates(held, date_order, unread)
+    )
     settled = set(map(id, held))
     found = [
         item
@@ -799,28 +885,55 @@ def find_details(
     ]
     details: list[Detail] = []
     left: Counter[tuple[str, int, str]] = Counter()
+    left_rows: defaultdict[tuple[str, int, str], set[int | None]] = defaultdict(set)
     for index, _, one in sorted(found, key=lambda held: held[:2]):
         line = two_lines.get(id(one), read.lines[index])
         detail = _date_detail(one) if isinstance(one, _Date) else _detail(one, line)
         place = line.element.page, line.element.id
         if detail.personal and _asked_as(detail.kind) not in personal:
             left[_asked_as(detail.kind), *place] += 1
+            left_rows[_asked_as(detail.kind), *place].add(line.row)
             continue
         if isinstance(one, Numbered) and one.holds_pan:
             left["pan", *place] += 1
+            left_rows["pan", *place].add(line.row)
         if detail.kind == "email_link":
             detail = detail.model_copy(update={"kind": "web_address"})
         details.append(detail)
-    details.extend(_properties(result.elements, read))
+    details.extend(_scripts(read.lines))
     return Details(
         details=tuple(details),
         looked_for=_looked_for(result, read.unsearched, bool(passed)),
         left_out=tuple(
-            LeftOut(kind=kind, page=page, element=element, count=count)
+            LeftOut(
+                kind=kind,
+                page=page,
+                element=element,
+                count=count,
+                rows=_rows_of(left_rows[kind, page, element]),
+            )
             for (kind, page, element), count in left.items()
         ),
         unsearched=tuple(dict.fromkeys(read.unsearched)),
-        passed_over=tuple(dict.fromkeys(passed)),
+        passed_over=tuple(dict.fromkeys(element for element, _ in passed)),
+        passed_over_rows=_passed_over_rows(passed),
+    )
+
+
+def _rows_of(rows: Collection[int | None]) -> tuple[int, ...]:
+    """The rows of places in one element: none outside a table, and what is
+    outside the rows of one with row 1."""
+    return tuple(sorted({row or 1 for row in rows})) if any(rows) else ()
+
+
+def _passed_over_rows(passed: Iterable[_Place]) -> tuple[TableRow, ...]:
+    held: defaultdict[str, set[int | None]] = defaultdict(set)
+    for element, row in passed:
+        held[element].add(row)
+    return tuple(
+        TableRow(element=element, row=row)
+        for element, rows in held.items()
+        for row in _rows_of(rows)
     )
 
 
@@ -852,9 +965,8 @@ def _goes_on(first: _Line, then: _Line, written: str) -> bool:
     )
 
 
-def _broken(lines: Sequence[_Line], plains: Sequence[str]) -> Iterator[str]:
-    """The elements where a date stands across two or three of their lines or
-    cells."""
+def _broken(lines: Sequence[_Line], plains: Sequence[str]) -> Iterator[_Place]:
+    """Where a date stands across two or three lines or cells of an element."""
     for at in range(len(lines) - 1):
         line = lines[at]
         if not _goes_on(line, lines[at + 1], plains[at]):
@@ -863,8 +975,10 @@ def _broken(lines: Sequence[_Line], plains: Sequence[str]) -> Iterator[str]:
         three = at + 2 < len(lines) and _goes_on(
             lines[at + 1], lines[at + 2], plains[at + 1]
         )
-        if dates.broken(pieces) or (three and dates.broken([*pieces, plains[at + 2]])):
-            yield line.element.id
+        two = dates.broken(pieces)
+        if two or (three and dates.broken([*pieces, plains[at + 2]])):
+            for held in lines[at : at + (2 if two else 3)]:
+                yield held.element.id, held.row
 
 
 # The scripts in whose languages a month's name is read, or could be.
@@ -878,13 +992,13 @@ def _foreign(
     lines: Sequence[_Line],
     plains: Sequence[str],
     dated: dict[int, list[_Date]],
-) -> Iterator[str]:
-    """The elements that are mostly in a script whose month names are not read
-    and that hold a year which is of no date that was found."""
+) -> Iterator[_Place]:
+    """Where, in an element mostly in a script whose month names are not read, a
+    year stands that is of no date that was found."""
     # An element of ASCII alone is in Latin letters.
     others = {line.element.id for line in lines if not line.text.isascii()}
     held: defaultdict[str, list[_Line]] = defaultdict(list)
-    loose: set[str] = set()
+    loose: set[_Place] = set()
     for index, (line, plain) in enumerate(zip(lines, plains, strict=True)):
         element = line.element.id
         if element not in others:
@@ -894,13 +1008,13 @@ def _foreign(
         for year in _A_YEAR.finditer(plain):
             at = bisect_right(ones, year.start(), key=lambda one: one.found.start)
             if not at or ones[at - 1].found.end <= year.start():
-                loose.add(element)
+                loose.add((element, line.row))
                 break
-    for element in loose:
+    for element, row in sorted(loose, key=lambda of: (of[0], of[1] or 0)):
         letters = _letters(held[element])
         script, most = max(letters.items(), key=lambda of: of[1], default=("", 0))
         if 2 * most > letters.total() and script not in _SCRIPTS_READ:
-            yield element
+            yield element, row
 
 
 def _over_line_ends(
@@ -949,12 +1063,12 @@ def _found_in(
     plain: str,
     siblings: set[str],
     mentioned: frozenset[str],
-    passed: list[str],
+    passed: list[_Place],
     unread: list[dates.Found],
     pan_asked: bool,
 ) -> Iterator[tuple[int, "_Date | Numbered"]]:
     """What stands in one line, each with where it starts. Where something may be
-    a date and is not taken for one, the element is added to ``passed`` and the
+    a date and is not taken for one, the place is added to ``passed`` and the
     thing to ``unread``."""
     addresses = find_addresses(plain, pan_asked=pan_asked)
     for address in addresses:
@@ -972,7 +1086,7 @@ def _found_in(
         above=[searchable(head) for head in line.above],
     )
     if not_taken := [one for one in held if one.passed]:
-        passed.append(line.element.id)
+        passed.append((line.element.id, line.row))
         unread.extend(not_taken)
         held = [one for one in held if not one.passed]
     previous_end = 0
@@ -1033,13 +1147,8 @@ def _detail(one: Numbered, line: _Line) -> Detail:
     )
 
 
-def _properties(elements: Sequence[Element], read: _Read) -> Iterator[Detail]:
-    """The counts of the document and the script of it and of each part."""
-    lines = read.lines
-    counts = _counts(elements, read.tables)
-    counts["characters"] = sum(len(line.text) for line in lines)
-    for kind, count in counts.items():
-        yield Detail(kind=kind, mark=Mark.AS_READ, value=count)
+def _scripts(lines: Sequence[_Line]) -> Iterator[Detail]:
+    """The script of the document and of each part."""
     total: Counter[str] = Counter()
     by_element: defaultdict[str, list[_Line]] = defaultdict(list)
     for line in lines:
@@ -1099,8 +1208,8 @@ def _looked_for(
         many = _many(count, "part was", "parts were")
         reasons.append(f"{many} not searched in full")
     found: list[LookedFor] = []
-    for kind in (*_TEXT_KINDS, *_COUNTED_KINDS):
-        held = [] if kind in _COUNTED_KINDS else list(reasons)
+    for kind in _TEXT_KINDS:
+        held = list(reasons)
         if kind == "date" and passed_over:
             held.append(_PASSED_OVER)
         state = CheckState.INCOMPLETE if held else CheckState.DONE
@@ -1115,18 +1224,30 @@ def _number(iso: str) -> int:
     return int(iso.replace("-", ""))
 
 
-def summarise_details(
-    result: Result, found: Details, elements: Iterable[Element] | None = None
-) -> Summary:
-    """The flat facts of ``elements`` of ``result``, such as those of one page or
-    one element alone; of the whole document where ``elements`` is ``None``.
-    ``found`` is ``find_details(result)``.
+def summarise_dates(
+    result: Result,
+    found: Details,
+    elements: Iterable[Element] | None = None,
+    *,
+    rows: Rows | None = None,
+) -> DateSummary:
+    """The flat facts of the dates of ``elements`` of ``result``, such as those
+    of one page or one element alone; of the whole document where ``elements`` is
+    ``None``. ``found`` is ``find_details(result)``.
 
     A labelled birth date that was asked for is in ``found`` and still not among
-    the dates here, so that the two answers never differ in that.
+    the dates here, so that the two answers never differ in that. ``rows``
+    takes of a table only those of its rows.
     """
     held = result.elements if elements is None else tuple(elements)
     ids = {element.id for element in held}
+    rows = rows or {}
+    if rows:
+        tables = {one.element.id: one for one in tables_in(held)}
+        _check_rows(tables, ids, rows)
+    passed_rows: defaultdict[str, set[int]] = defaultdict(set)
+    for one in found.passed_over_rows:
+        passed_rows[one.element].add(one.row)
     # Of the whole document every page counts, one with no element too.
     pages = None if elements is None else {element.page for element in held}
     seen: dict[tuple[str, ...], bool] = {}
@@ -1134,22 +1255,36 @@ def summarise_details(
         element.status is ElementStatus.FAILED or _lacks_text(element)
         for element in held
     )
+    open_dates = open_dates or any(i in ids for i in found.unsearched)
     open_dates = open_dates or any(
-        i in ids for i in (*found.unsearched, *found.passed_over)
+        any(_chosen(rows, element, row) for row in passed_rows[element] or {1})
+        for element in ids.intersection(found.passed_over)
     )
     for finding in result.findings:
         if finding.check not in _DOUBTING:
             continue
         if finding.element is not None:
-            open_dates = open_dates or finding.element in ids
+            # A finding of no row is of the whole table, such as a lost column.
+            open_dates = open_dates or (
+                finding.element in ids
+                and (
+                    finding.rows is None
+                    or any(_chosen(rows, finding.element, r) for r in finding.rows)
+                )
+            )
         else:  # Of a page, or of the whole document.
             open_dates = open_dates or (
                 pages is None or finding.page is None or finding.page in pages
             )
     for element_id in ids:
         for one in found.left_by_element.get(element_id, ()):
-            open_dates = open_dates or one.kind == "birth_date"
+            open_dates = open_dates or (
+                one.kind == "birth_date"
+                and any(_chosen(rows, element_id, row) for row in one.rows or (1,))
+            )
         for detail in found.by_element.get(element_id, ()):
+            if not _chosen(rows, element_id, detail.row):
+                continue
             if detail.kind == "birth_date":
                 open_dates = True
             if detail.kind != "date":
@@ -1164,17 +1299,138 @@ def summarise_details(
             else:
                 seen[readings] = len(readings) > 1
     every = [_number(reading) for readings in seen for reading in readings]
-    read = _read(held)
-    lines = read.lines
-    main, scripts = _script(_letters(lines))
-    return Summary(
+    return DateSummary(
         dates=len(seen),
         dates_unsure=sum(seen.values()),
         date_first=min(every, default=None),
         date_last=max(every, default=None),
         dates_open=int(open_dates),
+    )
+
+
+# What is on a page.
+
+
+# Scripts whose words no space parts.
+_UNSPACED = frozenset(
+    {"Chinese characters", "Japanese kana", "Thai", "Lao", "Khmer", "Myanmar"}
+)
+# The line that opens or closes a block of code in Markdown.
+_FENCE = re.compile(r"(?m)^ {0,3}(?P<fence>`{3,}|~{3,})")
+
+
+def _fenced_blocks(text: str) -> list[str]:
+    """What stands in each block of code that ``text`` opens with a fence; one
+    that is never closed counts too. The name after a fence is not read: it is
+    the reader's guess, not the document's."""
+    blocks: list[str] = []
+    open_with, start = "", 0
+    for found in _FENCE.finditer(text):
+        fence = found["fence"]
+        if not open_with:
+            open_with = fence
+            start = text.find("\n", found.end()) + 1 or len(text)
+        elif fence.startswith(open_with):
+            blocks.append(text[start : found.start()])
+            open_with = ""
+    if open_with:
+        blocks.append(text[start:])
+    return blocks
+
+
+def _words(lines: Sequence[_Line], letters: Counter[str]) -> int | None:
+    unspaced = sum(number for script, number in letters.items() if script in _UNSPACED)
+    if 2 * unspaced > letters.total():
+        return None
+    return sum(
+        any(map(str.isalnum, word)) for line in lines for word in line.text.split()
+    )
+
+
+def _code_blocks(element: Element) -> list[str]:
+    """The code of each block of it that ``element`` holds."""
+    if element.type is ElementType.CODE:
+        return [element.text or ""]
+    if element.text_format is TextFormat.MARKDOWN:
+        return _fenced_blocks(element.text or "")
+    return []
+
+
+def _percent(share: float) -> int:
+    """A share as a whole number of a hundred: none and all only where it is."""
+    if share <= 1e-9:
+        return 0
+    if share >= 1 - 1e-9:
+        return 100
+    return min(max(round(100 * share), 1), 99)
+
+
+def _page_shares(result: Result, pages: Collection[int]) -> tuple[int | None, ...]:
+    """What no box covers and what the boxes of pictures cover, of each of
+    ``pages``, as the mean over them."""
+    if not pages:
+        return None, None
+    boxes: defaultdict[int, list[tuple[Box, bool]]] = defaultdict(list)
+    for element in result.elements:
+        if element.page in pages:
+            boxes[element.page].append((element.bounding_box, _is_picture(element)))
+    empty = sum(1 - covered_share(box for box, _ in boxes[page]) for page in pages)
+    pictures = sum(
+        covered_share(box for box, picture in boxes[page] if picture) for page in pages
+    )
+    return _percent(empty / len(pages)), _percent(pictures / len(pages))
+
+
+def count_contents(
+    result: Result,
+    elements: Iterable[Element] | None = None,
+    *,
+    page: int | None = None,
+    rows: Rows | None = None,
+) -> Contents:
+    """What is on the ``page`` of that number, in ``elements`` of ``result``, or,
+    with neither, in the whole document. ``rows`` takes of a table only those
+    of its rows. The shares of a page are those of the whole pages that the
+    elements are on. It searches nothing."""
+    if elements is not None and page is not None:
+        raise ValueError("give the elements or a page, not both")
+    if page is not None:
+        held = tuple(element for element in result.elements if element.page == page)
+        pages = {page} & {one.number for one in result.pages}
+    elif elements is not None:
+        held = tuple(elements)
+        pages = {element.page for element in held}
+    else:
+        held = result.elements
+        pages = {one.number for one in result.pages}
+    read = _read(held, rows)
+    letters = _letters(read.lines)
+    main, scripts = _script(letters)
+    charts = sum(map(_is_chart, held))
+    code = [block for element in held for block in _code_blocks(element)]
+    told = sorted({name for block in code if (name := language_of(block))})
+    empty, covered = _page_shares(result, pages)
+    return Contents(
+        words=_words(read.lines, letters),
+        characters=sum(len(line.text) for line in read.lines),
+        tables=read.tables,
+        pictures=sum(map(_is_picture, held)) - charts,
+        charts=charts,
+        headings=sum(element.type in _HEADED for element in held),
+        formulas=sum(
+            element.type is ElementType.FORMULA
+            or element.text_format is TextFormat.LATEX
+            for element in held
+        ),
+        code_blocks=len(code),
+        code_language=told[0] if len(told) == 1 else None,
+        code_languages=", ".join(told) or None,
+        pictures_not_read=sum(
+            _is_picture(element) and not (element.text or "").strip()
+            for element in held
+        ),
+        page_empty_percent=empty,
+        page_pictures_percent=covered,
         script=main,
         scripts=scripts,
-        characters=sum(len(line.text) for line in lines),
-        **_counts(held, read.tables),
     )

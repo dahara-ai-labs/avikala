@@ -95,7 +95,9 @@ def test_the_json_goes_to_the_output_file_and_a_missing_part_is_said(
 
     out = capsys.readouterr()
     assert (code, out.out) == (0, "")
-    assert json.loads(output.read_text())["details"]
+    written = json.loads(output.read_text())
+    assert written["counts"]["characters"] == 0
+    assert [page["page"] for page in written["pages"]] == [1]
     assert out.err.endswith(
         "avikala: not all of the result could be looked at: 1 part was not read\n"
     )
@@ -155,6 +157,18 @@ def test_personal_alone_asks_for_every_personal_kind(
     assert written["left_out"] == []
     kinds = {one["kind"] for one in written["details"] if one["personal"]}
     assert kinds == {"birth_date", "pan", "email"}
+
+
+def test_each_page_and_the_document_are_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["details", saved(tmp_path, TEXT, "two words")]) == 0
+
+    written = json.loads(capsys.readouterr().out)
+    first, second = written["pages"]
+    assert (second["page"], second["words"]) == (2, 2)
+    assert written["counts"]["words"] == first["words"] + 2
+    assert written["counts"]["page_empty_percent"] > 0
 
 
 def test_the_help_says_that_a_date_can_be_a_birth_date(
