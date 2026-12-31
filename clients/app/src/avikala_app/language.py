@@ -28,10 +28,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from avikala.pipeline.figure_lines import LANGUAGE_CHECK
+from avikala.pipeline.figure_lines import LANGUAGE_CHECK, LATIN_ONLY, OTHER_SCRIPT
 from avikala.pipeline.language_check import LEAST_LETTERS, check_language, letters_of
 from avikala.pipeline.languages import LANGUAGES, Language, language_of
 from avikala.pipeline.scripts import LATIN
+from avikala.result import Check as ResultCheck
+from avikala.result import Finding as ResultFinding
 from avikala.result import Result
 from avikala_app import findings
 from avikala_app.content import uncollected
@@ -76,6 +78,11 @@ _CAUTION = (
     "you named the language. No check reads the words: compare them with the page."
 )
 _FAILED = "It could not be run."
+_COUNTING = "Checking the letters…"
+
+WAIT = 1.0
+"""So long a document waits for its letters; past it, it is shown without them,
+and they follow."""
 
 
 # --- The choice ---
@@ -173,10 +180,10 @@ def _note(language: Language) -> str | None:
     )
 
 
-def named(choice: Choice | None, *, english: bool = False) -> NamedLanguage:
+def named(choice: Choice | None, *, latin: bool = False) -> NamedLanguage:
     """What the line of a document's language says."""
-    if english:
-        return NamedLanguage(english=True)
+    if latin:
+        return NamedLanguage(latin=True)
     if choice is None or choice.language is None:
         return NamedLanguage(several=True if choice and choice.several else None)
     language = language_of(choice.language)
@@ -253,9 +260,11 @@ class LanguageCheck:
         version: str,
         command: Sequence[str] = COMMAND,
         time_limit: float = TIME_LIMIT,
+        wait: float = WAIT,
         say: Callable[[str], None] = lambda line: None,
     ) -> None:
         self.version = version
+        self.wait = wait
         self._say = say
         self._process = DocumentProcess(command, time_limit=time_limit)
         self._one_at_a_time = asyncio.Lock()
@@ -292,6 +301,14 @@ class LanguageCheck:
             return None
 
 
+def pending(code: str | None, version: str) -> Facts:
+    """What stands while they are counted: the check has not run yet."""
+    check = None
+    if code is not None:
+        check = findings.check_of(LANGUAGE_CHECK, "could_not_run", _COUNTING)
+    return Facts(version=version, language=code, check=check)
+
+
 # --- What the app says of a document ---
 
 
@@ -308,29 +325,39 @@ class Told:
 
 
 def told(
-    marked: findings.Marked, facts: Facts, choice: Choice | None, *, ran: bool = True
+    marked: findings.Marked,
+    facts: Facts,
+    choice: Choice | None,
+    *,
+    ran: bool = True,
+    counting: bool = False,
 ) -> Told:
     """``marked``, what the other checks found, with what ``facts``, made for the
-    language of ``choice``, say. ``ran``: whether the process gave them."""
+    language of ``choice``, say. ``ran``: whether the process gave them.
+    ``counting``: whether it is still to."""
     code = facts.language
-    english = choice is not None and choice.by == "remembered" and _all_latin(facts)
-    if english:
+    latin = choice is not None and choice.by == "remembered" and _all_latin(facts)
+    if latin:
         code = None
     if code is not None:
         marked = _with_language(marked, facts)
+    line = named(choice, latin=latin)
+    if counting:
+        caution = Caution(head=_COUNTING, text="", counting=True)
+        return Told(marked, code, line, None, caution)
     asks = None
     open_ = choice is None or (not choice.says_something and choice.asked is None)
     # A result whose parse was given a language is not asked about.
-    if open_ and not english and not _checked_already(marked):
+    if open_ and not latin and not _checked_already(marked):
         asks = _question(facts.parts)
-    other = code is not None and code != "en"
+    # Several languages: the person has said that it is not simply English.
+    other = (code is not None and code != "en") or bool(choice and choice.several)
     total = sum(facts.letters.values())
     mostly = total > 0 and 2 * (total - facts.letters.get(LATIN, 0)) >= total
     caution = None
     # Where the letters could not be counted, nothing more is claimed either.
     if other or mostly or not ran:
         caution = Caution(head=_HEAD, text=_CAUTION)
-    line = named(choice, english=english)
     return Told(marked, code, line, asks, caution)
 
 
@@ -382,26 +409,54 @@ def _question(parts: dict[str, int]) -> Question | None:
     if len(scripts) < 2:
         return None
     codes: list[str] = []
+    likely: list[str] = []
     for script in scripts:
         of_it = sorted(
             (one for one in LANGUAGES if script in one.scripts),
             key=lambda one: (one.codes[0] not in _FIRST, one.name),
         )
+        likely.append(of_it[0].codes[0])
         codes += (one.codes[0] for one in of_it if one.codes[0] not in codes)
-    return Question(scripts=scripts, languages=codes)
+    return Question(scripts=scripts, languages=codes, likely=likely)
 
 
-def with_language(result: Result, code: str | None) -> Result:
-    """``result`` with what the pipeline's check says of it in the language
-    ``code``, in place of any findings and check of a language that it has, for
-    the writers of the files; itself where none is named."""
+def as_marked(
+    result: Result,
+    code: str | None,
+    marks: Sequence[Finding],
+    checks: Sequence[Check],
+) -> Result:
+    """``result``, for the writers of the files, with what the app's marks and
+    checks say of the language ``code`` in place of any it has of a language, so
+    that a file says what the screen does; itself where none is named."""
     if code is None:
         return result
-    found, check = check_language(result.elements, language_of(code))
+    found = (
+        ResultFinding.model_validate(
+            {
+                "check": LANGUAGE_CHECK,
+                "rule": LATIN_ONLY if one.whole_document else OTHER_SCRIPT,
+                "kind": one.kind,
+                "page": None if one.whole_document else one.page,
+                "element": one.element,
+                "reason": one.reason,
+            },
+            strict=False,
+        )
+        for one in marks
+        if one.check == LANGUAGE_CHECK
+    )
+    ran = (
+        ResultCheck.model_validate(
+            {"id": one.id, "state": one.state, "why": one.why}, strict=False
+        )
+        for one in checks
+        if one.id == LANGUAGE_CHECK
+    )
     others = (one for one in result.findings if one.check != LANGUAGE_CHECK)
-    checks = (one for one in result.checks if one.id != LANGUAGE_CHECK)
+    rest = (one for one in result.checks if one.id != LANGUAGE_CHECK)
     return result.model_copy(
-        update={"findings": (*others, *found), "checks": (*checks, check)}
+        update={"findings": (*others, *found), "checks": (*rest, *ran)}
     )
 
 

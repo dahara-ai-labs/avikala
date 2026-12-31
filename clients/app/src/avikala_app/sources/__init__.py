@@ -84,6 +84,11 @@ class Source(Protocol):
         """What was read on a page, or ``None`` for a page it does not have."""
         ...
 
+    async def counted(self) -> None:
+        """Wait until the letters are counted, where they are being: what is
+        written to stay says what was found, not that it is being looked for."""
+        ...
+
     async def as_read(self) -> AsRead | None:
         """What was read, once it is, or ``None`` if the document is not
         read."""

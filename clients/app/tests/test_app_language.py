@@ -2,10 +2,17 @@
 The reading is the tests' stand-in, which reads what the document says it
 should; the check of the script and the count of letters are the real ones."""
 
+import errno
+import io
 import json
+import os
 import sys
+import tempfile
+import time
+import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -16,7 +23,16 @@ from avikala_app import findings
 from avikala_app.engine import EngineAddress
 from document_support import STANDIN_READING, scripted
 from findings_support import looked_at, put
-from library_support import answered, document, listed, page, read, take, taken
+from library_support import (
+    answered,
+    document,
+    listed,
+    page,
+    read,
+    take,
+    taken,
+    until,
+)
 from webapp_support import Running, nothing_listens, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
@@ -24,6 +40,8 @@ pytestmark = pytest.mark.usefixtures("layout_weights")
 _COMMAND = (sys.executable, STANDIN_READING)
 # A reading, or a counting, that is started ends the test: it cannot be run.
 _NONE = ("/nonexistent-avikala-test",)
+# A counting that never answers.
+_HANGS = (sys.executable, "-c", "import time; time.sleep(600)")
 
 BENGALI = "আমাদের দেশের প্রতিটি গ্রামে একটি করে পাঠাগার থাকা দরকার বলে মনে করি"
 HINDI = "हमारे देश के हर गाँव में एक पुस्तकालय होना चाहिए ऐसा हम मानते हैं"
@@ -268,7 +286,7 @@ def test_a_remembered_language_is_not_held_against_an_english_document(
         chosen = document(one, id_)
         marks = of_language(one, id_)
 
-    assert found["language"] == {"english": True}
+    assert found["language"] == {"latin": True}
     assert remembered == []
     assert "language_script" not in checks(found)
     assert "caution" not in found
@@ -311,7 +329,9 @@ def test_the_language_given_is_for_a_new_document_or_one_that_has_none(
         give(one, chosen, "hi")
         said = [document(one, id_)["language"] for id_ in (first, second, third)]
 
-    assert [each.get("code") for each in said] == ["bn", "hi", None]
+    # The first was named as it was given, not at the document, and is named
+    # anew as it is given again; the last was named at the document.
+    assert [each.get("code") for each in said] == ["hi", "hi", None]
 
 
 def test_the_last_choice_is_kept_and_used_where_nothing_is_said(
@@ -385,10 +405,8 @@ def test_the_question_is_asked_once(tmp_path: Path) -> None:
     with app(folder) as again:
         after = document(again, id_)
 
-    assert asked["asks"] == {
-        "scripts": ["Bengali", "Devanagari"],
-        "languages": asked["asks"]["languages"],
-    }
+    assert asked["asks"]["scripts"] == ["Bengali", "Devanagari"]
+    assert asked["asks"]["likely"] == ["bn", "hi"]
     assert asked["asks"]["languages"][:5] == ["bn", "as", "trp", "mni", "hi"]
     assert "asks" not in closed
     assert "asks" not in after
@@ -517,3 +535,251 @@ def test_a_document_given_again_takes_no_other(tmp_path: Path) -> None:
         found = document(one, id_)
 
     assert found["language"]["code"] == "bn"
+
+
+def test_a_full_disk_refuses_a_choice_in_words_and_harms_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "kept"
+    made = cast("Callable[..., tuple[int, str]]", tempfile.mkstemp)
+
+    def full(*args: Any, **given: Any) -> tuple[int, str]:
+        if str(given.get("prefix", "")).startswith((".language.", ".choices.")):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        return made(*args, **given)
+
+    with app(folder) as one:
+        id_ = taken(one, a_document(BENGALI, HINDI))
+        read(one, id_)
+        choose(one, id_, language="bn")
+        send(one, "PUT", "/api/languages", {"language": "bn"})
+        document(one, id_)  # Its marks are made as it is looked at.
+        kept = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+        monkeypatch.setattr(tempfile, "mkstemp", full)
+
+        status, said = send(
+            one, "PUT", f"/api/documents/{id_}/language", {"language": "hi"}
+        )
+        last, _ = send(one, "PUT", "/api/languages", {"language": "hi"})
+        found = document(one, id_)
+        [mark] = of_language(one, id_)
+        # A document is still taken in: that its language is not kept refuses
+        # nothing.
+        other = give(one, a_document(HINDI, BENGALI), "bn")
+        unnamed = read(one, other)
+        monkeypatch.undo()
+
+    assert (status, last) == (507, 507)
+    assert "there is no room left on the disk" in said["error"]
+    assert found["language"]["code"] == "bn"
+    assert mark["element"] == "p1-2"
+    assert {path: path.read_bytes() for path in kept} == kept
+    assert not list(folder.rglob(".*.new"))
+    assert unnamed["state"] == "finished"
+    assert unnamed["language"] == {}
+
+
+def test_counts_that_cannot_be_kept_are_shown_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "kept"
+    made = cast("Callable[..., tuple[int, str]]", tempfile.mkstemp)
+
+    def full(*args: Any, **given: Any) -> tuple[int, str]:
+        if str(given.get("prefix", "")).startswith(".facts."):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        return made(*args, **given)
+
+    monkeypatch.setattr(tempfile, "mkstemp", full)
+    with app(folder) as one:
+        id_ = taken(one, a_document(BENGALI, HINDI))
+        read(one, id_)
+        choose(one, id_, language="bn")
+        marks = of_language(one, id_)
+
+    assert [mark["element"] for mark in marks] == ["p1-2"]
+    assert not list(folder.rglob("facts.json"))
+
+
+def test_a_language_chosen_as_it_is_given_again_replaces_a_remembered_one(
+    tmp_path: Path,
+) -> None:
+    content, other = a_document(HINDI, HINDI), a_document(HINDI, BENGALI)
+    unnamed = a_document(BENGALI, HINDI)
+    with app(tmp_path / "kept") as one:
+        send(one, "PUT", "/api/languages", {"language": "bn"})
+        id_, second, third = (
+            give(one, content, "bn", remembered=True),
+            give(one, other, None),
+            give(one, unnamed, "bn", remembered=True),
+        )
+        for each in (id_, second, third):
+            read(one, each)
+        before = [document(one, each)["language"] for each in (id_, second, third)]
+        # A remembered one never replaces anything.
+        give(one, content, "ta", remembered=True)
+        kept_ = document(one, id_)["language"]
+        give(one, content, "hi")
+        give(one, other, "several")
+        give(one, unnamed, "none")
+        after = [document(one, each)["language"] for each in (id_, second, third)]
+        choose(one, id_, language="ta")
+        give(one, content, "hi")
+        chosen_there = document(one, id_)["language"]
+
+    assert [each.get("code") for each in before] == ["bn", "bn", "bn"]
+    assert kept_["code"] == "bn"
+    assert after[0]["code"] == "hi"
+    assert after[1] == {"several": True}
+    assert after[2] == {}
+    assert chosen_there["code"] == "ta"
+
+
+def test_an_answer_counts_again_after_the_tables_were_checked_without_its_mark(
+    tmp_path: Path,
+) -> None:
+    with app(tmp_path / "kept") as one:
+        id_ = taken(one, a_document(BENGALI, BENGALI, HINDI))
+        read(one, id_)
+        choose(one, id_, language="bn")
+        [mark] = of_language(one, id_)
+        before = answered(one.call(f"/api/documents/{id_}/corrections"))
+        put(one, {**before, "corrections": [looked_at(mark["id"])]}, document=id_)
+        choose(one, id_)
+        document(one, id_)
+        checked = answered(one.call(f"/api/documents/{id_}/corrections/checked"))
+        choose(one, id_, language="bn")
+        document(one, id_)
+        entry = listed(one)[0]
+        answered(one.call(f"/api/documents/{id_}/corrections/checked"))
+        again = listed(one)[0]
+
+    assert "gone" not in checked
+    assert entry["corrected"] == again["corrected"] == {"changed": 0, "left": 1}
+
+
+@pytest.mark.parametrize("command", [_NONE, None], ids=["could not run", "ran"])
+def test_the_files_say_what_the_screen_says_of_the_check(
+    tmp_path: Path, command: tuple[str, ...] | None
+) -> None:
+    ran = command is None
+    given: dict[str, Any] = {} if ran else {"language_command": command}
+    with app(tmp_path / "kept", **given) as one:
+        id_ = give(one, a_document(BENGALI, HINDI), "bn")
+        read(one, id_)
+        screen = document(one, id_)
+        markdown = downloaded(one, id_, "markdown").decode()
+        zipped = zipfile.ZipFile(io.BytesIO(downloaded(one, id_, "csv")))
+        tables = "".join(zipped.read(name).decode() for name in zipped.namelist())
+
+    not_checked = "Not checked: whether the text is in the script of the named"
+    assert screen["findings"]["doubtful"] == (1 if ran else 0)
+    assert ("in another script, may be misread" in markdown) is ran
+    assert (not_checked in markdown) is not ran
+    assert ("Devanagari" in tables) is ran
+    assert ("Could not run" in tables) is not ran
+
+
+@pytest.mark.parametrize("texts", [(ENGLISH,), (BENGALI,)])
+def test_several_languages_named_is_always_said_with_the_cautious_words(
+    tmp_path: Path, texts: tuple[str, ...]
+) -> None:
+    with app(tmp_path / "kept") as one:
+        id_ = give(one, a_document(*texts), "several")
+        found = read(one, id_)
+
+    assert found["caution"]["head"] == CAUTION
+
+
+@pytest.mark.parametrize("code", ["kok", "sat", "trp"])
+def test_a_remembered_language_written_in_latin_letters_too_claims_nothing_more(
+    tmp_path: Path, code: str
+) -> None:
+    """Nobody can tell an English document from one in it, so it is left so."""
+    with app(tmp_path / "kept") as one:
+        id_ = give(one, a_document(f"{ENGLISH} " * 3), code, remembered=True)
+        found = read(one, id_)
+        marks = of_language(one, id_)
+
+    assert marks == []
+    assert found["language"]["code"] == code
+    assert found["caution"]["head"] == CAUTION
+
+
+def test_a_check_that_hangs_holds_neither_the_document_nor_its_other_marks(
+    tmp_path: Path,
+) -> None:
+    with app(
+        tmp_path / "kept",
+        language_command=_HANGS,
+        language_time_limit=6,
+        language_wait=1,
+    ) as one:
+        first = give(one, a_document(BENGALI, HINDI), "bn")
+        second = give(one, a_document(HINDI, HINDI), None)
+        for id_ in (first, second):
+            until(one, id_, lambda found: found["state"] == "finished")
+        started = time.monotonic()
+        counting = document(one, first)
+        behind = document(one, second)
+        entries = {each["id"]: each for each in listed(one)}
+        waited = time.monotonic() - started
+        after = until(one, first, lambda found: "counting" not in found["caution"], 30)
+        other = until(
+            one, second, lambda found: "counting" not in found.get("caution", {}), 30
+        )
+
+    assert waited < 5
+    assert counting["caution"] == {
+        "head": "Checking the letters…",
+        "text": "",
+        "counting": True,
+    }
+    assert behind["caution"]["counting"]
+    assert entries[first]["caution"]["counting"]
+    assert checks(counting)["tables"] == "done"
+    assert checks(counting)["language_script"] == "could_not_run"
+    assert checks(behind)["tables"] == "done"
+    assert after["revision"] > counting["revision"]
+    assert after["caution"]["head"] == CAUTION
+    assert checks(after)["language_script"] == "could_not_run"
+    assert other["caution"]["head"] == CAUTION
+
+
+def test_counts_that_come_late_are_shown_with_their_marks(tmp_path: Path) -> None:
+    slow = tmp_path / "slow.py"
+    slow.write_text(
+        "import runpy, time\ntime.sleep(2.5)\n"
+        "runpy.run_module('avikala_app.language', run_name='__main__')\n"
+    )
+    command = (sys.executable, str(slow))
+    with app(tmp_path / "kept", language_command=command, language_wait=1) as one:
+        id_ = give(one, a_document(BENGALI, HINDI), "bn")
+        counting = until(one, id_, lambda found: found["state"] == "finished")
+        after = until(one, id_, lambda found: "counting" not in found["caution"], 30)
+        changed = document(one, id_, since=counting["revision"])["changed"]
+        marks = of_language(one, id_)
+
+    assert counting["caution"]["counting"]
+    assert counting["findings"]["doubtful"] == 0
+    assert after["findings"]["doubtful"] == 1
+    assert changed == [1]
+    assert [mark["element"] for mark in marks] == ["p1-2"]
+
+
+def test_a_file_asked_for_while_the_letters_are_counted_waits_for_them(
+    tmp_path: Path,
+) -> None:
+    slow = tmp_path / "slow.py"
+    slow.write_text(
+        "import runpy, time\ntime.sleep(2.5)\n"
+        "runpy.run_module('avikala_app.language', run_name='__main__')\n"
+    )
+    command = (sys.executable, str(slow))
+    with app(tmp_path / "kept", language_command=command, language_wait=0.1) as one:
+        id_ = give(one, a_document(BENGALI, HINDI), "bn")
+        until(one, id_, lambda found: found["state"] == "finished")
+        markdown = downloaded(one, id_, "markdown").decode()
+
+    assert "in another script, may be misread" in markdown
+    assert "Checking the letters" not in markdown

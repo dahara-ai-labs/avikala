@@ -197,7 +197,7 @@ class NamedLanguage(Shape):
     """What is to be known of one that cannot be read well yet."""
     several: Literal[True] | None = None
     """The person said that the document is in more than one language."""
-    english: Literal[True] | None = None
+    latin: Literal[True] | None = None
     """There where a language remembered from before was taken not to be this
     document's, as nearly all of it is in Latin letters; none is then named."""
 
@@ -209,6 +209,8 @@ class Question(Shape):
     """The one with the most letters first."""
     languages: list[str]
     """The codes of those to offer."""
+    likely: list[str]
+    """The first of each script."""
 
 
 class Caution(Shape):
@@ -216,6 +218,8 @@ class Caution(Shape):
 
     head: str
     text: str
+    counting: Literal[True] | None = None
+    """There while the letters are still being counted: it is asked again."""
 
 
 class Document(Shape):

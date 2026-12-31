@@ -223,6 +223,7 @@ class Opened:
         # What a person said of its language, which holds until the app stops.
         self._choice: language.Choice | None = None
         self._told: language.Told | None = None
+        self._count: asyncio.Task[language.Facts | None] | None = None
         self._changing = asyncio.Lock()
         # Of what is shown: it is another once another language is named.
         self._revision = 1
@@ -267,12 +268,56 @@ class Opened:
         return ready
 
     async def _say_in(self, ready: _Ready) -> language.Told:
+        """The marks with what the language adds; without it where the letters are
+        not counted soon, and then it follows."""
         code = self._choice.language if self._choice else None
         sha256 = ready.result.removeprefix("sha256:")
-        facts = await self._letters.run(self._files.result, sha256, ready.size, code)
+        self._uncount()
+        count = self._count = asyncio.create_task(
+            self._letters.run(self._files.result, sha256, ready.size, code)
+        )
+        done, _ = await asyncio.wait({count}, timeout=self._letters.wait)
+        if count in done:
+            return self._with(ready, code, count.result())
+        count.add_done_callback(lambda late: self._counted_late(ready, code, late))
+        facts = language.pending(code, self._letters.version)
+        return language.told(ready.marked, facts, self._choice, counting=True)
+
+    def _with(
+        self, ready: _Ready, code: str | None, facts: language.Facts | None
+    ) -> language.Told:
         ran = facts is not None
         facts = facts or language.failed(code, self._letters.version)
         return language.told(ready.marked, facts, self._choice, ran=ran)
+
+    def _counted_late(
+        self,
+        ready: _Ready,
+        code: str | None,
+        count: "asyncio.Task[language.Facts | None]",
+    ) -> None:
+        if count.cancelled() or count is not self._count:
+            return
+        self._show(ready, self._with(ready, code, count.result()))
+
+    def _show(self, ready: _Ready, told: language.Told) -> None:
+        """Another reading of the marks: the pages that had or have one of the
+        language are asked for again."""
+        before = self._marked(ready)
+        self._told = told
+        self._revision += 1
+        for one in (*before.findings, *told.marked.findings):
+            if one.check == LANGUAGE_CHECK:
+                self._changed[one.page] = self._revision
+
+    def _uncount(self) -> None:
+        if self._count is not None:
+            self._count.cancel()
+
+    async def close(self) -> None:
+        if self._count is not None:
+            self._uncount()
+            await asyncio.gather(self._count, return_exceptions=True)
 
     async def choose(self, choice: language.Choice) -> None:
         """What a person said of the language of the result."""
@@ -280,13 +325,8 @@ class Opened:
         if not isinstance(found, _Ready):
             return
         async with self._changing:
-            before = self._marked(found)
             self._choice = choice
-            self._told = await self._say_in(found)
-            self._revision += 1
-            for one in (*before.findings, *self._marked(found).findings):
-                if one.check == LANGUAGE_CHECK:
-                    self._changed[one.page] = self._revision
+            self._show(found, await self._say_in(found))
 
     def _marked(self, ready: _Ready | None) -> findings.Marked:
         if ready is None or self._told is None:
@@ -352,6 +392,11 @@ class Opened:
             return None
         marked = self._marked(found).of_page(number)
         return found.pages[number - 1].model_copy(update={"findings": marked})
+
+    async def counted(self) -> None:
+        await self._found()
+        if self._count is not None:
+            await asyncio.wait({self._count})
 
     async def as_read(self) -> AsRead | None:
         found = await self._found()

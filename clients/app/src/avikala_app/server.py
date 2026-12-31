@@ -128,6 +128,8 @@ def create_app(
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
     language_command: tuple[str, ...] = language.COMMAND,
+    language_time_limit: float = language.TIME_LIMIT,
+    language_wait: float = language.WAIT,
     files_command: tuple[str, ...] = files.COMMAND,
     files_time_limit: float = downloads.TIME_LIMIT,
     web: Path = WEB,
@@ -159,7 +161,11 @@ def create_app(
         checks or findings.checks(), time_limit=check_time_limit, say=say
     )
     letters = language.LanguageCheck(
-        version=version("avikala-app"), command=language_command, say=say
+        version=version("avikala-app"),
+        command=language_command,
+        time_limit=language_time_limit,
+        wait=language_wait,
+        say=say,
     )
     library = Library(
         Keep(folder),
@@ -274,6 +280,8 @@ def create_app(
                 opening.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await opening
+            if result is not None:
+                await result.close()
             await library.close()
             await own.close()
             await pictures.close()

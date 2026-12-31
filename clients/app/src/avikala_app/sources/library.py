@@ -215,6 +215,9 @@ class _Marks:
         return self.told.marked
 
 
+type _Count = asyncio.Task[tuple[language.Facts, bool]]
+
+
 @dataclass(frozen=True)
 class _Before:
     """What was shown of a document when it was queued to be read again."""
@@ -280,6 +283,11 @@ class Kept:
         self.checked: tuple[str, findings.Marked] | None = None
         """What the checks said of a result, without its language: by the hash of
         what was checked, so that another language does not run them again."""
+        self.letters: tuple[tuple[str, str | None], _Count] | None = None
+        """The count of the letters of a result, in a language, by both."""
+        self.waits_for: _Count | None = None
+        """The count that the document was last shown without, as it was not yet
+        there."""
         self.before: _Before | None = None
         """What is still shown until a new reading has laid out a page."""
         self.given_again = False
@@ -562,6 +570,11 @@ class Kept:
             return shown
         return shown.model_copy(update={"findings": marks.said.of_page(number)})
 
+    async def counted(self) -> None:
+        await self._library.marks(self)
+        if self.waits_for is not None:
+            await asyncio.wait({self.waits_for})
+
     async def as_read(self) -> AsRead | None:
         self._library.refresh(self)
         while True:
@@ -736,6 +749,9 @@ class _Given:
     async def page(self, number: int) -> Page | None:
         return None
 
+    async def counted(self) -> None:
+        return None
+
     async def as_read(self) -> AsRead | None:
         return None
 
@@ -775,6 +791,7 @@ class Library:
         self._letters = letters
         self._version = version
         self._marking: set[asyncio.Task[_Marks | None]] = set()
+        self._counting: set[_Count] = set()
         self.keep = keep
         self.pictures = pictures
         self.say = say
@@ -901,45 +918,45 @@ class Library:
             said = document.checked[1]
         unkept = None
         path = self.keep.path(key, hashed, _RESULT)
+        code = document.choice.language if document.choice else None
         if not path.is_file() and account is None:
             if said is None:
                 return None
             # What was found is kept, and the result is not: it is shown as it
             # is, and nothing more can be counted.
-            code = document.choice.language if document.choice else None
             facts = language.failed(code, self._version)
             return _Marks(
                 hashed, language.told(said, facts, document.choice, ran=False)
             )
-        with self._file_of(path, data) as result:
-            if said is None:
-                if shown is None:
-                    shown = await asyncio.to_thread(
-                        self._result_shown, document, hashed
-                    )
-                pages: asyncio.Future[list[Page]] = (
-                    asyncio.get_running_loop().create_future()
-                )
-                pages.set_result(shown)
-                said, (facts, ran) = await asyncio.gather(
-                    self._run_checks(result, hashed, pages),
-                    self._facts(document, hashed, result),
-                )
-                content = _KeptMarks(
-                    version=self._version,
-                    findings=list(said.findings),
-                    checks=list(said.checks),
-                )
-                # As the shapes are: what does not apply is absent.
-                unkept = content.model_dump_json(exclude_none=True)
-            else:
-                facts, ran = await self._facts(document, hashed, result)
+        # Beside the checks, and in a queue of its own.
+        counting = self._count(document, hashed, data, code)
+        if said is None:
+            if shown is None:
+                shown = await asyncio.to_thread(self._result_shown, document, hashed)
+            pages: asyncio.Future[list[Page]] = (
+                asyncio.get_running_loop().create_future()
+            )
+            pages.set_result(shown)
+            with self._file_of(path, data) as result:
+                said = await self._run_checks(result, hashed, pages)
+            content = _KeptMarks(
+                version=self._version,
+                findings=list(said.findings),
+                checks=list(said.checks),
+            )
+            # As the shapes are: what does not apply is absent.
+            unkept = content.model_dump_json(exclude_none=True)
         document.checked = (hashed, said)
-        checked = _Marks(
-            hashed,
-            language.told(said, facts, document.choice, ran=ran),
-            unkept,
-        )
+        done, _ = await asyncio.wait({counting}, timeout=self._letters.wait)
+        if counting in done and not counting.cancelled():
+            facts, ran = counting.result()
+            document.waits_for = None
+            told = language.told(said, facts, document.choice, ran=ran)
+        else:
+            document.waits_for = counting
+            facts = language.pending(code, self._version)
+            told = language.told(said, facts, document.choice, counting=True)
+        checked = _Marks(hashed, told, unkept)
         self._keep_marks(document, checked)
         return checked
 
@@ -955,24 +972,62 @@ class Library:
             held.flush()
             yield Path(held.name)
 
+    def _count(
+        self, document: Kept, hashed: str, data: bytes, code: str | None
+    ) -> _Count:
+        """The count of the letters of this result in this language: the one that
+        is under way or done, or else a new one, which ends one that nobody is
+        going to ask for."""
+        held = document.letters
+        if held is not None and held[0] == (hashed, code) and not held[1].cancelled():
+            return held[1]
+        self._uncounted(document)
+        count = asyncio.create_task(self._facts(document, hashed, data, code))
+        document.letters = ((hashed, code), count)
+        self._counting.add(count)
+        count.add_done_callback(self._counting.discard)
+        count.add_done_callback(lambda done: self._counted_late(document, done))
+        return count
+
+    def _uncounted(self, document: Kept) -> None:
+        if document.letters is not None:
+            document.letters[1].cancel()
+            document.letters = None
+
+    def _counted_late(self, document: Kept, count: _Count) -> None:
+        """Say the marks anew where the document was shown without this count."""
+        if count.cancelled() or document.waits_for is not count:
+            return
+        document.waits_for = None
+        document.marking = None
+        document.revision = self.revised()
+        for one in count.result()[0].findings:
+            document.changed_page(one.page)
+
     async def _facts(
-        self, document: Kept, hashed: str, result: Path
+        self, document: Kept, hashed: str, data: bytes, code: str | None
     ) -> tuple[language.Facts, bool]:
         """What the check of the language says of the result, as it was kept or
         else made now, and whether it ran."""
-        code = document.choice.language if document.choice else None
         try:
-            data = self.keep.read(document.key, hashed, language.FACTS, _MAX_FACTS)
+            kept_ = self.keep.read(document.key, hashed, language.FACTS, _MAX_FACTS)
         except NotKeptError as error:
             self.say(f"avikala app: {error}")
-            data = None
-        if data is not None and len(data) <= _MAX_FACTS:
+            kept_ = None
+        if kept_ is not None and len(kept_) <= _MAX_FACTS:
             with contextlib.suppress(ValueError):
-                kept = language.Facts.model_validate_json(data)
-                if kept.version == self._version and kept.language == code:
-                    return kept, True
+                facts = language.Facts.model_validate_json(kept_)
+                if facts.version == self._version and facts.language == code:
+                    return facts, True
         sha256 = hashed.removeprefix("sha256:")
-        found = await self._letters.run(result, sha256, result.stat().st_size, code)
+        path = self.keep.path(document.key, hashed, _RESULT)
+        try:
+            with self._file_of(path, data) as result:
+                size = result.stat().st_size
+                found = await self._letters.run(result, sha256, size, code)
+        except OSError as error:
+            self.say(f"avikala app: the letters were not counted: {error.strerror}")
+            found = None
         if found is None:
             return language.failed(code, self._version), False
         self._keep_facts(document, hashed, found)
@@ -1035,9 +1090,10 @@ class Library:
 
     async def close(self) -> None:
         """Stop the reading and the queue. What was read is kept."""
-        for task in self._marking:
+        for task in (*self._marking, *self._counting):
             task.cancel()
         await asyncio.gather(*self._marking, return_exceptions=True)
+        await asyncio.gather(*self._counting, return_exceptions=True)
         if self._taking is not None:
             self._taking.cancel()
             await asyncio.gather(self._taking, return_exceptions=True)
@@ -1438,13 +1494,17 @@ class Library:
         return last and last.model_copy(update={"by": "remembered", "asked": None})
 
     def _given_a_language(self, document: Kept, said: language.Choice | None) -> None:
-        """The choice that came with a document, where it has none: never over one
-        made at the document. That it cannot be kept does not refuse the
-        document."""
+        """The choice that came with a document. One chosen for this giving takes
+        the place of any that was not chosen at the document; a remembered one,
+        which nobody chose, takes the place of none. That it cannot be kept does
+        not refuse the document."""
         held = document.choice
-        if said is None or not said.says_something:
+        if said is None:
             return
-        if held is not None and (held.by == "person" or held.says_something):
+        if held is None:
+            if not said.says_something:
+                return
+        elif held.by == "person" or said.by == "remembered":
             return
         try:
             self._write_choice(document, said)
@@ -1923,6 +1983,7 @@ class Library:
             if not self._ours_to_change(document):
                 raise ElsewhereError
             await self._halt(document, "person")
+            self._uncounted(document)
             self._remove(document.key)
             self._documents.pop(document.id, None)
             self.deleted.add(document.id)
@@ -1938,6 +1999,8 @@ class Library:
                 await self._halt(self._current[0], "person")
             held = False
             # Those with nothing but corrections among them.
+            for document in [*self._documents.values()]:
+                self._uncounted(document)
             for key in self.keep.hashes():
                 try:
                     self._remove(key)

@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from avikala.pipeline.figure_files import MANIFEST
+from avikala.pipeline.figure_lines import LANGUAGE_CHECK
 from avikala_app import files, taken_pictures
 from avikala_app.corrected import Entry
 from avikala_app.corrections import Corrections, RefusedError
@@ -412,6 +413,8 @@ class Downloads:
         kind = request.path_params["kind"]
         if kind not in _TYPES:
             raise _RefusedError(404, "there is no such thing here")
+        if source := self._sources.get(request.path_params["document"]):
+            await source.counted()
         wanted = await self._wanted(request)
         if kind in ("pictures", "markdown_pictures") and wanted.held.document is None:
             raise _RefusedError(404, "there is no such thing here")
@@ -538,8 +541,14 @@ class Downloads:
 
 def _gone(read: AsRead, entries: Sequence[Entry], found: Checked) -> frozenset[str]:
     """The answered marks that are no more: neither one of what was read that
-    still stands, nor one that the check gives now."""
-    answered = {one.finding for one in entries if isinstance(one, LookedAt)}
+    still stands, nor one that the check gives now. One of the language is not
+    among them: it comes back where that language is named again."""
+    answered = {
+        one.finding
+        for one in entries
+        if isinstance(one, LookedAt)
+        and not one.finding.startswith(f"{LANGUAGE_CHECK}-")
+    }
     if not answered:
         return frozenset()
     replaced = {one.replaces for one in found.findings}

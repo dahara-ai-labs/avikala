@@ -11,6 +11,7 @@ import pytest
 from avikala.pipeline.figure_lines import LATIN_LINE
 from avikala.result import Result
 from avikala_app.files import Asked, file_of, taken
+from avikala_app.language import facts_of
 from avikala_app.shapes import Gaps, UnreadPart
 
 _DOCUMENT = f"sha256:{'d' * 64}"
@@ -44,7 +45,12 @@ def result(*texts: str, **more: object) -> dict[str, Any]:
 
 def held(folder: Path, content: dict[str, Any], **more: Any) -> Any:
     data = json.dumps(content, ensure_ascii=False).encode()
-    Result.model_validate_json(data)
+    read = Result.model_validate_json(data)
+    if code := more.get("language"):
+        # As the app gives them: the marks and the check that the screen shows.
+        said = facts_of(read, code, "0")
+        assert said.check is not None
+        more |= {"findings": said.findings, "checks": [said.check]}
     path = folder / "result.json"
     path.write_bytes(data)
     given: dict[str, Any] = {

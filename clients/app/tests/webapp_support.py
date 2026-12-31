@@ -163,6 +163,10 @@ def running(
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
     language_command: tuple[str, ...] = language.COMMAND,
+    language_time_limit: float = language.TIME_LIMIT,
+    # A test waits for the letters, however loaded the machine, unless it is
+    # about their coming late.
+    language_wait: float = 60.0,
     files_command: tuple[str, ...] = files.COMMAND,
     files_time_limit: float = downloads.TIME_LIMIT,
     samples: Path | None = None,
@@ -196,6 +200,8 @@ def running(
         checks=checks,
         check_time_limit=check_time_limit,
         language_command=language_command,
+        language_time_limit=language_time_limit,
+        language_wait=language_wait,
         files_command=files_command,
         files_time_limit=files_time_limit,
         samples=samples or SAMPLES,

@@ -74,7 +74,7 @@ from avikala_app.content import (
     uncollected,
 )
 from avikala_app.findings import COUNTED
-from avikala_app.language import with_language
+from avikala_app.language import as_marked
 from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
     Block,
@@ -275,7 +275,8 @@ def taken(asked: Asked) -> Taken | None:
     if hashlib.sha256(data).hexdigest() != asked.sha256:
         return None
     read = completed(Result.model_validate_json(data), asked.gaps)
-    return Taken(asked, with_language(read, asked.language), data, read)
+    said = as_marked(read, asked.language, asked.findings, asked.checks)
+    return Taken(asked, said, data, read)
 
 
 # --- What a file says of itself ---
