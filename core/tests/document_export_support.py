@@ -199,10 +199,30 @@ def as_files_say(markdown: str, *, sets_maths: bool = True) -> str:
                 f"The {what} above, on page {page}, is in another script and may be "
                 "misread."
             )
+        if state == "may be read wrongly":
+            return "The reader was not sure of this part. Compare it with the page."
         if state == "not read, in several places":
             return f"Print in several places on page {page} was not read."
         return f"Print here on page {page} was not read."
 
+    markdown = markdown.replace(
+        "[Text of the whole document: much of it may be read wrongly]",
+        "The reader was not sure of much of this document. Compare it with the pages.",
+    )
+    markdown = re.sub(
+        r"^\[Page (\d+): much of its text may be read wrongly\]$",
+        r"The reader was not sure of much of the text on page \1. Compare it with "
+        "the page.",
+        markdown,
+        flags=re.M,
+    )
+    markdown = re.sub(
+        r"^\[Page (\d+): several of its parts may be read wrongly\]$",
+        r"The reader was not sure of several parts of page \1. Compare it with "
+        "the page.",
+        markdown,
+        flags=re.M,
+    )
     markdown = _FIGURE_LINE.sub(figure, markdown)
     markdown = _OTHER_LINE.sub(other, markdown)
     markdown = _MARKER.sub(lambda f: f"[{f[1]}, page {f[2]}{f[3]}]", markdown)

@@ -36,7 +36,9 @@ from avikala.pipeline.figure_lines import (
     LATIN_ONLY,
     LEFT_OUT,
     LEFT_OUT_IN_SEVERAL,
+    SEVERAL_UNSURE,
     TOO_LITTLE_READ,
+    UNSURE_CHECK,
     defused,
     figure_kind,
 )
@@ -85,6 +87,19 @@ MAX_BYTES = 1_000_000_000
 """Of a file, where the caller asks for no other limit."""
 
 TOO_LARGE = "This table is too large to lay out as a table. Its text follows."
+
+# What is said of a reading that may be wrong (#311), of a part under it, of a
+# page at its head and of the document at its head.
+UNSURE_PART_SAID = "The reader was not sure of this part. Compare it with the page."
+UNSURE_PAGE_SAID = (
+    "The reader was not sure of much of the text on page {}. Compare it with the page."
+)
+UNSURE_PARTS_SAID = (
+    "The reader was not sure of several parts of page {}. Compare it with the page."
+)
+UNSURE_DOCUMENT_SAID = (
+    "The reader was not sure of much of this document. Compare it with the pages."
+)
 
 LATEX_SAID = "Formulas set in a fixed-width face are LaTeX, as they were read."
 
@@ -348,6 +363,18 @@ class _Document:
         of_language = [found for found in findings if found.check == LANGUAGE_CHECK]
         self._other_script = {found.element for found in of_language if found.element}
         self._latin = any(found.rule == LATIN_ONLY for found in of_language)
+        of_unsure = [found for found in findings if found.check == UNSURE_CHECK]
+        self._unsure_listed = any(check.id == UNSURE_CHECK for check in checks)
+        self._unsure = {found.element for found in of_unsure if found.element}
+        self._unsure_document = any(found.page is None for found in of_unsure)
+        # The pages still to have their line, and what it says.
+        self._unsure_pages = {
+            found.page: (
+                UNSURE_PARTS_SAID if found.rule == SEVERAL_UNSURE else UNSURE_PAGE_SAID
+            ).format(found.page)
+            for found in of_unsure
+            if found.page and not found.element
+        }
         self._after = after
         self._cells = 0
         self._beside: frozenset[str] = frozenset()
@@ -364,7 +391,10 @@ class _Document:
             yield Line(said(note), "top")
         if self._latin:
             yield Line(LATIN_LINE)  # Of the whole document, so above it all.
+        if self._unsure_document:
+            yield Line(UNSURE_DOCUMENT_SAID, "top")
         yield from self._said_under("")
+        elements = tuple(elements)
         shown = shown_elements(elements)
         self._beside = _beside(shown)
         page = 0
@@ -372,9 +402,14 @@ class _Document:
             if element.page > page:
                 if page_breaks and page:
                     yield PageBreak()
+                # A page before this one of which nothing is shown has its
+                # line all the same.
+                yield from self._unsure_before(element.page, elements)
                 page = element.page
                 if page_labels:
                     yield Line(f"Page {page}", "page")
+                if said_of_page := self._unsure_pages.pop(page, None):
+                    yield Line(said_of_page)
             if is_furniture_picture(element):
                 yield _picture(element, shown, place, furniture=True)
                 yield _furniture_line(element)
@@ -394,7 +429,23 @@ class _Document:
                     f"The {what} above, on page {element.page}, is in another script "
                     "and may be misread."
                 )
+            if element.id in self._unsure and not is_note(element):
+                yield Line(UNSURE_PART_SAID)
             yield from self._said_under(element.id)
+        yield from self._unsure_before(None, elements)
+
+    def _unsure_before(
+        self, page: int | None, elements: Sequence[Element]
+    ) -> Iterator[Block]:
+        """The lines of the pages before ``page``, or of all that are left, of
+        which nothing was shown. Not of a page that was not asked for."""
+        given = {element.page for element in elements}
+        for number in sorted(self._unsure_pages):
+            if page is not None and number >= page:
+                break
+            said_of_page = self._unsure_pages.pop(number)
+            if not elements or number in given:
+                yield Line(said_of_page)
 
     def _said_under(self, key: str) -> Iterator[Block]:
         for line in self._after.get(key, ()):
@@ -431,8 +482,11 @@ class _Document:
             if _print_line(note) is None:
                 yield Line(f"[{kind}, page {note.page}: not read]")
             return
-        doubted = note.id in self._other_script
-        state = ": in another script, may be misread" if doubted else ""
+        state = ""
+        if note.id in self._other_script:
+            state = ": in another script, may be misread"
+        elif note.id in self._unsure:
+            state = ": may be read wrongly"
         marker = f"[{kind}, page {note.page}{state}]"
         if note.text_format is not None or note.type in (
             ElementType.CODE,
@@ -483,7 +537,11 @@ class _Document:
     def _clean(self, text: str) -> str:
         """Recognised ``text`` as the Markdown writer writes it: what is not seen
         shown, and nothing in it that would pass for one of the file's lines."""
-        return defused(said(text), language_named=self._language_named)[0]
+        return defused(
+            said(text),
+            language_named=self._language_named,
+            unsure_listed=self._unsure_listed,
+        )[0]
 
     # Tables are taken here, and nowhere else.
 

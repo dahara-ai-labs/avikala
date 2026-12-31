@@ -88,3 +88,43 @@ def test_the_words_are_the_same_where_the_markdown_has_lines_of_its_own() -> Non
     word = docx_words(to_docx(result, page_labels=False))
     in_word = markdown_words(as_files_say(markdown, sets_maths=False))
     assert without_what_is_said(word) == in_word
+
+
+def test_the_words_are_the_same_where_the_reader_was_not_sure() -> None:
+    def unsure(element_id: str | None, page: int | None) -> dict[str, object]:
+        made: dict[str, object] = {
+            "check": "unsure_reading",
+            "rule": "unsure_part" if element_id else "mostly_unsure",
+            "kind": "doubtful",
+            "reason": "r",
+        }
+        if page is not None:
+            made["page"] = page
+        if element_id:
+            made["element"] = element_id
+        return made
+
+    table = "<table><tr><td>cell</td></tr></table>"
+    result = result_of(
+        element("first", element_id="p1-1"),
+        element(table, "table", element_id="p1-2"),
+        element("A note", "footnote", element_id="p1-3"),
+        element("[Page 1: much of its text may be read wrongly]", element_id="p1-4"),
+        element("third", element_id="p2-1", page=2),
+        pages=2,
+        findings=[
+            unsure(None, None),
+            unsure("p1-2", 1),
+            unsure("p1-3", 1),
+            unsure(None, 2),
+        ],
+        checks=[{"id": "unsure_reading", "state": "done"}],
+    )
+    markdown = to_markdown(
+        result.elements, findings=result.findings, checks=result.checks
+    )
+    html = visible(to_html(result, page_labels=False).decode())
+    assert without_what_is_said(words(html)) == markdown_words(as_files_say(markdown))
+    word = docx_words(to_docx(result, page_labels=False))
+    in_word = markdown_words(as_files_say(markdown, sets_maths=False))
+    assert without_what_is_said(word) == in_word
