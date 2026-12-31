@@ -1180,16 +1180,6 @@ export function openViewer({
         <div class="place" data-place="views">${place("views", opened, given)}</div>
         ${lost ? html`<p class="lost" role="alert">${saidLost()}</p>` : nothing}
         ${keptOf === opened.reading && keptOf && !againClosed ? keptLine(opened) : nothing}
-        ${
-          opened.asks && !live(opened.state)
-            ? question({
-                asks: opened.asks,
-                languages: language.languages,
-                choose: (chosen) => void nameLanguage(chosen),
-                other: () => void nameLanguage(),
-              })
-            : nothing
-        }
         ${unnamed ? html`<p class="lost" role="alert">${unnamed}</p>` : nothing}
         ${fixes.trouble()}
         <div class="rest">
@@ -1224,6 +1214,16 @@ export function openViewer({
           })}
         </div>
       </header>
+      ${
+        opened.asks && !live(opened.state)
+          ? question({
+              asks: opened.asks,
+              languages: language.languages,
+              choose: (chosen) => void nameLanguage(chosen),
+              other: () => void nameLanguage(),
+            })
+          : nothing
+      }
       <nav class="switch tabs" aria-label="What to show">
         ${tab("text", "Text")} ${tab("page", "Page")}
         <a href=${given.href("one")} aria-current=${view === "one" ? "page" : nothing}>One at a time</a>

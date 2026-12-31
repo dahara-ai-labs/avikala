@@ -195,6 +195,7 @@ export function question({ asks, languages, choose, other }) {
     (code) => languages.find((one) => one.code === code) ?? [],
   );
   return html`<div class="asks" role="status">
+    <div class="answers">
     <p>The text is in ${kinds(asks.scripts.length)} kinds of letters,
       ${andLast(asks.scripts)}. Which language is the document in?</p>
     ${likely.map(
@@ -204,6 +205,7 @@ export function question({ asks, languages, choose, other }) {
     <button class="button plain" type="button" @click=${other}>Another…</button>
     <button class="button plain" type="button" @click=${() => choose({ several: true })}>
       ${SEVERAL}</button>
+    </div>
     <button class="button plain icon" type="button" aria-label="Close the question"
       @click=${() => choose({})}>${icon("close")}</button>
   </div>`;

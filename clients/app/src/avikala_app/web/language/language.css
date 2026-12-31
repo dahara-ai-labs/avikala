@@ -158,32 +158,45 @@ dialog.languages {
 
 /* That the text is in two kinds of letters: a line under the masthead's other
    things, as that of a kept reading is. */
+/* The question has a row of its own between the masthead and the desk, which
+   gives it the room: nothing above it moves. Its answers are in one place, which
+   wraps over the whole width, and the way to close it is at its corner, beside
+   the question, where it stays. */
+.app:has(> .asks) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
 .app .asks {
-  order: 8;
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  margin-inline: 6px;
+  position: relative;
+  margin: 0 16px 8px;
   padding: 8px 8px 8px 18px;
   border-radius: 14px;
   background: var(--raised);
 
+  .answers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
+  /* The question on a line, its answers on the next. */
   p {
+    flex-basis: 100%;
     margin: 0;
-    margin-inline-end: auto;
+    padding-inline-end: 48px;
+  }
+
+  > .icon {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
   }
 
   .own {
     font-weight: 600;
   }
-}
-
-.app .masthead:has(.asks) {
-  flex-wrap: wrap;
-  padding-block: 12px;
-  row-gap: 10px;
 }
 
 /* A phone's screen is the list's. */
@@ -196,12 +209,14 @@ dialog.languages {
     border-radius: 0;
   }
 
-  .app .asks {
-    padding-inline-start: 14px;
+  /* Below the masthead, the tabs and the desk. */
+  .app:has(> .asks) {
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
 
-    p {
-      flex-basis: 100%;
-    }
+  .app .asks {
+    margin-inline: 12px;
+    padding-inline-start: 14px;
 
     .button {
       min-height: 44px;
