@@ -638,7 +638,9 @@ It asks Kev-4B, a small **decision model**, which `setup --kind` downloads: 3.03
 
 It answers from the first page's text: the first 3,000 characters of the result's Markdown, which can end part way down a page or reach into the next. A kind is given from a probability of 0.60; below that, and for a result with no text, the answer is not known. It is a help for sorting and no proof: a kind can be wrong, and a document's text can be written to sway its own label, though no other.
 
-A filter for one kind should look at `not_known` as well: about one document in four gets it, and some of those are of the kind you want.
+The model was made for English and also answers for Hindi and Bengali text; try it on your own papers first.
+
+It often answers `not_known`: a filter for one kind should look at those too.
 
 `--json` writes a list with, for each file, `file` (its name as you gave it), `document_kind` (always there, `not_known` included), the `probability` of the likeliest kind (`null` where the model gave none), `by` (`model`) and a `version`, which changes when the model, the question or the limit does, so that an answer you kept can be told from one of today.
 
