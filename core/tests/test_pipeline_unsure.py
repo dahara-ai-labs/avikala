@@ -61,6 +61,16 @@ class Parts:
         ]
 
 
+class ByPage:
+    """The regions of ``pages``, one detector for each page in turn."""
+
+    def __init__(self, pages: Sequence[Parts]) -> None:
+        self._pages = list(pages)
+
+    def detect(self, page_image: object) -> list[Region]:
+        return self._pages.pop(0).detect(page_image)
+
+
 def given(text: str, probability: float) -> dict[str, object]:
     """An engine's answer, ``text`` in one token of ``probability``."""
     answer = completion(text)
@@ -77,13 +87,15 @@ class Engine:
 
     answers: list[dict[str, object]]
     refuses: Callable[[dict[str, object]], bool] = lambda body: False
+    status: int = 400
+    said: str = "no"
     sent: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.sent.append(body)
         if self.refuses(body):
-            return httpx.Response(400, json={"error": {"message": "no"}})
+            return httpx.Response(self.status, json={"error": {"message": self.said}})
         return httpx.Response(200, json=self.answers.pop(0))
 
 
@@ -93,11 +105,14 @@ def parse(
     labels: Sequence[str] | None = None,
     pages: int = 1,
     language: str | None = None,
+    documents: int = 1,
+    layout: Sequence[Parts] | None = None,
 ) -> ParseOutcome:
+    """The last of ``documents`` parses, of the same document, by one pipeline."""
     images = [Image.new("RGB", (1000, 1400), "white") for _ in range(pages)]
     data = io.BytesIO()
     images[0].save(data, "PDF", save_all=True, append_images=images[1:])
-    labels = labels or ["text"] * (len(engine.answers) // pages)
+    labels = labels or ["text"] * (len(engine.answers) // pages // documents)
     pipeline = Pipeline(
         # One request at a time, so that the answers go to the parts in turn.
         pipeline_config(
@@ -105,12 +120,14 @@ def parse(
             concurrency=1,
             page_images=1,
         ),
-        layout=Parts(labels),  # type: ignore[arg-type]
+        layout=ByPage(layout) if layout else Parts(labels),  # type: ignore[arg-type]
         transport=httpx.MockTransport(engine),
     )
 
     async def run() -> ParseOutcome:
         async with pipeline:
+            for _ in range(documents - 1):
+                await pipeline.parse(data.getvalue(), language=language)
             return await pipeline.parse(data.getvalue(), language=language)
 
     return asyncio.run(run())
@@ -254,19 +271,65 @@ def test_an_engine_that_gives_them_oddly_for_one_part_fails_nothing() -> None:
 
 
 @pytest.mark.usefixtures("asking")
-def test_an_engine_that_refuses_the_question_is_asked_without_it() -> None:
+@pytest.mark.parametrize("status", [400, 403, 404, 422, 500, 501])
+def test_an_engine_that_refuses_the_question_is_asked_without_it(status: int) -> None:
     engine = Engine(
         [completion("one"), completion("two")],
         refuses=lambda body: "logprobs" in body,
+        status=status,
     )
 
     parsed = parse(engine)
 
     assert parsed.outcome == "succeeded"
     assert checked(parsed).state is CheckState.COULD_NOT_RUN
-    # Asked once, refused, and not asked again.
+    assert checked(parsed).why == (
+        "The engine refused to give token probabilities, so no part was judged."
+    )
+    # Asked once, refused, and not asked again for this document.
     assert ["logprobs" in body for body in engine.sent] == [True, False, False]
     assert parsed.report.retries == 1
+
+
+@pytest.mark.usefixtures("asking")
+def test_a_later_document_asks_again() -> None:
+    engine = Engine(
+        [completion("one"), given("one", 0.99)],
+        refuses=lambda body: len(engine.sent) == 1,
+    )
+
+    parsed = parse(engine, labels=["text"], documents=2)
+
+    assert ["logprobs" in body for body in engine.sent] == [True, False, True]
+    assert checked(parsed).state is CheckState.DONE
+
+
+@pytest.mark.usefixtures("asking")
+@pytest.mark.parametrize("status", [404, 500])
+def test_an_engine_that_is_out_fails_the_parse_as_before(status: int) -> None:
+    engine = Engine([], refuses=lambda body: True, status=status)
+
+    parsed = parse(engine, labels=["text", "text"])
+
+    assert parsed.outcome == "failed"
+    assert [failure.attempts for failure in parsed.report.failures] == [2, 2]
+    # Nothing was learned of the question, so each part asks it.
+    assert ["logprobs" in body for body in engine.sent] == [True, False] * 2
+
+
+@pytest.mark.usefixtures("asking")
+def test_a_request_that_the_engine_died_with_twice_is_not_sent_again() -> None:
+    engine = Engine(
+        [],
+        refuses=lambda body: True,
+        status=500,
+        said="The server had an error while processing your request.",
+    )
+
+    parsed = parse(engine, labels=["text"])
+
+    assert parsed.outcome == "failed"
+    assert ["logprobs" in body for body in engine.sent] == [True, True]
 
 
 @pytest.mark.usefixtures("asking")
@@ -282,6 +345,48 @@ def test_a_request_refused_for_another_reason_stays_refused() -> None:
     assert [failure.attempts for failure in parsed.report.failures] == [2]
     # It was not the question, so the next part asks again.
     assert ["logprobs" in body for body in engine.sent] == [True, False, True]
+
+
+@pytest.mark.usefixtures("asking")
+def test_a_page_of_page_numbers_alone_still_has_its_line() -> None:
+    engine = Engine([given(str(number), 0.1) for number in (1, 2, 3)])
+
+    parsed = parse(engine, labels=["number", "number", "number"])
+
+    assert parsed.result is not None
+    assert [(one.page, one.element) for one in parsed.findings] == [(1, None)]
+    assert parsed.result.markdown == f"{PAGE_LINE}\n"
+
+
+@pytest.mark.usefixtures("asking")
+def test_the_line_of_a_page_with_nothing_shown_stands_before_the_next_page() -> None:
+    hidden = [given(str(number), 0.1) for number in (1, 2, 3)]
+    engine = Engine([*hidden, *(given(word, 0.99) for word in ("a", "b", "c"))])
+    numbers = Parts(["number", "number", "number"])
+    text = Parts(["text", "text", "text"])
+
+    parsed = parse(engine, pages=2, layout=[numbers, text])
+
+    assert parsed.result is not None
+    assert parsed.result.markdown == f"{PAGE_LINE}\n\na\n\nb\n\nc\n"
+
+
+@pytest.mark.usefixtures("asking")
+def test_several_unsure_parts_of_a_long_page_are_named_in_one_finding() -> None:
+    engine = Engine(
+        [given(f"w{n}", 0.1) for n in range(11)]
+        + [given("a sound line of print " * 3, 0.99) for _ in range(5)]
+    )
+
+    parsed = parse(engine)
+
+    assert parsed.result is not None
+    [finding] = parsed.findings
+    assert finding.rule == "several_unsure"
+    line = "[Page 1: several of its parts may be read wrongly]"
+    assert parsed.result.markdown.startswith(f"{line}\n\nw0\n\nw1\n\n")
+    assert re.findall(UNSURE_PAGE_LINE, parsed.result.markdown, re.MULTILINE) == ["1"]
+    assert "[Print " not in parsed.result.markdown
 
 
 @pytest.mark.usefixtures("asking")

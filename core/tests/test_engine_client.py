@@ -1515,3 +1515,41 @@ async def test_probabilities_given_oddly_are_absent_and_not_an_error(
         completion = await read_page(client)
 
     assert (completion.text, completion.certainty) == ("Total due: 42 EUR", None)
+
+
+# What a reader of JSON refuses, inside the probabilities.
+UNREADABLE = {
+    "half of a surrogate pair": b'{"content": [{"token": "\\ud800", "logprob": 0}]}',
+    "bytes that are not UTF-8": b'{"content": [{"token": "\xff\xfe", "logprob": 0}]}',
+    "nesting past its depth": b"[" * 100_000 + b"]" * 100_000,
+    "a string of half a pair": b'"\\udc00"',
+}
+
+
+@pytest.mark.parametrize("given", UNREADABLE.values(), ids=list(UNREADABLE))
+async def test_what_is_wrong_inside_the_probabilities_loses_them_alone(
+    given: bytes,
+) -> None:
+    text = 'Total "logprobs": {[ due'
+    body = json.dumps(chat_completion(text)).encode()
+    body = body.replace(b'"finish_reason"', b'"logprobs": %b, "finish_reason"' % given)
+
+    async with answering(httpx.Response(200, content=body)) as client:
+        completion = await read_page(client)
+
+    assert (completion.text, completion.certainty) == (text, None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"choices": [{"logprobs": {"content": [',
+        b'{"choices": [{"logprobs": {}, "message": {"content": 1}}]}',
+        b'{"logprobs": "' + b'\\"' * 100_000,
+    ],
+    ids=["cut off", "no text", "a string that does not end"],
+)
+async def test_an_answer_broken_elsewhere_is_still_an_error(body: bytes) -> None:
+    async with answering(httpx.Response(200, content=body)) as client:
+        with pytest.raises(MalformedResponseError):
+            await read_page(client)

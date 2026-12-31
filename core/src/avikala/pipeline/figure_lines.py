@@ -84,9 +84,12 @@ LATIN_LINE = "[Text of the whole document: in Latin letters, may be misread]"
 # page or the whole document one of its own form.
 UNSURE_CHECK = "unsure_reading"
 UNSURE_PART = "unsure_part"
+SEVERAL_UNSURE = "several_unsure"
 MOSTLY_UNSURE = "mostly_unsure"
 UNSURE_STATE = "may be read wrongly"
 _UNSURE_PAGE = "much of its text may be read wrongly"
+_UNSURE_PARTS = "several of its parts may be read wrongly"
+_EITHER_OF_A_PAGE = f"(?:{_UNSURE_PAGE}|{_UNSURE_PARTS})"
 UNSURE_DOCUMENT = "[Text of the whole document: much of it may be read wrongly]"
 
 # What a figure is called by its layout label; any other is a figure.
@@ -150,8 +153,9 @@ UNSURE_LINE = (
 """What finds the lines that say a part may be read wrongly, with
 ``re.MULTILINE``: the element's ID and page."""
 
-UNSURE_PAGE_LINE = rf"^\[Page ([0-9]+): {_UNSURE_PAGE}\]$"
-"""What finds the lines that say so of much of a page, with ``re.MULTILINE``."""
+UNSURE_PAGE_LINE = rf"^\[Page ([0-9]+): {_EITHER_OF_A_PAGE}\]$"
+"""What finds the lines that say so of much of a page, or of several of its
+parts, with ``re.MULTILINE``."""
 
 UNSURE_DOCUMENT_LINE = rf"^{re.escape(UNSURE_DOCUMENT)}$"
 """What finds the line that says so of much of the document, with
@@ -161,7 +165,7 @@ UNSURE_DOCUMENT_LINE = rf"^{re.escape(UNSURE_DOCUMENT)}$"
 # its check is listed, as only there can it be written.
 _OPENING_OF_DOCUMENT = re.compile(rf"\[(?={re.escape(LATIN_LINE[1:])})")
 _OPENING_OF_UNSURE = re.compile(
-    rf"\[(?=Page [0-9]+: {_UNSURE_PAGE}\]|{re.escape(UNSURE_DOCUMENT[1:])})"
+    rf"\[(?=Page [0-9]+: {_EITHER_OF_A_PAGE}\]|{re.escape(UNSURE_DOCUMENT[1:])})"
 )
 
 
@@ -248,9 +252,10 @@ def unsure_line(element: Element) -> str:
     return _part_line(element, UNSURE_STATE)
 
 
-def unsure_page_line(page: int) -> str:
-    """The line that says so of much of page ``page``."""
-    return f"[Page {page}: {_UNSURE_PAGE}]"
+def unsure_page_line(page: int, *, several: bool = False) -> str:
+    """The line that says so of much of page ``page``, or of ``several`` of its
+    parts."""
+    return f"[Page {page}: {_UNSURE_PARTS if several else _UNSURE_PAGE}]"
 
 
 def defused(

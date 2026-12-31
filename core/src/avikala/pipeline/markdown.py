@@ -79,6 +79,7 @@ from avikala.pipeline.figure_lines import (
     NOTE_NOT_READ,
     READING_FAILED,
     SCRIPT_STATE,
+    SEVERAL_UNSURE,
     SIDE_TEXT,
     UNSURE_CHECK,
     UNSURE_DOCUMENT,
@@ -329,9 +330,10 @@ def to_markdown(
     ``findings`` and ``checks`` are those of the parse: a table that may have
     lost a column, a part that came back in another script than the named
     language's and one that may be read wrongly have a line under them that says
-    so. A page that may mostly be read wrongly has one above what is shown of it,
-    and of such a document it is the first line. With no element given, every
-    page that is found so has its line.
+    so. A page that may mostly be read wrongly, or in several parts, has one above
+    what is shown of it, or in its place if nothing is, and of such a document it
+    is the first line. With no element given, every page that is found so has its
+    line.
     """
     return write_markdown(elements, links, findings, checks).markdown
 
@@ -561,10 +563,14 @@ def write_markdown(
     unsure_listed = any(check.id == UNSURE_CHECK for check in checks)
     of_unsure = [found for found in findings if found.check == UNSURE_CHECK]
     unsure = {found.element for found in of_unsure if found.element}
-    # The pages still to have their line.
-    unsure_pages = [
-        found.page for found in of_unsure if found.page and not found.element
-    ]
+    # The pages still to have their line, and whether it is of several parts.
+    unsure_pages = {
+        found.page: found.rule == SEVERAL_UNSURE
+        for found in of_unsure
+        if found.page and not found.element
+    }
+    # Where the blocks of each page begin.
+    starts: dict[int, int] = {}
     # Those of the whole document are above it all.
     if any(found.rule == LATIN_ONLY for found in of_language):
         blocks.append(LATIN_LINE)
@@ -600,9 +606,11 @@ def write_markdown(
             # region was found nothing else shows that something is missing.
             if line := print_line(element):
                 block = f"{block}\n\n{line}"
+        if block:
+            starts.setdefault(element.page, len(blocks))
         if block and element.page in unsure_pages:
-            unsure_pages.remove(element.page)
-            blocks.append(unsure_page_line(element.page))
+            several = unsure_pages.pop(element.page)
+            blocks.append(unsure_page_line(element.page, several=several))
         if block:
             blocks.append(block)
         if element.id in short:
@@ -612,8 +620,16 @@ def write_markdown(
             blocks.append(script_line(element))
         if element.id in unsure and not _is_note(element):
             blocks.append(unsure_line(element))
-    if not elements:
-        blocks.extend(unsure_page_line(page) for page in unsure_pages)
+    # A page of which nothing is shown, as one of page numbers alone, has its
+    # line all the same, before what follows it. Not one that was not asked for.
+    given = {element.page for element in elements}
+    for page, several in sorted(unsure_pages.items()):
+        if elements and page not in given:
+            continue
+        later = (start for other, start in starts.items() if other > page)
+        at = min(later, default=len(blocks))
+        blocks.insert(at, unsure_page_line(page, several=several))
+        starts = {other: start + (start >= at) for other, start in starts.items()}
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
     return Written(
         markdown=markdown,

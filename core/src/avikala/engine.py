@@ -151,6 +151,9 @@ class EngineRejectedError(EngineError):
         )
         self.status = status
         self.body = body
+        self.engine_died = False
+        """Whether the engine said twice that it had died with this request,
+        which is then not to be sent again."""
 
 
 class MalformedResponseError(EngineError):
@@ -278,10 +281,50 @@ class _ChatCompletion(_Model):
     usage: _Usage
 
 
+# What of a JSON text matters to where a value begins and ends: a string, closed
+# or not, a bracket and a colon. It takes time that grows with the length alone.
+_JSON_PIECE = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"?|[\[\]{}:]', re.DOTALL)
+_OPENINGS, _CLOSINGS = (b"{", b"["), (b"}", b"]")
+
+
+def _without_logprobs(body: bytes) -> _ChatCompletion | None:
+    """The completion in ``body`` with every ``logprobs`` taken for ``null``, or
+    ``None`` if it is none so either.
+
+    What a reader of JSON refuses inside them, such as half of a surrogate pair,
+    bytes that are not UTF-8 or nesting past its depth, then loses them alone.
+    """
+    parts: list[bytes] = []
+    kept = depth = 0
+    key = value = False  # Whether the key, or it and its colon, came last.
+    for found in _JSON_PIECE.finditer(body):
+        piece = found[0]
+        if depth:
+            depth += (piece in _OPENINGS) - (piece in _CLOSINGS)
+            if not depth:
+                kept = found.end()
+            continue
+        if value and (piece in _OPENINGS or piece.startswith(b'"')):
+            parts += (body[kept : found.start()], b"null")
+            if piece in _OPENINGS:
+                depth = 1
+            else:
+                kept = found.end()
+        key, value = piece == b'"logprobs"', key and piece == b":"
+    if depth or not parts:
+        return None
+    try:
+        return _ChatCompletion.model_validate_json(b"".join((*parts, body[kept:])))
+    except ValidationError:
+        return None
+
+
 def _read_completion(response: httpx.Response, attempts: int) -> Completion:
+    answer = None
     try:
         answer = _ChatCompletion.model_validate_json(response.content)
     except ValidationError as error:
+        answer = _without_logprobs(response.content)
         reason = "; ".join(
             ": ".join(
                 part
@@ -290,8 +333,11 @@ def _read_completion(response: httpx.Response, attempts: int) -> Completion:
             )
             for found in error.errors(include_input=False, include_url=False)
         )
-        # `from None`: pydantic's own message quotes the answer.
-        raise MalformedResponseError(reason, response.text, attempts=attempts) from None
+        if answer is None:
+            # `from None`: pydantic's own message quotes the answer.
+            raise MalformedResponseError(
+                reason, response.text, attempts=attempts
+            ) from None
     choice = answer.choices[0]
     return Completion(
         text=choice.message.content,
@@ -722,12 +768,14 @@ class EngineClient:
                             "the engine said twice that it had died, status 500"
                         )
                         _LOG.warning("%s; the request is not sent again", said_twice)
-                        raise EngineRejectedError(
+                        rejected = EngineRejectedError(
                             status,
                             response.text,
                             attempts=attempts,
                             message=said_twice,
                         )
+                        rejected.engine_died = True
+                        raise rejected
                     else:
                         raise EngineRejectedError(
                             status, response.text, attempts=attempts

@@ -86,7 +86,7 @@ from avikala.pipeline.documents import (
     open_document,
     too_large,
 )
-from avikala.pipeline.engine_recogniser import EngineRecogniser
+from avikala.pipeline.engine_recogniser import ASKING, Asking, EngineRecogniser
 from avikala.pipeline.events import Observer, Teller
 from avikala.pipeline.figure_lines import (
     LANGUAGE_CHECK,
@@ -405,6 +405,9 @@ class _Tally:
     """Of each element with text read, by its ID: what the recogniser said of how
     probable it held that."""
 
+    asking: Asking = field(default_factory=Asking)
+    """Whether the engine has refused to say that."""
+
     @contextmanager
     def timing(self, stage: str) -> Generator[None]:
         """Add the time the block takes to ``stage``."""
@@ -591,12 +594,15 @@ class Pipeline:
         """
         tally = _Tally(language=None if language is None else language_of(language))
         teller = Teller(observer, self._config.layout.label_mappings)
+        asked = ASKING.set(tally.asking)
         try:
             pages = await self._read_watched(data, tally, teller)
         except DocumentError as error:
             if error is teller.raised:
                 raise
             return self._failed(tally, error.code, str(error))
+        finally:
+            ASKING.reset(asked)
         with tally.timing("assemble"):
             result, written = assembled(
                 pages,
@@ -657,7 +663,11 @@ class Pipeline:
                 if found.check == LANGUAGE_CHECK and found.element
             }
             unsure, unsure_check = check_unsure(
-                elements, tally.certainties, scripts, marked
+                elements,
+                tally.certainties,
+                scripts,
+                marked,
+                refused=tally.asking.refused,
             )
             findings, checks = (*findings, *unsure), (*checks, unsure_check)
         order = {element.id: element.reading_order for element in elements}

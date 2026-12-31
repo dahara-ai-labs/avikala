@@ -1,6 +1,8 @@
 """The **recogniser** an **engine** serves, read through a recogniser profile."""
 
 import functools
+from contextvars import ContextVar
+from dataclasses import dataclass
 from io import BytesIO
 from typing import Protocol
 
@@ -28,8 +30,23 @@ from avikala.result import ElementType, TextFormat
 # asked for with it, and not looked at: llama.cpp answers 0 of them with nothing
 # at all, and no number with 20 of them (read at b13681).
 _ASK_PROBABILITIES = {"logprobs": True, "top_logprobs": 1}
-# What an engine says to a request with a field it will not serve.
-_REFUSED = frozenset({400, 422})
+# What an engine, or what stands before it, can answer a request it will not serve
+# with a field it was not asked for.
+_REFUSED = frozenset({400, 403, 404, 422, 500, 501})
+
+
+@dataclass
+class Asking:
+    """What one document's requests have learned of asking for probabilities."""
+
+    refused: bool = False
+    """Whether the engine refused a request that it answered without the
+    question, which the document's later requests then leave out."""
+
+
+ASKING: ContextVar[Asking | None] = ContextVar("avikala_asking", default=None)
+"""Of the document that is being read, set by the pipeline for each. With none
+set, each refused request is learned of alone."""
 
 
 def _padded(image: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -72,8 +89,6 @@ class EngineRecogniser:
         self._sampling = profile.sampling.model_dump(exclude_none=True) | {
             "max_tokens": max_tokens or profile.max_tokens
         }
-        # Until an engine refuses the question and answers without it.
-        self._asks = profile.token_probabilities
 
     def prepare(self, image: Image.Image) -> bytes:
         """``image`` at the profile's size and in its encoding."""
@@ -138,7 +153,9 @@ class EngineRecogniser:
         one that brought it was built.
 
         An engine that will not give token probabilities never fails a parse by
-        that: what it refuses is sent once more without asking for them.
+        that: what it refuses is sent once more without asking for them. Only if
+        that is answered is it taken for a refusal, and no more is asked for this
+        document; if it fails too, its error is the request's.
         """
         complete = functools.partial(
             self._client.complete,
@@ -146,12 +163,13 @@ class EngineRecogniser:
             media_type=f"image/{self._profile.image_format}",
             prompt=getattr(self._profile.prompts, kind.value),
         )
-        if not self._asks:
+        asking = ASKING.get()
+        if not self._profile.token_probabilities or (asking and asking.refused):
             return await complete(sampling=self._sampling), 0
         try:
             return await complete(sampling=self._sampling | _ASK_PROBABILITIES), 0
         except EngineRejectedError as error:
-            if error.status not in _REFUSED:
+            if error.status not in _REFUSED or error.engine_died:
                 raise
             refused = error.attempts
         try:
@@ -159,5 +177,6 @@ class EngineRecogniser:
         except EngineError as error:
             error.attempts += refused
             raise
-        self._asks = False
+        if asking:
+            asking.refused = True
         return completion, refused
