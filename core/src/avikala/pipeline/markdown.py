@@ -264,6 +264,24 @@ _ITEM_MARKER = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=[^ \t])")
 _INTERRUPTING = frozenset({"-", "+", "*", "1.", "1)"})
 _THEMATIC_BREAK = re.compile(r"([-*_])[ \t]*(?:\1[ \t]*){2,}")
 
+# What a reader of Markdown takes for its own at the start of a line of a list
+# item's text, so that it is not shown: the marker of a list in the list, of a
+# heading or a quote, or a line that is a rule.
+_SIGN_AT_START = re.compile(
+    r"""
+    ^ (?P<indent> [ \t]* )
+    (?: (?P<number> [0-9]{1,9} ) (?= [.)] (?: [ \t] | $ ) )
+      | (?= [-+*] (?: [ \t] | $ )
+          | \#{1,6} (?: [ \t] | $ )
+          | >
+          | (?P<rule> [-*_] ) [ \t]* (?: (?P=rule) [ \t]* ){2,} $ )
+    )
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
+# The column where the text of a list item starts, as it is written.
+_ITEM_COLUMN = 2
+
 # A blank line, or several. The group keeps them when text is split on them.
 _BLANK_LINES = re.compile(r"(\n(?:[ \t]*\n)+)")
 
@@ -787,9 +805,21 @@ def _block(element: Element, marks: _Marks) -> str:
         case ElementType.SECTION_HEADING, _:
             return f"## {_one_line(_plain(text, marks))}"
         case ElementType.LIST_ITEM, _:
-            return "- " + _plain(text, marks).replace("\n", "\n  ")
+            item = _SIGN_AT_START.sub(_escaped_sign, _plain(text, marks))
+            return "- " + item.replace("\n", "\n  ")
         case _:
             return _plain(text, marks)
+
+
+def _escaped_sign(found: re.Match[str]) -> str:
+    """The start of a line of a list item's text, with a backslash before what
+    would be taken for Markdown's own."""
+    column = _ITEM_COLUMN
+    for character in found["indent"]:
+        column += 4 - column % 4 if character == "\t" else 1
+    if column - _ITEM_COLUMN > 3:  # It is shown as it is from so far in.
+        return found[0]
+    return f"{found[0]}\\"
 
 
 def _one_line(text: str) -> str:
