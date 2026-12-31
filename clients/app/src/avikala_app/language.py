@@ -21,7 +21,7 @@ import hashlib
 import heapq
 import json
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -307,6 +307,12 @@ class LanguageCheck:
             happened = str(why) if why else type(error).__name__
             self._say(f"avikala app: the letters were not counted: {happened}")
             return None
+
+
+def still_counting(checks: Sequence[Mapping[str, object]]) -> bool:
+    """Whether checks, as the writers of the files are given them, say that the
+    letters are still being counted."""
+    return any(one.get("why") == _COUNTING for one in checks)
 
 
 def pending(code: str | None, version: str) -> Facts:

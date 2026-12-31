@@ -975,3 +975,11 @@ test("where much is unsure, that is the headline, and the count is under it", ()
   const answered = verdict({ ...read(), unsure, dealt: { changed: 0, left: 2 } });
   assert.equal(answered.head, "Every mark is dealt with");
 });
+
+test("while letters are counted and other marks stand, that is said too", () => {
+  const given = { ...read({ doubtful: 1 }, [READ, NOT_YET]), caution: COUNTING };
+  const { head, text } = verdict(given);
+  assert.equal(head, "One place needs a look");
+  assert.match(text, /The letters are still being checked\./);
+  assert.doesNotMatch(text, /Not everything was checked/);
+});

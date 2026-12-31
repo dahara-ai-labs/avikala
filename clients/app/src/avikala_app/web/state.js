@@ -513,7 +513,16 @@ function concluded({ state, findings, checks, dealt, caution, unsure }) {
     const compare = unsure ? "Compare it with the page." : "";
     return {
       head,
-      text: join(compare, short, notAll(missed), told, done, judged, unseen),
+      text: join(
+        compare,
+        caution?.counting ? "The letters are still being checked." : "",
+        short,
+        notAll(missed),
+        told,
+        done,
+        judged,
+        unseen,
+      ),
       first: true,
     };
   }

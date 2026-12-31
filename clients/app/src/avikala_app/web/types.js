@@ -79,6 +79,8 @@
  * @property {string} [own] What it calls itself, where it is written otherwise.
  * @property {string} [note] What is to be known of one that cannot be read well.
  * @property {true} [several] In more than one language.
+ * @property {true} [waiting] Chosen, and not yet the document's: what was typed
+ *   is on its way to the disk. The page alone says it.
  * @property {true} [latin] A remembered language was taken not to be this
  *   document's, as nearly all of it is in Latin letters.
  *

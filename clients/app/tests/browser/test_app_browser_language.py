@@ -15,6 +15,7 @@ from playwright.sync_api import Locator, Page, Route, expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala_app import language
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
@@ -62,6 +63,8 @@ def a_document(*texts: str) -> bytes:
 def app_with(**options: Any) -> Generator[Running]:
     with standin_engine() as engine:
         options.setdefault("command", _COMMAND)
+        # The app's own wait for the letters, and not the tests' long one.
+        options.setdefault("language_wait", language.WAIT)
         with running(EngineAddress(engine.url), **options) as app:
             yield app
 
@@ -455,3 +458,112 @@ def test_marks_that_come_after_the_document_are_taken_in(
         choose_by_keys(page, "guj")
         expect(line(page)).to_contain_text("Gujarati cannot be read well yet. Much of")
     assert tab.errors == []
+
+
+def test_leaving_a_document_closes_what_was_asked_of_it(
+    open_tab: Open, browser_name: str
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        id_ = a_read(app, *ONE_HINDI)
+        page = home(tab, app)
+        page.get_by_role("region", name="Your documents").get_by_role("link").click()
+        expect(page.locator(".desk")).to_be_visible()
+        change(page).click()
+        expect(page.locator("dialog.languages")).to_be_visible()
+        page.go_back()
+        expect(page.locator(".cover")).to_be_visible()
+        expect(page.locator("dialog[open]")).to_have_count(0)
+        # The one of the start page goes the same way.
+        change(page).click()
+        expect(page.locator("dialog.languages")).to_be_visible()
+        page.evaluate("(id) => { location.hash = `doc=${id}`; }", id_)
+        expect(page.locator(".desk")).to_be_visible()
+        expect(page.locator("dialog[open]")).to_have_count(0)
+
+        # And the question of what is not saved.
+        page.route(
+            re.compile(r"/corrections$"),
+            lambda route: (
+                route.fulfill(status=507, json={"error": "no room."})
+                if route.request.method == "PUT"
+                else route.continue_()
+            ),
+        )
+        page.locator('.part[data-page="1"][data-at="2"]').click()
+        page.keyboard.press("e")
+        page.locator(".edit").fill("কিছু নতুন কথা")
+        from_the_menu(page, "Language: not named")
+        choose_by_keys(page, "bn")
+        expect(page.locator("dialog.ask")).to_be_visible()
+        page.go_back()
+        expect(page.locator(".desk")).to_have_count(0)
+        expect(page.locator("dialog[open]")).to_have_count(0)
+        put = [one for one in tab.requests if one.url.endswith("/language")]
+        assert put == []
+
+
+def test_after_the_question_the_keyboard_is_on_the_headline_and_it_is_said(
+    open_tab: Open, browser_name: str
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        first = a_read(app, *TWO)
+        second = a_read(app, *TWO, BENGALI)
+        page = open_document(tab, app, first)
+        answer = page.locator(".asks").get_by_role("button", name="বাংলা Bengali")
+        answer.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator(".asks")).to_have_count(0)
+        expect(page.locator(".dock h2")).to_have_text("Two places need a look")
+        expect(page.locator(".dock h2")).to_be_focused()
+        said = page.locator("[aria-live]").filter(has_text="Two places need a look")
+        expect(said).to_have_count(1)
+
+        open_document(tab, app, second)
+        page.locator(".asks").get_by_role("button", name="Close the question").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator(".asks")).to_have_count(0)
+        expect(page.locator(".dock h2")).to_be_focused()
+        said = page.locator("[aria-live]").filter(has_text=CAUTION)
+        expect(said).to_have_count(1)
+
+
+def test_a_slow_save_holds_the_language_back_and_the_line_says_so(
+    open_tab: Open, browser_name: str
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        id_ = a_read(app, *ONE_HINDI)
+        page = open_document(tab, app, id_)
+        held: list[Route] = []
+        released: list[bool] = []
+
+        def hold(route: Route) -> None:
+            if route.request.method == "PUT" and not released:
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route(re.compile(r"/corrections$"), hold)
+        page.locator('.part[data-page="1"][data-at="1"]').click()
+        page.keyboard.press("e")
+        page.locator(".edit").fill("কিছু নতুন কথা")
+        from_the_menu(page, "Language: not named")
+        choose_by_keys(page, "bn")
+        page.keyboard.press("Escape")
+        waiting = "Language: বাংলা Bengali, once your change is saved"
+        expect(line(page)).to_contain_text(waiting)
+        # Still to be changed, to another, while it waits.
+        change(page).click()
+        choose_by_keys(page, "hi")
+        expect(line(page)).to_contain_text("Language: हिन्दी Hindi, once your change")
+        assert [one for one in tab.requests if one.url.endswith("/language")] == []
+
+        released.append(True)
+        for route in held:
+            route.continue_()
+        expect(line(page)).not_to_contain_text("once your change")
+        expect(line(page)).to_contain_text("Language: हिन्दी Hindi")
+        sent = [one for one in tab.requests if one.url.endswith("/language")]
+        assert [one.post_data_json for one in sent] == [{"language": "hi"}]

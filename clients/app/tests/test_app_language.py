@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 from collections.abc import Callable
@@ -783,3 +784,34 @@ def test_a_file_asked_for_while_the_letters_are_counted_waits_for_them(
 
     assert "in another script, may be misread" in markdown
     assert "Checking the letters" not in markdown
+
+
+def test_a_file_waits_also_for_the_count_of_a_language_named_meanwhile(
+    tmp_path: Path,
+) -> None:
+    delay = tmp_path / "delay"
+    delay.write_text("0")
+    slow = tmp_path / "slow.py"
+    slow.write_text(
+        "import runpy, sys, time\nfrom pathlib import Path\n"
+        f"time.sleep(float(Path({str(delay)!r}).read_text()))\n"
+        "runpy.run_module('avikala_app.language', run_name='__main__')\n"
+    )
+    command = (sys.executable, str(slow))
+    said: dict[str, str] = {}
+    with app(tmp_path / "kept", language_command=command, language_wait=0.5) as one:
+        id_ = taken(one, a_document(BENGALI, HINDI))
+        read(one, id_)
+        delay.write_text("3")
+        choose(one, id_, language="bn")
+        fetch = threading.Thread(
+            target=lambda: said.update(md=downloaded(one, id_, "markdown").decode())
+        )
+        fetch.start()
+        time.sleep(1)
+        choose(one, id_, language="hi")
+        fetch.join()
+
+    assert "Checking the letters" not in said["md"]
+    assert "Not checked: whether the text is in the script" not in said["md"]
+    assert "[Print p1-1 on page 1: in another script, may be misread]" in said["md"]

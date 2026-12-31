@@ -1090,6 +1090,8 @@ export function correcting({ send, key, id, host }) {
     editing: (element) => (editing?.element === element.id ? editing : undefined),
     /** Whether something is being typed. */
     typing: () => editing !== null,
+    /** Whether something is being typed, or is not on the disk yet. */
+    holding: () => editing !== null || !saved(),
     /** Whether something is being typed at this part. @param {number} page
      * @param {number} at */
     typingAt: (page, at) => editing?.page === page && editing.at === at,

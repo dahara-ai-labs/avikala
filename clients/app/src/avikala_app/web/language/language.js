@@ -34,10 +34,12 @@ export function nameOf({ code, name, own }) {
  * @param {string} [options.last] The one chosen last.
  * @param {string[]} [options.offered] Those that the text's letters allow.
  * @param {string} options.text What the choice is of.
+ * @param {AbortSignal} [options.signal] The view that asked is left: the list goes.
  * @returns {Promise<Chosen | null>}
  */
-export function chooseLanguage({ languages, current, last, offered, text }) {
-  if (document.querySelector("dialog.languages")) return Promise.resolve(null);
+export function chooseLanguage({ languages, current, last, offered, text, signal }) {
+  if (signal?.aborted || document.querySelector("dialog.languages"))
+    return Promise.resolve(null);
   const list = ordered(languages, last, offered);
   const dialog = document.createElement("dialog");
   dialog.className = "languages";
@@ -138,8 +140,11 @@ export function chooseLanguage({ languages, current, last, offered, text }) {
   draw();
   document.body.append(dialog);
   dialog.showModal();
+  const leave = () => dialog.close();
+  signal?.addEventListener("abort", leave);
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
+      signal?.removeEventListener("abort", leave);
       dialog.remove();
       resolve(chosen);
     });
@@ -160,7 +165,9 @@ const named = (line) => {
  */
 export function languageLine(line, change) {
   return html`<div class="language-line">
-    <p><span>Language: ${named(line)}</span>
+    <p><span>Language: ${named(line)}${
+      line.waiting ? ", once your change is saved" : ""
+    }</span>
       <button class="link" type="button" aria-label="Change the language"
         @click=${change}>Change</button></p>
     ${
