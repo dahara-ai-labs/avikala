@@ -71,7 +71,7 @@ def row_added(page: Page) -> None:
 
 def downloads(page: Page) -> None:
     page.locator(".take-button").click()
-    expect(page.locator(".formats")).to_be_visible()
+    expect(page.locator(".formats").first).to_be_visible()
 
 
 def unjudged(page: Page) -> None:
