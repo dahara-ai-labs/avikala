@@ -74,7 +74,7 @@ from avikala_app.content import (
     page_of,
     uncollected,
 )
-from avikala_app.findings import COUNTED
+from avikala_app.findings import COUNTED, UNSURE_CHECK
 from avikala_app.language import as_marked
 from avikala_app.placed import Places
 from avikala_app.processes import command_of, serve
@@ -743,21 +743,39 @@ def _parts(
 
 
 def _lined(finding: Finding) -> bool:
-    """Whether core's writer gives a finding a line by its part."""
+    """Whether core's writer gives a finding a line."""
     column = finding.check == COLUMN_CHECK and finding.kind == "doubtful"
-    return column or finding.check == LANGUAGE_CHECK
+    return column or finding.check in (LANGUAGE_CHECK, UNSURE_CHECK)
+
+
+def _of_no_part(result: Result) -> Mapping[int, str]:
+    """The lines, in core's own words, of the findings about a page or the whole
+    document, by page, 0 for the document; that of a document in Latin letters is
+    written apart."""
+    findings: dict[int, list[ResultFinding]] = {}
+    for one in result.findings:
+        if one.element is None and one.rule != LATIN_ONLY:
+            findings.setdefault(one.page or 0, []).append(one)
+    lines: dict[int, str] = {}
+    for page, of_it in findings.items():
+        # With no element to write, the writer gives those lines and no others.
+        written = to_markdown([], findings=of_it, checks=result.checks)
+        lines[page] = written.rstrip("\n")
+    return lines
 
 
 _TYPED = "Typed by you: this part was not read."
 
 
 def _answered_by(done: Sequence[corrected.Standing]) -> dict[str, str]:
-    """By its element, or by "" for the whole document, what a person answered of
-    a line that core's writers put there."""
+    """By its element, by its page's number for one about a page, or by "" for the
+    whole document, what a person answered of a line that core's writers put
+    there."""
     answered: dict[str, str] = {}
     for one in done:
         if _lined(one.finding):
-            key = "" if one.finding.whole_document else one.finding.element or ""
+            found = one.finding
+            key = "" if found.whole_document else found.element or f"{found.page}"
             answered[key] = f"{_ANSWERED[one.state]}."
     return answered
 
@@ -776,8 +794,12 @@ def _body(
     blocks: list[str] = []
     if _latin(result):
         blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
-        blocks.append(answered.get("", ""))
+    lines = dict(_of_no_part(result))
+    blocks.append(lines.pop(0, ""))
+    blocks.append(answered.get("", ""))
     for element, written in _parts(elements, result, links):
+        if written and (line := lines.pop(element.page, "")):
+            blocks += (line, answered.get(f"{element.page}", ""))
         blocks.append(written)
         failed = element.status is ElementStatus.FAILED
         # Where the writer says a failed part only in a comment, which is not
@@ -1003,7 +1025,14 @@ def document(
     said = _said(
         taken, elements, as_read=as_read, named=places.of, pictures=of_pictures
     )
-    after: dict[str, list[str]] = {key: [_TYPED] for key in said.typed}
+    # The lines about a page or the whole document, which no element carries: of
+    # the document under the top, of a page among the notes.
+    lines = dict(_of_no_part(taken.result))
+    whole = lines.pop(0, "")
+    said.top.extend(lines[page] for page in sorted(lines))
+    after: dict[str, list[str]] = {"": [whole]} if whole else {}
+    for key in said.typed:
+        after.setdefault(key, []).append(_TYPED)
     for key, answer in _answered_by(said.done).items():
         after.setdefault(key, []).append(answer)
     write = export_docx.to_docx if kind == "docx" else export_html.to_html

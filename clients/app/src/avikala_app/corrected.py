@@ -60,18 +60,22 @@ TABLES = "tables"
 # Which parts failed: no change of a table's figures bears on it.
 READING = "reading"
 
-# As ``findings`` names one of the check of tables, or of the language.
+# The checks whose marks go and come as another language is named: its own, and
+# that of an unsure reading, which is not marked on a part in other letters.
+WITH_THE_LANGUAGE = (LANGUAGE_CHECK, checking.UNSURE_CHECK)
+
+# As ``findings`` names one of the check of tables, or of those.
 _FOUND_HERE = re.compile(
-    rf"({TABLES}|{LANGUAGE_CHECK})-[0-9a-f]{{16}}(-[0-9]{{1,6}})?", re.ASCII
+    rf"({'|'.join((TABLES, *WITH_THE_LANGUAGE))})-[0-9a-f]{{16}}(-[0-9]{{1,6}})?",
+    re.ASCII,
 )
 
 
 def may_be_found_again(identifier: str) -> bool:
     """Whether ``identifier`` can be of a mark that is not among those of what was
     read as it now stands, and yet was: one that the check of tables gives on
-    corrected figures, whose ID changes with the figures, or one of the language,
-    which goes and comes as another language is named. It is known by its form
-    alone."""
+    corrected figures, whose ID changes with the figures, or one that goes and
+    comes as another language is named. It is known by its form alone."""
     return _FOUND_HERE.fullmatch(identifier) is not None
 
 

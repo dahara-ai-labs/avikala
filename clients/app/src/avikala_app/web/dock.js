@@ -54,10 +54,17 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {unknown} [language] The line of its language, where it can be named.
  */
 
+// A headline that is a sentence is set smaller, so that it wraps beside the way
+// from mark to mark and not above it.
+const SENTENCE = 36;
+
 /** A headline. One that holds a figure is not set in the display face, whose 1 looks
  * like an I. @param {string} text */
 const headline = (text) =>
-  html`<h2 class=${/\d/.test(text) ? "counted" : ""}>${text}</h2>`;
+  html`<h2 class=${[
+    /\d/.test(text) ? "counted" : "",
+    text.length > SENTENCE ? "sentence" : "",
+  ].join(" ")}>${text}</h2>`;
 
 /** The key that does what a button does, where letters are keys.
  * @param {Desk} desk @param {string} key */

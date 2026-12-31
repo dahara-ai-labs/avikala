@@ -516,6 +516,7 @@ class Kept:
             findings=self._counts(marks),
             checks=checks,
             caution=None if marks is None else marks.told.caution,
+            unsure=None if marks is None else marks.told.unsure,
         )
 
     async def document(self, since: int) -> Document:
@@ -552,6 +553,7 @@ class Kept:
             language=language.named(self.choice) if marks is None else marks.told.line,
             asks=None if marks is None else marks.told.asks,
             caution=None if marks is None else marks.told.caution,
+            unsure=None if marks is None else marks.told.unsure,
         )
 
     async def _page_with_marks(self, number: int) -> tuple[_Marks | None, Page | None]:
@@ -931,9 +933,7 @@ class Library:
             # What was found is kept, and the result is not: it is shown as it
             # is, and nothing more can be counted.
             facts = language.failed(code, self._version)
-            return _Marks(
-                hashed, language.told(said, facts, document.choice, ran=False)
-            )
+            return _Marks(hashed, self._told(document, said, facts, ran=False))
         # Beside the checks, and in a queue of its own.
         counting = self._count(document, hashed, data, code)
         if said is None:
@@ -957,14 +957,36 @@ class Library:
         if counting in done and not counting.cancelled():
             facts, ran = counting.result()
             document.waits_for = None
-            told = language.told(said, facts, document.choice, ran=ran)
+            told = self._told(document, said, facts, ran=ran)
         else:
             document.waits_for = counting
             facts = language.pending(code, self._version)
-            told = language.told(said, facts, document.choice, counting=True)
+            told = self._told(document, said, facts, counting=True)
         checked = _Marks(hashed, told, unkept)
         self._keep_marks(document, checked)
         return checked
+
+    def _told(
+        self,
+        document: Kept,
+        said: findings.Marked,
+        facts: language.Facts,
+        *,
+        ran: bool = True,
+        counting: bool = False,
+    ) -> language.Told:
+        return language.told(
+            said,
+            facts,
+            document.choice,
+            ran=ran,
+            counting=counting,
+            pages=len(document.about.pages),
+            asked=self._letters.how_sure,
+            # A reading that reached its end; one that did not has its button too,
+            # and nothing to say of what it was read before.
+            again=document.account is None,
+        )
 
     @contextlib.contextmanager
     def _file_of(self, path: Path, data: bytes) -> Generator[Path]:
