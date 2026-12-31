@@ -56,6 +56,30 @@ def _everything(folder: Path) -> list[str]:
     return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
 
 
+@pytest.mark.parametrize(
+    ("flags", "state"),
+    [((), "done"), (("--no-probabilities",), "could_not_run")],
+)
+def test_a_reading_says_whether_how_sure_the_reader_was_is_checked(
+    tmp_path: Path, flags: tuple[str, ...], state: str
+) -> None:
+    """With the reader that ships, which asks for it: an engine that gives none
+    is said to have given none, and nothing says it was read before."""
+    with (
+        standin_engine(*flags) as engine,
+        running(_engine(engine), folder=tmp_path, flags=_IN_TURN) as app,
+    ):
+        id_ = taken(app, text_pages(1))
+        found = read(app, id_)
+
+    [of_it] = [one for one in found["checks"] if one["id"] == "unsure_reading"]
+    assert of_it["state"] == state
+    assert "quiet" not in of_it
+    assert "again" not in of_it
+    if state == "could_not_run":
+        assert "no token probabilities" in of_it["why"]
+
+
 def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
     content = text_pages(2)
     folder = tmp_path / "kept"

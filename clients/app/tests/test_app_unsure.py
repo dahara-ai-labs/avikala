@@ -244,8 +244,9 @@ def test_the_words_say_what_was_looked_at(tmp_path: Path) -> None:
     assert "not sure of" not in not_sure
 
 
-def test_no_shipped_profile_asks_how_sure_the_reader_was() -> None:
-    assert not findings.asks_how_sure(local_engine.DEFAULT_PROFILE)
+def test_the_reader_that_ships_asks_how_sure_it_was() -> None:
+    assert findings.asks_how_sure(local_engine.DEFAULT_PROFILE)
+    assert not findings.asks_how_sure("glm-ocr")
     assert not findings.asks_how_sure("no-such-profile")
 
 
