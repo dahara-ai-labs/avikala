@@ -33,6 +33,13 @@ _NO_OTHER_ENGINE_FOLDER = (
 
 _NO_OTHER_KIND_FOLDER = "the engine's folder cannot be chosen"
 
+# What a person is told of the model before it is fetched.
+_ABOUT_THE_DECIDER = (
+    "Kev-4B: Apache-2.0, trained by its author on public sets, some with terms of "
+    "their own: https://huggingface.co/jaredpalmer/kev-4b",
+    "It was made for English. What it says is a help for sorting and no proof.",
+)
+
 # Room beyond the downloads, for the engine that is unpacked from its archive.
 _SPARE = 200_000_000
 
@@ -208,6 +215,8 @@ def _run_kind(local: Local, *, yes: bool) -> int:
     if (reason := engine.unsupported_decider(local)) is not None:
         print(f"avikala: nothing was downloaded: {reason}", file=sys.stderr)
         return 1
+    for line in _ABOUT_THE_DECIDER:
+        print(line)
     if not _got(_kind_items(local), yes=yes):
         return 1
     # The model's own folder: the engine beside it also reads documents.

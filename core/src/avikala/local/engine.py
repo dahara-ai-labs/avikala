@@ -60,10 +60,22 @@ START_SECONDS = 600.0
 _PROMPT_TOKENS = 256
 _CONTEXT_STEP = 4096
 
-# The settings of the decision model, as it was tested: one question at a time,
-# read in one batch. A change of any of these needs a new test.
-_DECIDER_THREADS = 4
-_DECIDER_CONTEXT = 8192
+DECIDER_SETTINGS = (
+    "--threads", "4",
+    "--parallel", "1",
+    # A question is read in one batch, so the batches hold the context.
+    "--ctx-size", "8192",
+    "--batch-size", "8192",
+    "--ubatch-size", "8192",
+    "--n-gpu-layers", "999",
+    "--cache-ram", "0",
+)  # fmt: skip
+"""The decision model's settings that can change an answer, as it was tested:
+one question at a time. A change of any of them needs a new test, and changes
+the stamp of an answer."""
+
+# Beside the engine's files, held while an engine runs from them.
+_LOCK = "engine.lock"
 
 # The engine reads a setting from a variable of these prefixes when the command
 # line does not give it.
@@ -296,19 +308,12 @@ def engine_command(
 
 def decider_command(*, server: Path, weights: Path, port: int) -> list[str]:
     """The command that serves the decision model whose file is ``weights``."""
-    context = str(_DECIDER_CONTEXT)
     return [
         str(server),
         "--model", str(weights),
-        "--threads", str(_DECIDER_THREADS),
-        "--parallel", "1",
-        # A question is read in one batch, so the batches hold the context.
-        "--ctx-size", context,
-        "--batch-size", context,
-        "--ubatch-size", context,
-        "--n-gpu-layers", "999",
+        *DECIDER_SETTINGS,
+        # Never lower anything to fit the memory there is.
         "--fit", "off",
-        "--cache-ram", "0",
         "--host", HOST,
         "--port", str(port),
         "--no-webui",
@@ -418,14 +423,78 @@ def running_decider(
     local: Local, *, timeout: float
 ) -> AbstractContextManager[RunningEngine]:
     """``running``, for the decision model, whose files
-    ``check_decider_installed`` has passed."""
+    ``check_decider_installed`` has passed. It runs alone: not beside another of
+    these, or one that reads."""
     model = local.decider
 
     def command(server: Path, port: int) -> list[str]:
         weights = local.weights_directory(model).absolute() / model.weights.name
         return decider_command(server=server, weights=weights, port=port)
 
-    return _serving(local, model.served_as, command, timeout=timeout)
+    return _serving(local, model.served_as, command, timeout=timeout, alone=True)
+
+
+@contextmanager
+def _locked(directory: Path, *, alone: bool) -> Generator[tuple[int, ...]]:
+    """Hold the lock of the engine's folder, shared with other readers, or
+    ``alone``. Nothing waits for it. Yields what the supervisor is to hold too,
+    so that the lock lasts as long as its engine."""
+    if sys.platform == "win32":  # pragma: no cover - there is no engine there
+        yield ()
+        return
+    import fcntl
+
+    descriptor = os.open(directory / _LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    owner = os.getpid()
+    try:
+        try:
+            how = fcntl.LOCK_EX if alone else fcntl.LOCK_SH
+            fcntl.flock(descriptor, how | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise LocalEngineError(
+                "another engine of avikala is running on this computer; try again "
+                "when it has ended"
+            ) from None
+        except OSError:  # A file system with no locks: readers go on as before.
+            if alone:
+                raise
+        yield (descriptor,)
+    finally:
+        if os.getpid() == owner:  # A fork's copy is only closed.
+            with suppress(OSError):
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+class _Terminated(BaseException):
+    """SIGTERM, while an engine was being made ready to start."""
+
+
+@contextmanager
+def _cleared_on_termination() -> Generator[None]:
+    """Within the block, SIGTERM unwinds it, so that what was made for an engine
+    is removed, and then ends this process as it would have. Only in the main
+    thread, where alone it can be arranged, and only where the program has not
+    said itself what the signal does."""
+    if (
+        threading.current_thread() is not threading.main_thread()
+        or signal.getsignal(signal.SIGTERM) != signal.SIG_DFL
+    ):
+        yield
+        return
+
+    def terminated(number: int, frame: object) -> None:
+        raise _Terminated
+
+    signal.signal(signal.SIGTERM, terminated)
+    try:
+        yield
+    except _Terminated:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+        raise  # Not reached: the signal has ended the process.
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
 @contextmanager
@@ -435,51 +504,103 @@ def _serving(
     command_for: Callable[[Path, int], list[str]],
     *,
     timeout: float,
+    alone: bool = False,
     longer: str | None = None,
     cancelled: threading.Event | None = None,
 ) -> Generator[RunningEngine]:
     """The engine that ``command_for`` its program and port serves, under the
     name ``served_as``."""
+    # Whole, as the engine runs in a folder of its own.
+    directory = local.directory.absolute()
+    with (
+        _locked(directory, alone=alone) as held,
+        _supervised(
+            local,
+            directory,
+            served_as,
+            command_for,
+            held,
+            timeout=timeout,
+            longer=longer,
+            cancelled=cancelled,
+        ) as engine,
+    ):
+        yield engine
+
+
+def _started(
+    local: Local,
+    directory: Path,
+    served_as: str,
+    command_for: Callable[[Path, int], list[str]],
+    held: tuple[int, ...],
+) -> tuple[RunningEngine, Path, str]:
+    """The supervisor started, as the engine that will answer, the folder it runs
+    in and the name it was given. Nothing is left behind if it cannot be, or
+    SIGTERM comes meanwhile."""
     key = secrets.token_urlsafe(32)
     # A name that only this engine is given, so that what answers can be told
     # from any other server that has taken the port.
     own_name = f"avikala-{secrets.token_hex(16)}"
-    # Whole, as the engine runs in a folder of its own.
-    directory = local.directory.absolute()
-    unpacked = Path(tempfile.mkdtemp(dir=directory, prefix="run-"))
-    try:
-        files.unpack(directory / local.pins.engine.name, unpacked)
-        server = unpacked / local.pins.server
-        if not server.is_file():
-            raise LocalEngineError(
-                f"{local.pins.server} is not in {local.pins.engine.name}"
+    with _cleared_on_termination():
+        unpacked = Path(tempfile.mkdtemp(dir=directory, prefix="run-"))
+        log: Path | None = None
+        try:
+            files.unpack(directory / local.pins.engine.name, unpacked)
+            server = unpacked / local.pins.server
+            if not server.is_file():
+                raise LocalEngineError(
+                    f"{local.pins.server} is not in {local.pins.engine.name}"
+                )
+            descriptor, log_name = tempfile.mkstemp(
+                dir=directory, prefix="engine-", suffix=".log"
             )
-    except BaseException:
-        shutil.rmtree(unpacked, ignore_errors=True)
-        raise
-    descriptor, log_name = tempfile.mkstemp(
-        dir=directory, prefix="engine-", suffix=".log"
-    )
-    os.close(descriptor)
-    log = Path(log_name)
-    port = free_port()  # Now, so that it is free for as short a time as can be.
-    command = command_for(server, port)
-    variables = {
-        "LLAMA_API_KEY": key,
-        "LLAMA_ARG_ALIAS": f"{served_as},{own_name}",
-    }
+            os.close(descriptor)
+            log = Path(log_name)
+            port = free_port()  # Now, so that it is free for as short as can be.
+            command = command_for(server, port)
+            variables = {
+                "LLAMA_API_KEY": key,
+                "LLAMA_ARG_ALIAS": f"{served_as},{own_name}",
+            }
+            # In a session of its own, so that Ctrl-C reaches this process alone,
+            # which then ends the engine.
+            process = subprocess.Popen(  # noqa: S603 - this interpreter, a checked file
+                [*SUPERVISOR, str(log), str(unpacked), *command],
+                stdin=subprocess.PIPE,
+                env=environment(directory) | variables,
+                start_new_session=True,
+                pass_fds=held,
+            )  # fmt: skip
+        except BaseException:
+            shutil.rmtree(unpacked, ignore_errors=True)
+            if log is not None:
+                log.unlink(missing_ok=True)
+            raise
+    engine = RunningEngine(f"http://{HOST}:{port}", key, log, process)
+    return engine, unpacked, own_name
+
+
+@contextmanager
+def _supervised(
+    local: Local,
+    directory: Path,
+    served_as: str,
+    command_for: Callable[[Path, int], list[str]],
+    held: tuple[int, ...],
+    *,
+    timeout: float,
+    longer: str | None,
+    cancelled: threading.Event | None,
+) -> Generator[RunningEngine]:
+    """The engine started, ready and, when the block is left, ended."""
     owner = os.getpid()
-    # In a session of its own, so that Ctrl-C reaches this process alone, which
-    # then ends the engine.
-    process = subprocess.Popen(  # noqa: S603 - this interpreter and a checked file
-        [*SUPERVISOR, str(log), str(unpacked), *command],
-        stdin=subprocess.PIPE,
-        env=environment(directory) | variables,
-        start_new_session=True,
-    )  # fmt: skip
+    engine, unpacked, own_name = _started(
+        local, directory, served_as, command_for, held
+    )
+    process, log = engine.process, engine.log
     watcher = threading.Thread(target=_end_group_after, args=(process,), daemon=True)
     watcher.start()
-    engine = RunningEngine(f"http://{HOST}:{port}", key, log, process)
     ended_well = False
     try:
         _wait_until_ready(engine, own_name, timeout, longer, cancelled)

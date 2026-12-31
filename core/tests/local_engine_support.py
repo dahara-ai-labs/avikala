@@ -23,6 +23,16 @@ from typing import Any
 
 from avikala.local.engine import DEFAULT_PROFILE, Local
 from avikala.local.pins import DecisionModel, PinnedFile, Pins, Recogniser
+from avikala.result import (
+    Element,
+    ElementError,
+    ElementStatus,
+    ElementType,
+    Page,
+    PageUnit,
+    Result,
+    TextFormat,
+)
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SERVER = "llama-b1/llama-server"
@@ -360,3 +370,52 @@ def decider_installed(served: FileServer, cache: Path) -> Pins:
     weights.mkdir(parents=True)
     (weights / "decider.gguf").write_bytes(served.files[DECIDER_PATH])
     return pins
+
+
+def result_of(
+    markdown: str,
+    *,
+    read: tuple[str, ...] | None = None,
+    failed: bool = False,
+    html: bool = False,
+) -> Result:
+    """A result of one page with ``markdown``, of which the texts ``read`` were
+    read, as tables where ``html``; ``failed`` adds an element that was not.
+    Without ``read``, a few words were, wherever the Markdown holds anything."""
+    if read is None:
+        read = ("a few words that were read",) if markdown.strip() else ()
+        if failed:
+            read = ()
+    box = (0.0, 0.0, 1.0, 1.0)
+    elements = [
+        Element(
+            id=f"p1-{number}",
+            type=ElementType.TABLE if html else ElementType.PARAGRAPH,
+            page=1,
+            bounding_box=box,
+            reading_order=number,
+            status=ElementStatus.SUCCEEDED,
+            text=text,
+            text_format=TextFormat.HTML if html else None,
+        )
+        for number, text in enumerate(read)
+    ]
+    if failed:
+        elements.append(
+            Element(
+                id="p1-99",
+                type=ElementType.PARAGRAPH,
+                page=1,
+                bounding_box=box,
+                reading_order=99,
+                status=ElementStatus.FAILED,
+                error=ElementError(message="it could not be read"),
+            )
+        )
+    page = Page(number=1, width=612, height=792, unit=PageUnit.POINT)
+    return Result(
+        schema_version="1.1.0",
+        pages=(page,),
+        markdown=markdown,
+        elements=tuple(elements),
+    )

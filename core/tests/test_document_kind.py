@@ -4,11 +4,13 @@ what is made of its answers, and the engine's life, with a stand-in
 
 import json
 import os
+import signal
+import subprocess
 import sys
+import textwrap
 import threading
 import time
 from collections.abc import Generator
-from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,12 +22,15 @@ from avikala.document_kind import DocumentKind, document_kinds, kind_version
 from avikala.local import engine
 from avikala.local.engine import Local, LocalEngineError
 from avikala.local.pins import PINS
-from avikala.result import Page, PageUnit, Result
 from local_engine_support import (
     FileServer,
     decider_installed,
+    dumped,
     file_server,
+    result_of,
 )
+
+TESTS = Path(__file__).resolve().parent
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="there is no local engine for Windows"
@@ -78,11 +83,6 @@ def pid_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "engine.pid"
     monkeypatch.setenv("STANDIN_PID", str(path))
     return path
-
-
-def result_of(markdown: str) -> Result:
-    page = Page(number=1, width=612, height=792, unit=PageUnit.POINT)
-    return Result(schema_version="1.1.0", pages=(page,), markdown=markdown, elements=())
 
 
 def questions(asked: Path) -> list[tuple[int, dict[str, Any]]]:
@@ -165,7 +165,7 @@ def test_the_engine_is_started_as_it_was_tested(
         ("[letter 0.6]", "letter", 0.6),
         ("[letter 0.599]", "not_known", 0.599),
         ("[form 0.9/0.2]", "not_known", 0.55),
-        ("nothing said", "other", 1.0),
+        ("nothing said here", "other", 1.0),
     ],
 )
 def test_a_kind_is_given_from_the_limit_on(
@@ -189,7 +189,7 @@ def test_the_answer_can_be_kept_as_json_and_read_back(local: Local) -> None:
 
 
 def test_the_stamp_is_the_one_that_was_tested() -> None:
-    assert kind_version() == "kind-c2f89d493758"
+    assert kind_version() == "kind-7f40df96997b"
 
 
 @pytest.mark.parametrize(
@@ -200,6 +200,7 @@ def test_the_stamp_is_the_one_that_was_tested() -> None:
         ("OPTIONS", {**OPTIONS, "other": "anything else"}),
         ("OPTIONS", dict(reversed(OPTIONS.items()))),
         ("CHARACTERS", 2000),
+        ("ENOUGH_LETTERS", 1),
     ],
 )
 def test_the_stamp_changes_with_what_it_stands_for(
@@ -209,6 +210,17 @@ def test_the_stamp_changes_with_what_it_stands_for(
 
     monkeypatch.setattr(document_kind, name, value)
 
+    assert kind_version() != before
+
+
+def test_the_stamp_changes_with_the_engines_build_and_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = kind_version()
+    build = replace(PINS, engine=replace(PINS.engine, sha256="0" * 64))
+
+    assert kind_version(build) != before
+    monkeypatch.setattr(engine, "DECIDER_SETTINGS", ("--parallel", "2"))
     assert kind_version() != before
 
 
@@ -244,26 +256,76 @@ def test_no_documents_start_no_engine(
     assert not pid_file.exists()
 
 
-def test_a_document_with_no_text_is_not_asked_about(
+# What the Markdown holds where nothing, or next to nothing, was read.
+_UNREAD = [
+    result_of(""),
+    result_of(" \n\n"),
+    result_of("<!-- element p1-1 failed -->\n", failed=True),
+    result_of("[Figure p1-2 on page 1: content not read]\n", read=()),
+    result_of(
+        "<!-- a part of this page was not read -->\n[Print p1-2 on page 1: not read]\n",
+        failed=True,
+    ),
+    result_of("12\n", read=("12",)),
+    result_of("Page 3\n", read=("Page 3",)),
+    # The words of a table's tags are not words of the document.
+    result_of(
+        "<table><tr><td>1</td></tr></table>\n",
+        read=("<table><tr><td>1</td></tr></table>",),
+        html=True,
+    ),
+]
+
+
+def test_a_document_with_no_text_read_is_not_asked_about(
     local: Local, pid_file: Path
 ) -> None:
-    answers = document_kinds([result_of(""), result_of(" \n\n")], local=local)
+    answers = document_kinds(_UNREAD, local=local)
 
     assert [(a.document_kind, a.probability) for a in answers] == [
         ("not_known", None)
-    ] * 2
+    ] * len(_UNREAD)
     assert not pid_file.exists()
+
+
+@pytest.mark.parametrize(
+    "words", ["The rent is due.", "किराया देय है अभी", "本合同自签署之日起生效执行"]
+)
+def test_a_few_words_read_are_asked_about(
+    local: Local, asked: Path, words: str
+) -> None:
+    markdown = f"{words}\n\n[Figure p1-2 on page 1: content not read]\n"
+
+    (answer,) = document_kinds([result_of(markdown, read=(words,))], local=local)
+
+    assert answer.probability == 1.0
+    assert questions(asked)[0][1]["state"] == {"text": markdown}
 
 
 def test_a_document_the_engine_refuses_is_not_known_and_the_others_are_asked(
     local: Local,
 ) -> None:
-    results = [result_of("[refuse]"), result_of("[legal 0.9]")]
+    results = [result_of("[refuse]"), result_of(""), result_of("[legal 0.9]")]
 
-    refused, answered = document_kinds(results, local=local)
+    refused, unread, answered = document_kinds(results, local=local)
 
     assert (refused.document_kind, refused.probability) == ("not_known", None)
+    assert (unread.document_kind, unread.probability) == ("not_known", None)
     assert answered.document_kind == "legal"
+
+
+def test_an_engine_that_refuses_every_question_is_an_error(
+    local: Local, pid_file: Path
+) -> None:
+    told: list[DocumentKind] = []
+    results = [result_of("[refuse]"), result_of(""), result_of("[refuse] again")]
+
+    with pytest.raises(LocalEngineError, match="refused every question"):
+        document_kinds(results, local=local, told=told.append)
+
+    # Nothing was passed off as not known.
+    assert told == []
+    assert_ended(pid_file)
 
 
 @pytest.mark.parametrize("mode", ["garbled", "beyond", "die"])
@@ -296,42 +358,160 @@ def test_the_engine_is_ended_when_the_caller_stops(
         raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
-        document_kind.kinds_of_texts(["a", "b"], local=local, told=stop)
+        document_kinds([result_of("a"), result_of("b")], local=local, told=stop)
 
     assert_ended(pid_file)
 
 
-def test_never_two_engines_at_a_time(
+_RUNNING = "another engine of avikala is running"
+
+
+@pytest.mark.parametrize("beside", ["a reader", "another of its kind"])
+def test_never_two_engines_at_a_time(local: Local, pid_file: Path, beside: str) -> None:
+    first = (
+        engine.running(local, "glm-ocr", timeout=30)
+        if beside == "a reader"
+        else engine.running_decider(local, timeout=30)
+    )
+    with first:
+        started = pid_file.read_text()
+        with pytest.raises(LocalEngineError, match=_RUNNING):
+            one(local, "a page")
+        assert pid_file.read_text() == started
+
+    # Once it has ended, the engine starts.
+    assert one(local, "[form 0.9]").document_kind == "form"
+
+
+def test_no_reader_is_started_beside_it(local: Local) -> None:
+    with (
+        engine.running_decider(local, timeout=30),
+        pytest.raises(LocalEngineError, match=_RUNNING),
+        engine.running(local, "glm-ocr", timeout=30),
+    ):
+        pytest.fail("two engines")
+
+
+def test_a_file_system_with_no_locks_stops_no_reader(
     local: Local, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started = engine.running_decider
-    open_now: list[int] = [0]
-    most: list[int] = [0]
+    def none(*_: object) -> None:
+        raise OSError("no locks here")
 
-    @contextmanager
-    def counted(*arguments: Any, **options: Any) -> Generator[engine.RunningEngine]:
-        with started(*arguments, **options) as running:
-            open_now[0] += 1
-            most[0] = max(most[0], open_now[0])
-            try:
-                time.sleep(0.2)
-                yield running
-            finally:
-                open_now[0] -= 1
+    monkeypatch.setattr("fcntl.flock", none)
 
-    monkeypatch.setattr(engine, "running_decider", counted)
+    with engine.running(local, "glm-ocr", timeout=30) as running:
+        assert not running.stopped()
+    # Without one, two engines of this kind could not be told apart.
+    with pytest.raises(OSError, match="no locks"):
+        one(local, "a page")
+
+
+def test_two_readers_run_side_by_side_as_before(local: Local) -> None:
+    with (
+        engine.running(local, "glm-ocr", timeout=30) as first,
+        engine.running(local, "glm-ocr", timeout=30) as second,
+    ):
+        assert first.url != second.url
+
+
+def test_the_lock_lasts_as_long_as_the_engine_of_a_killed_process(
+    local: Local, tmp_path: Path
+) -> None:
+    program = textwrap.dedent("""
+        import sys, time
+        sys.path.insert(0, sys.argv[1])
+        from avikala.local import engine
+        from local_engine_support import load
+        with engine.running_decider(load(sys.argv[2]), timeout=60):
+            print("running", flush=True)
+            time.sleep(60)
+    """)
+    with subprocess.Popen(  # noqa: S603 - this interpreter
+        [sys.executable, "-c", program, str(TESTS), dumped(local)],
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as process:
+        assert process.stdout is not None
+        assert process.stdout.readline() == "running\n"
+        with pytest.raises(LocalEngineError, match=_RUNNING):
+            one(local, "a page")
+        process.kill()
+
+    # Held until its engine is gone too, which takes a moment.
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            assert one(local, "a page").document_kind == "other"
+            return
+        except LocalEngineError:
+            assert time.monotonic() < deadline, "the lock was not let go"
+            time.sleep(0.1)
+
+
+@pytest.mark.parametrize("moment", ["unpacked", "starting"])
+def test_sigterm_while_it_is_made_ready_leaves_nothing_behind(
+    local: Local, tmp_path: Path, moment: str
+) -> None:
+    program = textwrap.dedent("""
+        import sys, time
+        sys.path.insert(0, sys.argv[1])
+        from avikala.local import engine, files
+        from local_engine_support import load
+
+        def waiting(*arguments):
+            print("there", flush=True)
+            time.sleep(60)
+
+        if sys.argv[3] == "unpacked":
+            unpack = files.unpack
+            files.unpack = lambda *a: (unpack(*a), waiting())
+        else:
+            engine.free_port = waiting
+        with engine.running_decider(load(sys.argv[2]), timeout=60):
+            pass
+    """)
+    with subprocess.Popen(  # noqa: S603 - this interpreter
+        [sys.executable, "-c", program, str(TESTS), dumped(local), moment],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        assert process.stdout is not None
+        assert process.stdout.readline() == "there\n"
+        process.terminate()
+        _, err = process.communicate(timeout=60)
+
+    assert process.returncode == -signal.SIGTERM, err
+    assert not list(local.directory.glob("run-*"))
+    assert not list(local.directory.glob("engine-*.log"))
+
+
+def test_a_programs_own_handling_of_sigterm_is_left_alone(local: Local) -> None:
+    def own(number: int, frame: object) -> None:
+        pass  # pragma: no cover - never sent
+
+    before = signal.signal(signal.SIGTERM, own)
+    try:
+        assert one(local, "a page").document_kind == "other"
+        assert signal.getsignal(signal.SIGTERM) is own
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
+def test_the_signal_is_as_before_after_a_start(local: Local) -> None:
+    one(local, "a page")
+
+    assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL
+
+
+def test_a_thread_starts_it_too(local: Local) -> None:
     answers: list[DocumentKind] = []
-    threads = [
-        threading.Thread(target=lambda: answers.append(one(local, "a page")))
-        for _ in range(3)
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(60)
+    thread = threading.Thread(target=lambda: answers.append(one(local, "a page")))
+    thread.start()
+    thread.join(60)
 
-    assert len(answers) == 3
-    assert most[0] == 1
+    assert [answer.document_kind for answer in answers] == ["other"]
 
 
 def test_a_missing_model_names_the_command_that_fetches_it(

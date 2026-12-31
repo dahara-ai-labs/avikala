@@ -17,7 +17,6 @@ import pytest
 from avikala.document_kind import kind_version
 from avikala.local.engine import Local
 from avikala.pipeline import cli
-from avikala.result import Page, PageUnit, Result
 from local_engine_support import (
     DECIDER_PATH,
     ENGINE_PATH,
@@ -25,6 +24,7 @@ from local_engine_support import (
     decider_installed,
     dumped,
     file_server,
+    result_of,
     standin_pins,
 )
 
@@ -69,12 +69,8 @@ def alive(pid: int) -> bool:
 
 
 def saved(folder: Path, name: str, markdown: str) -> Path:
-    page = Page(number=1, width=612, height=792, unit=PageUnit.POINT)
-    result = Result(
-        schema_version="1.1.0", pages=(page,), markdown=markdown, elements=()
-    )
     path = folder / name
-    path.write_text(result.model_dump_json(), encoding="utf-8")
+    path.write_text(result_of(markdown).model_dump_json(), encoding="utf-8")
     return path
 
 
@@ -190,6 +186,76 @@ def test_a_missing_model_is_said_and_nothing_is_fetched(
     assert "starting" not in err
     assert served.asked == []
     assert not pid_file.exists()
+
+
+def test_what_was_answered_is_given_when_the_engine_fails_late(
+    local: Local, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = saved(tmp_path, "first.json", "[invoice 0.9]")
+    second = saved(tmp_path, "second.json", "[fail]")
+
+    code, out, err = run(local, capsys, "kind", "--json", str(first), str(second))
+    plain = run(local, capsys, "kind", str(first), str(second))
+
+    assert code == plain[0] == 1
+    assert [answer["file"] for answer in json.loads(out)] == [str(first)]
+    assert plain[1] == f"{first}: invoice (0.90)\n"
+    for said in (err, plain[2]):
+        assert "HTTP 500" in said
+        assert "1 of 2 results got an answer" in said
+
+
+def test_a_refusal_of_every_question_is_not_a_success(
+    local: Local, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = saved(tmp_path, "one.json", "[refuse]")
+
+    code, out, err = run(local, capsys, "kind", "--json", str(path))
+
+    assert (code, out) == (1, "")
+    assert "refused every question" in err
+
+
+def test_stopping_while_the_results_are_read_says_so(
+    local: Local,
+    tmp_path: Path,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = saved(tmp_path, "one.json", "a page")
+
+    def stop(_: Path) -> bytes:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "read_bytes", stop)
+
+    code, out, err = run(local, capsys, "kind", str(path))
+
+    assert (code, out, err) == (130, "", "avikala: stopped\n")
+    assert not pid_file.exists()
+
+
+def test_setup_says_what_the_model_is_before_it_asks(
+    empty: Local,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    before: list[str] = []
+
+    def answer(_: str = "") -> str:
+        before.append(capsys.readouterr().out)
+        return "n"
+
+    monkeypatch.setattr("builtins.input", answer)
+
+    run(empty, capsys, "setup", "--kind")
+
+    assert before[0].splitlines()[:2] == [
+        "Kev-4B: Apache-2.0, trained by its author on public sets, some with terms "
+        "of their own: https://huggingface.co/jaredpalmer/kev-4b",
+        "It was made for English. What it says is a help for sorting and no proof.",
+    ]
 
 
 def test_no_file_is_a_wrong_command_line(

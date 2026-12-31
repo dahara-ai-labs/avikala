@@ -4,9 +4,12 @@ Markdown, put to a small **decision model** on this computer.
 The model is Kev-4B, served by the local **engine**; ``avikala setup --kind``
 fetches it, and nothing here downloads anything. The question, the options with
 their descriptions, the two orders they are asked in, the number of characters
-asked about and the limit below which the answer is ``not_known`` are the ones
-the model was tested with. A change of any of them needs a new test, and changes
-``kind_version``.
+asked about, the engine's settings and the limit below which the answer is
+``not_known`` are the ones the model was tested with. A change of any of them
+needs a new test, and changes ``kind_version``.
+
+A result of which hardly any text was read is not asked about: what the Markdown
+then holds are the lines that say what was not read.
 
 The text of a document is sent to that engine alone, on the loopback address. It
 stands apart from the question in the request, and only the probabilities of the
@@ -16,8 +19,9 @@ document's label.
 
 import hashlib
 import json
-import threading
-from collections.abc import Callable, Iterable, Sequence
+import re
+import unicodedata
+from collections.abc import Callable, Iterable
 from http import HTTPStatus
 from typing import Literal, cast
 
@@ -27,7 +31,7 @@ from pydantic import BaseModel, ConfigDict
 from avikala.local import engine
 from avikala.local.engine import Local, LocalEngineError, RunningEngine
 from avikala.local.pins import PINS, Pins
-from avikala.result import Result
+from avikala.result import ElementStatus, Result, TextFormat
 
 Kind = Literal[
     "invoice",
@@ -72,16 +76,21 @@ LIMIT = 0.60
 """The least probability, the average of the two orders, at which a kind is
 given."""
 
+ENOUGH_LETTERS = 10
+"""The fewest letters of text that was read, a few words, for a result to be
+asked about."""
+
 ENGINE_MEMORY = "about 5.5 GB"
-"""What the engine takes with the model, to tell the person who starts it."""
+"""What the engine takes with the model, to tell the person who starts it:
+its most resident memory while it was asked, on an Apple M6 with 32 GB, with
+llama.cpp b13681."""
+
+_TAG = re.compile(r"<[^<>]*>")
 
 # The statuses of a question the engine will not read, such as one too long.
 _REFUSED = frozenset({HTTPStatus.BAD_REQUEST})
 
 _ANSWER_SECONDS = 300.0
-
-# An engine takes gigabytes of memory: one at a time.
-_ONE_AT_A_TIME = threading.Lock()
 
 
 class DocumentKind(BaseModel):
@@ -102,17 +111,20 @@ class DocumentKind(BaseModel):
 
 
 def kind_version(pins: Pins = PINS) -> str:
-    """A stamp that changes when the model, the question, the options, their
-    order, the text asked about or the limit does, so that a kept answer can be
-    told from one of today."""
+    """A stamp that changes when the model, the engine's build or settings, the
+    question, the options, their order, the text asked about or the limit does,
+    so that a kept answer can be told from one of today."""
     if pins.decider is None:
         raise LocalEngineError("there is no model for the kind of a document")
     asked = [
         pins.decider.weights.sha256,
+        pins.engine.sha256,
+        engine.DECIDER_SETTINGS,
         QUESTION,
         list(OPTIONS.items()),
         _orders(),
         CHARACTERS,
+        ENOUGH_LETTERS,
         LIMIT,
     ]
     written = json.dumps(asked, ensure_ascii=False).encode()
@@ -124,64 +136,87 @@ def document_kinds(
     *,
     local: Local | None = None,
     wait_ready: float = engine.START_SECONDS,
-) -> list[DocumentKind]:
-    """What kind of document each of ``results`` is of, in their order, with one
-    start of the engine for all of them.
-
-    Raises ``LocalEngineError`` where the engine cannot be used, as where the
-    model is not set up; no result then has an answer.
-    """
-    texts = [result.markdown for result in results]
-    return kinds_of_texts(texts, local=local, wait_ready=wait_ready)
-
-
-def kinds_of_texts(
-    markdowns: Sequence[str],
-    *,
-    local: Local | None = None,
-    wait_ready: float = engine.START_SECONDS,
     starting: Callable[[], None] | None = None,
     told: Callable[[DocumentKind], None] | None = None,
 ) -> list[DocumentKind]:
-    """``document_kinds``, of the Markdown of each result alone. ``starting`` is
-    called before the engine is started, and ``told`` with each answer."""
-    if not markdowns:
+    """What kind of document each of ``results`` is of, in their order, with one
+    start of the engine for all of them. All of ``results`` are taken before it
+    is started, and of each only what is asked is kept. ``starting`` is called
+    before the engine is started, and ``told`` with each answer.
+
+    Raises ``LocalEngineError`` where the engine cannot be used: the model is not
+    set up, another engine of avikala is running, the engine fails, or it
+    refuses every question. ``told`` has then had the answers there were.
+    """
+    texts = [_text_to_ask(result) for result in results]
+    if not texts:
         return []
     local = local or Local()
     _check_set_up(local)
     version = kind_version(local.pins)
     answers: list[DocumentKind] = []
+    held: list[tuple[str, float | None]] = []
 
-    def add(kind: str, probability: float | None) -> None:
-        answer = DocumentKind(
-            document_kind=cast("Kind", kind),
-            probability=probability,
-            by="model",
-            version=version,
-        )
-        answers.append(answer)
-        if told is not None:
-            told(answer)
+    def give() -> None:
+        for kind, probability in held:
+            answer = DocumentKind(
+                document_kind=cast("Kind", kind),
+                probability=probability,
+                by="model",
+                version=version,
+            )
+            answers.append(answer)
+            if told is not None:
+                told(answer)
+        held.clear()
 
-    # A lone surrogate, which no request can hold, is replaced.
-    texts = [
-        markdown[:CHARACTERS].encode("utf-8", "replace").decode()
-        for markdown in markdowns
-    ]
-    if not any(text.strip() for text in texts):
-        for _ in texts:
-            add("not_known", None)
+    if not any(texts):
+        held += [("not_known", None)] * len(texts)
+        give()
         return answers
-    with _ONE_AT_A_TIME:
-        if starting is not None:
-            starting()
-        with (
-            engine.running_decider(local, timeout=wait_ready) as running,
-            httpx.Client(trust_env=False, timeout=_ANSWER_SECONDS) as client,
-        ):
-            for text in texts:
-                add(*_judged(client, running, text))
+    if starting is not None:
+        starting()
+    with (
+        engine.running_decider(local, timeout=wait_ready) as running,
+        httpx.Client(trust_env=False, timeout=_ANSWER_SECONDS) as client,
+    ):
+        answered = refused = False
+        for text in texts:
+            judged = _judged(client, running, text) if text else ("not_known", None)
+            if judged is None:
+                refused, judged = True, ("not_known", None)
+            elif text:
+                answered = True
+            held.append(judged)
+            # Held back while every question asked was refused.
+            if answered or not refused:
+                give()
+        if refused and not answered:
+            raise _failed(running, "refused every question")
+        give()
     return answers
+
+
+def _text_to_ask(result: Result) -> str:
+    """The start of the result's Markdown, or nothing where hardly any text of
+    the document was read."""
+    read = (
+        _TAG.sub(" ", element.text)
+        if element.text_format is TextFormat.HTML
+        else element.text
+        for element in result.elements
+        if element.status is ElementStatus.SUCCEEDED and element.text
+    )
+    # Vowel signs are marks, and most of a word of many an Indian script.
+    letters = sum(
+        unicodedata.category(character)[0] in "LM"
+        for text in read
+        for character in text
+    )
+    if letters < ENOUGH_LETTERS:
+        return ""
+    # A lone surrogate, which no request can hold, is replaced.
+    return result.markdown[:CHARACTERS].encode("utf-8", "replace").decode()
 
 
 def _check_set_up(local: Local) -> None:
@@ -201,15 +236,13 @@ def _orders() -> list[list[str]]:
 
 def _judged(
     client: httpx.Client, running: RunningEngine, text: str
-) -> tuple[str, float | None]:
+) -> tuple[str, float] | None:
     """The kind of the document whose Markdown starts with ``text``, and the
-    probability of the likeliest one."""
-    if not text.strip():
-        return "not_known", None
+    probability of the likeliest one; ``None`` where the engine refuses it."""
     asked: list[dict[str, float]] = []
     for order in _orders():
         if (given := _ask(client, running, text, order)) is None:
-            return "not_known", None
+            return None
         asked.append(given)
     mean = {name: sum(each[name] for each in asked) / len(asked) for name in OPTIONS}
     likeliest = max(mean, key=mean.__getitem__)

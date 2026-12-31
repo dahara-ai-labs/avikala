@@ -619,7 +619,9 @@ invoice.json: invoice (0.97)
 letter.json: not known (0.41)
 ```
 
-It asks Kev-4B, a small **decision model**, which `setup --kind` downloads: 3.03 GB (Apache-2.0), and the engine if it is not there. Nothing of it is fetched, started or asked unless you ask for it. It runs where [the local engine does](#where-it-runs), with 8 GB of memory or more, and takes about 5.5 GB while it runs. However many results you name, the engine is started once; each then takes about two seconds or less (on an Apple M6 with 32 GB, llama.cpp b13681). The text stays on your computer: it goes to that engine alone.
+It asks Kev-4B, a small **decision model**, which `setup --kind` downloads: 3.03 GB (Apache-2.0), and the engine if it is not there. Nothing of it is fetched, started or asked unless you ask for it. It runs where [the local engine does](#where-it-runs), with 8 GB of memory or more, and takes several gigabytes of memory while it runs. However many results you name, the engine is started once. The text stays on your computer: it goes to that engine alone.
+
+It does not run beside another engine that Avikala started: while a document is being read, while the app keeps the engine it has read with, or while another `avikala kind` runs, `kind` says that another engine is running and ends; and while `kind` runs, `parse` says the same. An engine you started yourself, and gave with `--engine-url`, is not counted.
 
 | Kind | What it covers |
 |---|---|
@@ -636,22 +638,15 @@ It asks Kev-4B, a small **decision model**, which `setup --kind` downloads: 3.03
 | `other` | anything else, such as a quotation, a payslip, an exam paper or a newspaper |
 | `not_known` | the model was not sure enough |
 
-It answers from the first page's text: the first 3,000 characters of the result's Markdown, which can end part way down a page or reach into the next. A kind is given from a probability of 0.60; below that, and for a result with no text, the answer is not known. It is a help for sorting and no proof: a kind can be wrong, and a document's text can be written to sway its own label, though no other.
+It answers from the first page's text: the first 3,000 characters of the result's Markdown, which can end part way down a page or reach into the next. A kind is given from a probability of 0.60; below that the answer is not known. A result of which hardly any text was read, fewer than ten letters, is not asked about: it is not known, with no probability. It is a help for sorting and no proof: a kind can be wrong, and a document's text can be written to sway its own label, though no other.
 
 The model was made for English and also answers for Hindi and Bengali text; try it on your own papers first.
 
 It often answers `not_known`: a filter for one kind should look at those too.
 
-`--json` writes a list with, for each file, `file` (its name as you gave it), `document_kind` (always there, `not_known` included), the `probability` of the likeliest kind (`null` where the model gave none), `by` (`model`) and a `version`, which changes when the model, the question or the limit does, so that an answer you kept can be told from one of today.
+`--json` writes a list with, for each file, `file` (its name as you gave it), `document_kind` (always there, `not_known` included), the `probability` of the likeliest kind (`null` where the model gave none), `by` (`model`) and a `version`, which changes when the model, the engine's build or settings, the question or the limit does, so that an answer you kept can be told from one of today. If the engine fails part way, the list holds the answers there are, and the exit status is 1.
 
-A result holds neither its document's name nor its SHA-256, and nor does the parse report, so match an answer to its document by the file's name: save each result as the document's name with `.json` after it, as with `avikala parse report.pdf --output report.pdf.json`. The pieces of [the LangChain loader](langchain.md) carry the document's path in `source`, so after `avikala kind --json *.json > ../kinds.json` in the folder of the documents, two lines add the kind to their metadata:
-
-```python
-kinds = {row["file"]: row["document_kind"] for row in json.loads(Path("../kinds.json").read_text())}
-for piece in pieces: piece.metadata["document_kind"] = kinds[piece.metadata["source"] + ".json"]
-```
-
-In Python, without the command:
+In Python:
 
 ```python
 from pathlib import Path

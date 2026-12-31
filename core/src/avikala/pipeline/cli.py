@@ -38,7 +38,7 @@ import stat
 import sys
 import tempfile
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace
 from importlib.metadata import version
@@ -444,16 +444,20 @@ def _saved_result(path: Path, named: str = "") -> Result | None:
     return None
 
 
+class _UnreadableError(Exception):
+    """A result file that cannot be read, which has been said."""
+
+
 def _kind(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
     given: list[str] = arguments.results
     names = [_shown(each) for each in given]
-    texts: list[str] = []
-    # All of them before the engine is started, and of each only what is asked.
-    for each, name in zip(given, names, strict=True):
-        if (result := _saved_result(Path(each), f"{name}: ")) is None:
-            return 1
-        texts.append(result.markdown[: document_kind.CHARACTERS])
-    waiting = iter(names)
+    answers: list[DocumentKind] = []
+
+    def results() -> Iterator[Result]:
+        for each, name in zip(given, names, strict=True):
+            if (result := _saved_result(Path(each), f"{name}: ")) is None:
+                raise _UnreadableError
+            yield result
 
     def starting() -> None:
         _say(
@@ -462,26 +466,40 @@ def _kind(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) 
         )
 
     def told(answer: DocumentKind) -> None:
+        answers.append(answer)
         if arguments.json:
             return
         said = answer.document_kind.replace("_", " ")
         if answer.probability is not None:
             # Cut, not rounded: one under the limit is not shown as the limit.
             said += f" ({int(answer.probability * 100 + 1e-9) / 100:.2f})"
-        print(f"{next(waiting)}: {said}", flush=True)
+        print(f"{names[len(answers) - 1]}: {said}", flush=True)
+
+    def write_list() -> None:
+        listed = [
+            {"file": each} | answer.model_dump(mode="json")
+            for each, answer in zip(given, answers, strict=False)
+        ]
+        written = json.dumps(listed, indent=2, ensure_ascii=False) + "\n"
+        _write_json(written.encode("utf-8", "replace"), None)
 
     try:
-        answers = document_kind.kinds_of_texts(
-            texts, local=arguments.local, starting=starting, told=told
+        # Every file is read before the engine is started.
+        document_kind.document_kinds(
+            results(), local=arguments.local, starting=starting, told=told
         )
         if arguments.json:
-            listed = [
-                {"file": each} | answer.model_dump(mode="json")
-                for each, answer in zip(given, answers, strict=True)
-            ]
-            written = json.dumps(listed, indent=2, ensure_ascii=False) + "\n"
-            _write_json(written.encode("utf-8", "replace"), None)
-    except (LocalEngineError, OSError) as error:
+            write_list()
+    except _UnreadableError:
+        return 1
+    except LocalEngineError as error:
+        if arguments.json and answers:
+            write_list()
+        _say(f"avikala: {error}")
+        if answers:
+            _say(f"avikala: {len(answers)} of {len(given)} results got an answer")
+        return 1
+    except OSError as error:
         _say(f"avikala: {error}")
         return 1
     except KeyboardInterrupt:
