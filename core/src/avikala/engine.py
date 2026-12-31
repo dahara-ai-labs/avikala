@@ -19,6 +19,11 @@ last of these once only, because it may be what killed the engine. A request tha
 is sent again goes over a new connection, which an address with several engines
 behind it can give to another.
 
+A caller can give fields that an engine may refuse (``complete``'s ``optional``).
+An answer of ``_REFUSAL_STATUSES`` to a request with them is followed by the
+request without them, as a retry is: over a new connection, and within the same
+``Timeouts.overall`` and ``RetryPolicy.max_attempts``.
+
 One redirect is followed: a 303 whose ``Location`` has the scheme, host and port
 that were asked, so that nothing is sent anywhere else. Modal answers a request
 still running after 150 s with one, to fetch the answer by. It is followed with a
@@ -35,7 +40,7 @@ import re
 import ssl
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
@@ -52,6 +57,9 @@ _COMPLETIONS = "/v1/chat/completions"
 _HEALTH = "/health"
 
 _UNAVAILABLE = 503
+# What an engine, or what stands before it, can answer a request it will not serve
+# with a field that could be left out.
+_REFUSAL_STATUSES = frozenset({400, 403, 404, 422, 500, 501})
 _RETRIED_STATUSES = frozenset({429, 502, _UNAVAILABLE, 504})
 
 # vLLM's two answers with a 500 as it shuts down, read from its source at v0.36.0
@@ -193,6 +201,10 @@ class Completion:
     """What the engine said of its tokens' probabilities, or ``None`` if it said
     nothing that can be used: a request asks for them with ``logprobs``."""
 
+    refused: bool = False
+    """Whether the engine refused the request with its ``optional`` fields and
+    answered the next one, without them, at once."""
+
     @property
     def cut_off(self) -> bool:
         """Whether the token limit ended the text before the engine had."""
@@ -282,8 +294,11 @@ class _ChatCompletion(_Model):
 
 
 # What of a JSON text matters to where a value begins and ends: a string, closed
-# or not, a bracket and a colon. It takes time that grows with the length alone.
-_JSON_PIECE = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"?|[\[\]{}:]', re.DOTALL)
+# or not, a bracket, a colon and any other word, such as a number. It takes time
+# that grows with the length alone.
+_JSON_PIECE = re.compile(
+    rb'"[^"\\]*(?:\\.[^"\\]*)*"?|[\[\]{}:]|[^\s"\[\]{}:,]+', re.DOTALL
+)
 _OPENINGS, _CLOSINGS = (b"{", b"["), (b"}", b"]")
 
 
@@ -304,7 +319,7 @@ def _without_logprobs(body: bytes) -> _ChatCompletion | None:
             if not depth:
                 kept = found.end()
             continue
-        if value and (piece in _OPENINGS or piece.startswith(b'"')):
+        if value and piece not in (*_CLOSINGS, b":"):
             parts += (body[kept : found.start()], b"null")
             if piece in _OPENINGS:
                 depth = 1
@@ -542,15 +557,20 @@ class EngineClient:
         media_type: str,
         prompt: str,
         sampling: Mapping[str, object] | None = None,
+        optional: Mapping[str, object] | None = None,
     ) -> Completion:
         """The engine's answer to ``prompt`` about ``image``.
 
         ``media_type`` is that of ``image``, such as ``image/png``. ``sampling``
         is added to the request as it is: ``max_tokens``, ``temperature`` and
         vLLM's own fields such as ``repetition_penalty`` and ``top_k``.
+
+        ``optional`` is added as ``sampling`` is, and left out again if the
+        engine refuses the request with it.
         """
         fields = dict(sampling or {})
-        if reserved := _RESERVED_FIELDS & fields.keys():
+        extra = dict(optional or {})
+        if reserved := _RESERVED_FIELDS & (fields.keys() | extra.keys()):
             raise ValueError(f"the client sets {', '.join(sorted(reserved))} itself")
         url = f"data:{media_type};base64,{base64.b64encode(image).decode('ascii')}"
         content = [
@@ -563,16 +583,32 @@ class EngineClient:
         }
         overall = self._timeouts.overall
         sent = _Sent()
+        refused_at = None  # The attempt that was refused for ``optional``.
         try:
             async with asyncio.timeout(overall):
-                response = await self._send(body, sent)
+                started = self._clock()
+                try:
+                    response = await self._send(body | extra, sent, started)
+                except EngineRejectedError as error:
+                    if (
+                        not extra
+                        or error.status not in _REFUSAL_STATUSES
+                        or error.engine_died
+                        or sent.attempts >= self._retry.max_attempts
+                    ):
+                        raise
+                    refused_at = sent.attempts
+                    response = await self._send(body, sent, started)
         except TimeoutError:
             raise EngineTimeoutError(
                 "the engine did not answer within the overall timeout of "
                 f"{overall:g} s",
                 attempts=sent.attempts,
             ) from None
-        return _read_completion(response, sent.attempts)
+        completion = _read_completion(response, sent.attempts)
+        if refused_at is None:
+            return completion
+        return replace(completion, refused=sent.attempts == refused_at + 1)
 
     async def wait_until_ready(
         self, *, timeout: float = 600.0, interval: float = 1.0
@@ -690,12 +726,14 @@ class EngineClient:
             followed += 1
         return response
 
-    async def _send(self, body: Mapping[str, object], sent: _Sent) -> httpx.Response:
+    async def _send(
+        self, body: Mapping[str, object], sent: _Sent, started: float
+    ) -> httpx.Response:
         """The first successful response to ``body``, retrying as the policy says.
 
-        Counts the attempts in ``sent``.
+        Counts the attempts in ``sent``, on from those it holds. ``started`` is
+        when the call began, from which its overall timeout runs.
         """
-        started = self._clock()
         method, url, content = "POST", httpx.URL(_COMPLETIONS), body
         redirects = 0
         # When an engine that has said it is stopping has finished draining.

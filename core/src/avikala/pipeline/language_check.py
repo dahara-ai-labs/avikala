@@ -87,12 +87,6 @@ def without_markup(text: str) -> str:
     return html.unescape(_MARKUP.sub(" ", text))
 
 
-def letters_of_words(text: str) -> Counter[str]:
-    """The letters of ``text``, which has no markup, by script, without those of
-    math and Greek letters that stand alone."""
-    return letters_by_script(_LONE_GREEK.sub(" ", _MATH.sub(" ", text)))
-
-
 def _letters(element: Element) -> Counter[str]:
     """The letters of what was read of ``element``, by script; none of an element
     that is not looked at."""
@@ -105,7 +99,8 @@ def _letters(element: Element) -> Counter[str]:
         return Counter()
     # Markup is taken out whatever the format says, as the Markdown of a page
     # read whole holds HTML too.
-    return letters_of_words(without_markup(element.text or ""))
+    text = without_markup(element.text or "")
+    return letters_by_script(_LONE_GREEK.sub(" ", _MATH.sub(" ", text)))
 
 
 def _of_part(

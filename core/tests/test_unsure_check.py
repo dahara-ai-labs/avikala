@@ -5,18 +5,15 @@ and one finding for a page or document that is mostly so."""
 import pytest
 
 from avikala.certainty import Certainty
-from avikala.pipeline.languages import language_of
 from avikala.pipeline.profiles import load_profile, profile_names
 from avikala.pipeline.unsure_check import (
     MAX_FINDINGS,
     MOST_DOUBT,
     MOST_MARKS_ON_A_PAGE,
-    Doubt,
     check_unsure,
-    doubt_of,
+    is_unsure,
 )
 from avikala.result import (
-    MAX_TEXT,
     CheckState,
     Element,
     ElementStatus,
@@ -38,72 +35,33 @@ def certainty(probability: float) -> Certainty:
 
 
 SOUND, UNSURE = certainty(0.99), certainty(0.2)
-BENGALI = language_of("bengali").scripts
-TOTAL = "\u09ae\u09cb\u099f"  # A word in Bengali letters.
-HINDI_TOTAL = "\u0915\u0941\u0932"  # One in Devanagari.
 
 
 def test_a_part_is_unsure_from_the_cut_on() -> None:
-    least_sure = certainty(1 - MOST_DOUBT)
-
-    assert doubt_of(least_sure, "Total") is Doubt.LOW_CERTAINTY
-    assert doubt_of(certainty(1 - MOST_DOUBT + 1e-9), "Total") is None
+    assert is_unsure(certainty(1 - MOST_DOUBT))
+    assert not is_unsure(certainty(1 - MOST_DOUBT + 1e-9))
 
 
-@pytest.mark.parametrize("text", ["?", "- - ?", "\u0964", "\u0964 ...", "!", ",", '"'])
-def test_punctuation_alone_is_doubted_however_sure_the_tokens(text: str) -> None:
-    assert doubt_of(certainty(1.0), text) is Doubt.NO_TEXT
-
-
-# What print itself puts where nothing is written, and empty cells.
-BLANKS = [
-    "",
-    "  ",
-    "______.",
-    "\u2610 \u2612",
-    "[ ] ( )",
-    "* * *",
-    "-",
-    "\u2014\u2014\u2014",
-    "\u2022",
-    ". . . . .",
-    "|  |",
-    "\u2500\u2500\u2500",
-    "\u2713",
-]
-
-
-@pytest.mark.parametrize("text", BLANKS)
-def test_a_blank_a_box_or_a_rule_the_reader_is_sure_of_is_not_doubted(
-    text: str,
-) -> None:
-    assert doubt_of(certainty(1.0), text, BENGALI) is None
-    assert doubt_of(UNSURE, text) is Doubt.LOW_CERTAINTY
-
-
-@pytest.mark.parametrize("text", ["12,500", "\u09e7\u09e8", "a", TOTAL])
-def test_a_letter_or_a_digit_is_text(text: str) -> None:
-    assert doubt_of(certainty(1.0), text, BENGALI) is None
-
-
+# What forms and print hold with no letter or digit, and a word in another script
+# than a named one: the text is not asked about.
 @pytest.mark.parametrize(
-    ("text", "scripts", "expected"),
+    "text",
     [
-        (HINDI_TOTAL, BENGALI, Doubt.OTHER_SCRIPT),
-        (HINDI_TOTAL, (), None),  # No language named: no script is foreign.
-        ("Total amount", BENGALI, None),
-        (f"{TOTAL} {HINDI_TOTAL}", BENGALI, None),
-        (f"{HINDI_TOTAL} Total", BENGALI, None),
-        (f"{HINDI_TOTAL} 25", BENGALI, Doubt.OTHER_SCRIPT),
-        ("\u03b1 = 2", BENGALI, None),  # A Greek letter alone is a symbol.
-        ("$\\alpha + x$ 25", BENGALI, None),
-        ("25", BENGALI, None),
+        "__/__/____",
+        "\u20b9 ______",
+        "______/-",
+        ":",
+        "\u25fb",
+        "\u25a2",
+        "?",
+        "\u0915\u0941\u0932",
     ],
 )
-def test_letters_of_neither_the_languages_script_nor_latin_are_doubted(
-    text: str, scripts: tuple[str, ...], expected: Doubt | None
-) -> None:
-    assert doubt_of(certainty(1.0), text, scripts) is expected
+def test_the_certainty_alone_speaks_whatever_the_text_is(text: str) -> None:
+    sure, _ = check_unsure([part(text)], {"p1-1": SOUND})
+    unsure, _ = check_unsure([part(text)], {"p1-1": UNSURE})
+
+    assert (len(sure), len(unsure)) == (0, 1)
 
 
 def part(
@@ -139,20 +97,6 @@ def test_what_is_not_judged_is_not_marked(element: Element) -> None:
     assert (findings, check.state) == ((), CheckState.DONE)
 
 
-@pytest.mark.parametrize(("cell", "marked"), [("?", True), ("-", False), ("", False)])
-def test_a_table_is_judged_by_the_text_of_its_cells(cell: str, marked: bool) -> None:
-    table = part(
-        f"<table><tr><td>{cell}</td><td>{cell}</td></tr></table>",
-        ElementType.TABLE,
-        TextFormat.HTML,
-        "table",
-    )
-
-    findings, _ = check_unsure([table], {"p1-1": SOUND})
-
-    assert [found.element for found in findings] == (["p1-1"] if marked else [])
-
-
 def test_a_part_already_marked_is_not_marked_again() -> None:
     findings, check = check_unsure(*document("usu"), marked={"p1-1"})
 
@@ -166,16 +110,6 @@ def test_a_part_already_marked_counts_to_no_page_and_no_document() -> None:
     findings, _ = check_unsure(elements, found, marked={"p1-1", "p1-2", "p1-3"})
 
     assert places(findings) == [("mostly_unsure", 2, None)]
-
-
-def test_parts_doubted_for_their_script_alone_make_no_page_mostly_unsure() -> None:
-    elements, found = document("s" * 30)
-    for place in range(12):
-        elements[place] = elements[place].model_copy(update={"text": HINDI_TOTAL})
-
-    findings, _ = check_unsure(elements, found, scripts=BENGALI)
-
-    assert [one.rule for one in findings] == ["unsure_part"] * 12
 
 
 def test_a_page_is_mostly_unsure_by_its_characters_and_not_by_its_parts() -> None:
@@ -276,31 +210,20 @@ def test_the_wording_of_a_page_and_of_the_document() -> None:
     )
 
 
-def test_more_marks_than_a_page_holds_are_one_finding_that_names_them() -> None:
+def test_past_the_bound_the_first_parts_are_marked_and_the_page_counts_all() -> None:
     sound = "s" * 489
 
     most, _ = check_unsure(*document("u" * MOST_MARKS_ON_A_PAGE + sound))
-    [more], _ = check_unsure(*document("u" * 11 + sound))
+    findings, check = check_unsure(*document("s" + "u" * 40 + sound))
 
     assert len(most) == MOST_MARKS_ON_A_PAGE
-    assert (more.rule, more.page, more.element) == ("several_unsure", 1, None)
-    named = ", ".join(f"p1-{number}" for number in range(1, 12))
-    assert more.reason == (
-        f"The reader was not sure of 11 parts of this page: {named}. Compare them "
-        "with the page."
-    )
-
-
-def test_more_names_than_a_reason_holds_are_counted() -> None:
-    [found], check = check_unsure(*document("u" * 400 + "s" * 600))
-
-    assert len(found.reason) <= MAX_TEXT
-    assert found.reason.startswith(
-        "The reader was not sure of 400 parts of this page: p1-1, p1-2, "
-    )
-    named = found.reason.split(": ")[1].split(" and ")[0].split(", ")
-    assert found.reason.endswith(
-        f" and {400 - len(named)} more. Compare them with the page."
+    assert places(findings) == [
+        ("several_unsure", 1, None),
+        *(("unsure_part", 1, f"p1-{number}") for number in range(2, 12)),
+    ]
+    assert findings[0].reason == (
+        "The reader was not sure of 40 parts of this page, and only the first 10 "
+        "are marked. Compare the whole page with what was read."
     )
     assert check.state is CheckState.DONE
 

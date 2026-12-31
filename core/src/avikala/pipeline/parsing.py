@@ -655,7 +655,6 @@ class Pipeline:
             doubted, language_check = check_language(elements, tally.language)
             findings, checks = (*findings, *doubted), (*checks, language_check)
         if self._asks_probabilities:
-            scripts = tally.language.scripts if tally.language else ()
             # A part is not said twice to be read wrongly.
             marked = {
                 found.element
@@ -665,7 +664,6 @@ class Pipeline:
             unsure, unsure_check = check_unsure(
                 elements,
                 tally.certainties,
-                scripts,
                 marked,
                 refused=tally.asking.refused,
             )

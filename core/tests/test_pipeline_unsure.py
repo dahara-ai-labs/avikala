@@ -274,7 +274,7 @@ def test_an_engine_that_gives_them_oddly_for_one_part_fails_nothing() -> None:
 @pytest.mark.parametrize("status", [400, 403, 404, 422, 500, 501])
 def test_an_engine_that_refuses_the_question_is_asked_without_it(status: int) -> None:
     engine = Engine(
-        [completion("one"), completion("two")],
+        [completion("one"), completion("two"), completion("three")],
         refuses=lambda body: "logprobs" in body,
         status=status,
     )
@@ -286,21 +286,40 @@ def test_an_engine_that_refuses_the_question_is_asked_without_it(status: int) ->
     assert checked(parsed).why == (
         "The engine refused to give token probabilities, so no part was judged."
     )
-    # Asked once, refused, and not asked again for this document.
-    assert ["logprobs" in body for body in engine.sent] == [True, False, False]
-    assert parsed.report.retries == 1
+    # Refused twice, and then not asked again for this document.
+    asked = ["logprobs" in body for body in engine.sent]
+    assert asked == [True, False, True, False, False]
+    assert parsed.report.retries == 2
+
+
+@pytest.mark.usefixtures("asking")
+def test_one_passing_fault_is_no_refusal() -> None:
+    engine = Engine(
+        [completion("one"), given("two", 0.99), given("three", 0.99)],
+        refuses=lambda body: len(engine.sent) == 1,
+        status=500,
+    )
+
+    parsed = parse(engine)
+
+    assert ["logprobs" in body for body in engine.sent] == [True, False, True, True]
+    assert checked(parsed).why == (
+        "The engine gave no token probabilities for 1 of 3 parts, so those were "
+        "not judged."
+    )
 
 
 @pytest.mark.usefixtures("asking")
 def test_a_later_document_asks_again() -> None:
     engine = Engine(
-        [completion("one"), given("one", 0.99)],
-        refuses=lambda body: len(engine.sent) == 1,
+        [completion("one"), completion("two"), given("one", 0.99), given("two", 0.99)],
+        refuses=lambda body: "logprobs" in body and len(engine.sent) <= 3,
     )
 
-    parsed = parse(engine, labels=["text"], documents=2)
+    parsed = parse(engine, labels=["text", "text"], documents=2)
 
-    assert ["logprobs" in body for body in engine.sent] == [True, False, True]
+    asked = ["logprobs" in body for body in engine.sent]
+    assert asked == [True, False, True, False, True, True]
     assert checked(parsed).state is CheckState.DONE
 
 
@@ -372,7 +391,7 @@ def test_the_line_of_a_page_with_nothing_shown_stands_before_the_next_page() -> 
 
 
 @pytest.mark.usefixtures("asking")
-def test_several_unsure_parts_of_a_long_page_are_named_in_one_finding() -> None:
+def test_past_the_bound_parts_have_their_lines_and_the_page_one_above() -> None:
     engine = Engine(
         [given(f"w{n}", 0.1) for n in range(11)]
         + [given("a sound line of print " * 3, 0.99) for _ in range(5)]
@@ -381,12 +400,16 @@ def test_several_unsure_parts_of_a_long_page_are_named_in_one_finding() -> None:
     parsed = parse(engine)
 
     assert parsed.result is not None
-    [finding] = parsed.findings
-    assert finding.rule == "several_unsure"
+    assert [finding.rule for finding in parsed.findings] == [
+        "several_unsure",
+        *["unsure_part"] * 10,
+    ]
+    markdown = parsed.result.markdown
     line = "[Page 1: several of its parts may be read wrongly]"
-    assert parsed.result.markdown.startswith(f"{line}\n\nw0\n\nw1\n\n")
-    assert re.findall(UNSURE_PAGE_LINE, parsed.result.markdown, re.MULTILINE) == ["1"]
-    assert "[Print " not in parsed.result.markdown
+    assert markdown.startswith(f"{line}\n\nw0\n\n[Print p1-1 on page 1: ")
+    assert re.findall(UNSURE_PAGE_LINE, markdown, re.MULTILINE) == ["1"]
+    assert len(re.findall(UNSURE_LINE, markdown, re.MULTILINE)) == 10
+    assert "p1-11 on page" not in markdown
 
 
 @pytest.mark.usefixtures("asking")
@@ -401,15 +424,6 @@ def test_both_checks_of_a_reading_stand_side_by_side() -> None:
 
 
 HINDI = "\u0915\u0941\u0932"
-
-
-@pytest.mark.usefixtures("asking")
-def test_a_short_part_in_another_script_than_the_named_one_is_marked() -> None:
-    parsed = parse(Engine([given(HINDI, 0.99)]), language="bengali")
-
-    assert [(one.check, one.element) for one in parsed.findings] == [
-        ("unsure_reading", "p1-1")
-    ]
 
 
 @pytest.mark.usefixtures("asking")

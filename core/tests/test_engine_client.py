@@ -1553,3 +1553,93 @@ async def test_an_answer_broken_elsewhere_is_still_an_error(body: bytes) -> None
     async with answering(httpx.Response(200, content=body)) as client:
         with pytest.raises(MalformedResponseError):
             await read_page(client)
+
+
+REFUSAL = {"error": {"message": "no"}}
+
+
+async def test_a_refused_optional_field_is_left_out_and_said() -> None:
+    engine = ScriptedEngine(httpx.Response(400, json=REFUSAL), ok())
+
+    async with client_for(engine, FakeTime()) as client:
+        completion = await client.complete(
+            PNG, media_type="image/png", prompt="Read.", optional={"logprobs": True}
+        )
+
+    assert (completion.attempts, completion.refused) == (2, True)
+
+
+async def test_a_refusal_followed_by_a_retry_is_not_said() -> None:
+    engine = ScriptedEngine(httpx.Response(500, json=REFUSAL), error(503), ok())
+
+    async with client_for(engine, FakeTime()) as client:
+        completion = await client.complete(
+            PNG, media_type="image/png", prompt="Read.", optional={"logprobs": True}
+        )
+
+    assert (completion.attempts, completion.refused) == (3, False)
+
+
+async def test_leaving_a_field_out_is_one_of_the_attempts() -> None:
+    engine = ScriptedEngine(error(503), httpx.Response(400, json=REFUSAL))
+
+    async with client_for(
+        engine, FakeTime(), retry=RetryPolicy(max_attempts=2)
+    ) as client:
+        with pytest.raises(EngineRejectedError) as raised:
+            await client.complete(
+                PNG,
+                media_type="image/png",
+                prompt="Read.",
+                optional={"logprobs": True},
+            )
+
+    assert (raised.value.attempts, raised.value.status) == (2, 400)
+
+
+async def test_leaving_a_field_out_has_no_time_of_its_own() -> None:
+    statuses = [400, 200]
+
+    async def engine(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.4)
+        return httpx.Response(statuses.pop(0), json=chat_completion())
+
+    async with EngineClient(
+        "http://engine:8000",
+        "test/recogniser",
+        timeouts=Timeouts(overall=0.6),
+        transport=httpx.MockTransport(engine),
+    ) as client:
+        with pytest.raises(EngineTimeoutError) as raised:
+            await client.complete(
+                PNG,
+                media_type="image/png",
+                prompt="Read.",
+                optional={"logprobs": True},
+            )
+
+    assert raised.value.attempts == 2
+
+
+async def test_an_optional_field_cannot_replace_what_the_client_sends() -> None:
+    async with answering(ok()) as client:
+        with pytest.raises(ValueError, match="stream"):
+            await client.complete(
+                PNG, media_type="image/png", prompt="Read.", optional={"stream": True}
+            )
+
+
+@pytest.mark.parametrize(
+    "given",
+    [b"9" * 5_000, b"1e999999", b"nul", b"NaN", b'{"content" 1,}', b"\xff"],
+)
+async def test_anything_odd_in_their_place_loses_only_the_probabilities(
+    given: bytes,
+) -> None:
+    body = json.dumps(chat_completion()).encode()
+    body = body.replace(b'"finish_reason"', b'"logprobs": %b, "finish_reason"' % given)
+
+    async with answering(httpx.Response(200, content=body)) as client:
+        completion = await read_page(client)
+
+    assert (completion.text, completion.certainty) == ("Total due: 42 EUR", None)
