@@ -141,7 +141,7 @@ def _on_the_page() -> dict[str, Any]:
     page = (ROOT / "docs" / "langchain.md").read_text(encoding="utf-8")
     blocks = re.findall(r"^```python\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
     names: dict[str, Any] = {}
-    for one in ("perhaps_milvus", "has_table_milvus"):
+    for one in ("\nperhaps_milvus", "has_table_milvus", "\nperhaps_invoices_milvus"):
         [block] = [b for b in blocks if one in b]
         exec(block, names)  # noqa: S102 - our own page
     assert (names["start"], names["end"]) == (START, END)
@@ -154,6 +154,14 @@ BY_COUNT = {
     "chroma": "has_table",
     "milvus": "has_table_milvus",
     "qdrant": "has_table_qdrant",
+}
+
+# And of the two for the invoices.
+BY_KIND = {
+    "faiss": ("invoices", "perhaps_invoices"),
+    "chroma": ("invoices", "perhaps_invoices"),
+    "milvus": ("invoices_milvus", "perhaps_invoices_milvus"),
+    "qdrant": ("invoices_qdrant", "perhaps_invoices_qdrant"),
 }
 
 # The names on the page of the two filters of each store.
@@ -370,3 +378,25 @@ def test_the_documented_filters_of_the_store_in_memory(
     perhaps -= without_ids
     _check_the_groups(dated, "document_", fits, perhaps)
     _check_the_documents(dated, fits, perhaps)
+
+
+@IN_STORES
+@pytest.mark.parametrize("store", BY_KIND)
+def test_the_documented_filters_find_what_is_an_invoice_and_what_may_be(
+    store: str,
+) -> None:
+    kinds = ("letter", "invoice", "not_known", "statement")
+    given = [p for kind in kinds for p in _dated("page", kind, "One.", "Two.")]
+    given.append(_unread("page"))
+    for piece in given:
+        kind = str(piece.metadata["source"]).removesuffix(".pdf")
+        piece.metadata["document_kind"] = kind if kind in kinds else "not_known"
+    names = _on_the_page()
+
+    found = _found(store, given, *(names[name] for name in BY_KIND[store]))
+
+    assert found == [
+        {p.id for p in given if p.metadata["document_kind"] == wanted}
+        for wanted in ("invoice", "not_known")
+    ]
+    assert [len(group) for group in found] == [2, 3]
