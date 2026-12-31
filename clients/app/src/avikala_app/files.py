@@ -515,10 +515,19 @@ def _unchecked(taken: Taken, *, as_read: bool) -> list[Line]:
         Line(kind="could_not_be_judged", text=text)
         for check in taken.asked.checks
         for text in (
-            _missed(check, changed=changed_by_hand) if check.state != "done" else "",
+            _missed(check, changed=changed_by_hand)
+            if check.state != "done" and not check.quiet
+            else "",
             _gathered(check),
         )
         if text
+    ]
+    # One that was never asked is no failure, and is said quietly, as the screen
+    # says it.
+    made += [
+        Line(kind="none", text=f"Not checked: {_lower(check.name)}.")
+        for check in taken.asked.checks
+        if check.quiet
     ]
     if as_read or not taken.values:
         return made
@@ -1439,7 +1448,7 @@ def _checks_sheet(taken: Taken, *, changed: bool) -> ExtraSheet:
     rows = [
         (
             _shown(_UNCOUNTED if changed and _counted(check) else check.name),
-            _STATES[check.state],
+            "Not checked" if check.quiet else _STATES[check.state],
             _shown(
                 _NO_TOTAL_AS_READ
                 if changed and check.id == "totals"
