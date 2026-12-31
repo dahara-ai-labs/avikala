@@ -1272,9 +1272,10 @@ def test_the_details_of_an_invoice_are_not_said_to_be_left_unsummed(
         ["१,२०,०००", "१२,०००"],  # noqa: RUF001
         ["৫০০/=", "৪৫০/="],
         ["500/-", "450/="],
-        # Four figures with two decimals, beside one that is no code.
-        ["1250.00", "8471.30"],
-        ["8471.30", "1,250.50"],
+        # Many invoices write them with no comma.
+        ["1234.50", "2499.99"],
+        ["১২৩৪.৫০", "২৪৯৯.৯৯"],
+        ["8471.30", "9983.11"],
     ],
 )
 def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(
@@ -1286,14 +1287,70 @@ def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(
     assert [one.id for one in document.checks] == ["reading", "tables", "totals"]
 
 
-@pytest.mark.parametrize(
-    "codes",
-    [("8471.30", "9983.11"), ("8471.30.10", "9983.11"), ("৮৪৭১.৩০", "৯৯৮৩.১১")],
-)
-def test_a_column_of_dotted_codes_is_not_taken_for_amounts(
-    tmp_path: Path, codes: tuple[str, str]
-) -> None:
-    rows = [("Laptop", codes[0]), ("Service", codes[1])]
-    document = _beside_a_summed_table(tmp_path, rows)
+_CODES = ("8471.30", "9983.11")
 
-    assert [one.id for one in document.checks] == ["reading", "tables"]
+
+def _is_said_unsummed(tmp_path: Path, *rows: Sequence[str]) -> bool:
+    """Whether a table of these rows, beside a summed one, is said to be left."""
+    summed = _table(*_GOODS, ("Total", "36.50"))
+    other = _table(*rows) | {"id": "p1-9", "reading_order": 1009}
+    checks = [one.id for one in _findings(tmp_path, other, summed)[0].checks]
+    assert checks[:2] == ["reading", "tables"]
+    return "totals" in checks
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["HSN", "SAC", "HS Code", "HSN/SAC", "HSN / SAC Code", "HSN No.", "SAC No", "Code",
+     "Item Code", "Item No.", "H.S.N.", "Tariff", "Tariff Heading", "कोड", "কোড",
+     "एचएसएन", "एचएसएन कोड", "এইচএসএন", "এইচএসএন/কোড নং"],
+)  # fmt: skip
+def test_a_column_that_its_heading_calls_codes_holds_no_amounts(
+    tmp_path: Path, heading: str
+) -> None:
+    rows = [("Item", heading), ("Laptop", _CODES[0]), ("Service", _CODES[1])]
+
+    assert not _is_said_unsummed(tmp_path, *rows)
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["Value", "Item", "HSN / Amount", "Code / Rate", "Amount (SAC)", "No.", "কোড ও টাকা"],
+)
+def test_a_heading_that_says_more_than_codes_leaves_the_amounts(
+    tmp_path: Path, heading: str
+) -> None:
+    rows = [("Item", heading), ("Laptop", _CODES[0]), ("Service", _CODES[1])]
+
+    assert _is_said_unsummed(tmp_path, *rows)
+
+
+@pytest.mark.parametrize("codes_first", [True, False])
+@pytest.mark.parametrize(("amounts", "said"), [(("1234.50", "2499.99"), True),
+                                               (("1234.50", ""), False)])  # fmt: skip
+def test_a_column_of_amounts_beside_one_of_codes_is_still_summed_or_said(
+    tmp_path: Path, codes_first: bool, amounts: tuple[str, str], said: bool
+) -> None:
+    columns = [("HSN", *_CODES), ("Amount", *amounts)]
+    if not codes_first:
+        columns.reverse()
+    rows = zip(("Item", "Laptop", "Service"), *columns, strict=True)
+
+    assert _is_said_unsummed(tmp_path, *rows) is said
+
+
+@pytest.mark.parametrize("codes_first", [True, False])
+@pytest.mark.parametrize(
+    ("other", "said"),
+    # An amount beyond doubt beside them shows them to be no amounts.
+    [("₹500", False), ("12,000", False), ("500/-", False), ("12", True), ("x", True)],
+)
+def test_with_no_heading_another_column_of_amounts_shows_which_are_codes(
+    tmp_path: Path, codes_first: bool, other: str, said: bool
+) -> None:
+    columns = [("", *_CODES), ("", other, "")]
+    if not codes_first:
+        columns.reverse()
+    rows = zip(("", "Laptop", "Service"), *columns, strict=True)
+
+    assert _is_said_unsummed(tmp_path, *rows) is said

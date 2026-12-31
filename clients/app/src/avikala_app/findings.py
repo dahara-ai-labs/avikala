@@ -896,26 +896,52 @@ def _holds_figures(table: Table) -> bool:
 
 
 def _holds_amounts(table: Table) -> bool:
-    """Whether a column has two amounts or more. What could be a code of goods is
-    taken for one of them only where another amount stands with it."""
-    amounts: Counter[int] = Counter()
-    codes: Counter[int] = Counter()
-    for column, text in _cells_past_the_first(table):
-        if _is_code(text):
-            codes[column] += 1
-        elif _is_amount(text):
-            amounts[column] += 1
-    return any(found + codes[column] > 1 for column, found in amounts.items())
+    """Whether a column has two amounts or more. Four figures with two more after a
+    dot are a code of goods, and no amount, only in a column of codes."""
+    cells = list(_cells_past_the_first(table))
+    # The columns with an amount that can be nothing else.
+    certain = {column for column, text in cells if _is_amount(text, certainly=True)}
+    found: Counter[int] = Counter()
+    for column, text in cells:
+        if _CODE.fullmatch(text.strip()):
+            # By what heads it; with no heading, by the amounts beside it.
+            heading = _heading(table, column)
+            if _says_codes(heading) if heading else certain - {column}:
+                continue
+        found[column] += _is_amount(text)
+    return any(count > 1 for count in found.values())
 
 
-# Four figures, a dot and two more, as a code of goods is written (8471.30).
-_CODE = re.compile(r"\d{4}\.(\d\d)")
+def _heading(table: Table, column: int) -> str:
+    """What stands over ``column``, in all the rows of headings."""
+    over = (table.at(row, column) for row in range(table.header_rows))
+    return " ".join(cell.text for cell in over if cell is not None).strip()
 
 
-def _is_code(text: str) -> bool:
-    """One that ends in no two zeros, as an amount of round money does."""
-    code = _CODE.fullmatch(text.strip())
-    return code is not None and int(code[1]) != 0
+# Four figures, a dot and two more, as a code of goods is written (8471.30), and as
+# an amount with no comma is.
+_CODE = re.compile(r"\d{4}\.\d\d")
+# The words that head a column of codes of goods or services, and those that may
+# stand beside them.
+_CODE_WORDS = frozenset(
+    ("hs", "hsn", "sac", "code", "codes", "tariff", "कोड", "एचएसएन", "কোড", "এইচএসএন")
+)
+_BESIDE_CODES = frozenset(
+    (
+        *("item", "no", "number", "goods", "services", "of", "head", "heading"),
+        *("नं", "संख्या", "নং", "নম্বর"),
+    )
+)
+_BETWEEN_WORDS = re.compile(r"[\s/\\,:;()\[\]&+|#_-]+")
+
+
+def _says_codes(heading: str) -> bool:
+    """Whether a heading names codes and nothing else: "HSN/SAC", "Item No.", and
+    not "HSN / Amount"."""
+    plain = unicodedata.normalize("NFC", heading).casefold().replace(".", "")
+    words = set(_BETWEEN_WORDS.split(plain)) - {""}
+    named = bool(words & _CODE_WORDS) or {"item", "no"} <= words
+    return named and words <= _CODE_WORDS | _BESIDE_CODES
 
 
 # What is written beside an amount that says it is money, but for a currency sign,
@@ -931,9 +957,10 @@ _DECIMALS = re.compile(r"([.,])\d{1,2}$")
 _GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d\d)+,\d{3}")
 
 
-def _is_amount(text: str) -> bool:
-    """A figure with decimals, one with thousands set apart, or one with a
-    currency sign. Not a percentage, a date or a code."""
+def _is_amount(text: str, *, certainly: bool = False) -> bool:
+    """A figure with decimals, one with thousands set apart, or one with a currency
+    sign. Not a percentage, a date or a code. ``certainly`` leaves out the one that
+    only its decimals show to be an amount."""
     rest, named = _CURRENCY.subn("", _SIDE.sub("", text.strip()))
     signs = {one for one in rest if unicodedata.category(one) == "Sc"}
     rest = "".join(one for one in rest if one not in signs).strip(" ()+-\u2212")
@@ -943,7 +970,9 @@ def _is_amount(text: str) -> bool:
         return True
     # Decimals, and not one of several parts, as the year of a date is.
     decimals = _DECIMALS.search(rest)
-    return decimals is not None and decimals[1] not in rest[: decimals.start()]
+    if certainly or decimals is None:
+        return False
+    return decimals[1] not in rest[: decimals.start()]
 
 
 # What is said where no sums could be checked for want of a recognised total.
