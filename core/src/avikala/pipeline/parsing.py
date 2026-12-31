@@ -497,12 +497,17 @@ class Pipeline:
         # After the weights are loaded, so that nothing is left open if they are
         # not there.
         self._client: EngineClient | None = None
+        self._asks_probabilities = False  # Of a recogniser of the caller's.
         # The labels of the pictures the profile does not send, where its
         # recogniser is the reader, and whether the setting sends them all the same.
         self._pictures: frozenset[str] = frozenset()
         self._send_pictures = config.recognition.read_pictures
         if recogniser is None:
             profile = load_profile(config.recognition.profile)
+            if not config.recognition.mark_unsure:
+                profile = profile.model_copy(update={"token_probabilities": False})
+            # Whether the check of an unsure reading is run.
+            self._asks_probabilities = profile.token_probabilities
             mappings = config.layout.label_mappings
             self._pictures = frozenset(
                 label
@@ -528,12 +533,9 @@ class Pipeline:
                 max_tokens=config.recognition.max_tokens,
             )
         self._recogniser = recogniser
-        profile = load_profile(config.recognition.profile)
         # The sizes a picture is taken at, by which it is told whether the
         # headings set above a table would shrink its writing too much.
-        self._geometry = profile.geometry
-        # Whether the check of an unsure reading is run.
-        self._asks_probabilities = profile.token_probabilities
+        self._geometry = load_profile(config.recognition.profile).geometry
         self._configuration = described(config)
         self._package_version = version("avikala")
         # Recognition requests in flight, over every parse of this pipeline.

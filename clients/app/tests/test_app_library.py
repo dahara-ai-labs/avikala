@@ -91,6 +91,7 @@ def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
         ("tables", "done"),
         ("totals", "could_not_run"),
         ("lost_column", "done"),
+        ("unsure_reading", "done"),
     ]
     assert "sent_to" not in found
     statuses = [element["status"] for part in elements for element in part]

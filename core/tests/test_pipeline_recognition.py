@@ -203,7 +203,13 @@ KINDS = [
 # special tokens, cannot reach another's requests.
 FIELDS: dict[str, dict[str, object]] = {
     "glm-ocr": {"temperature": 0.0, "max_tokens": 8192},
-    "paddleocr-vl-1.8": {"temperature": 0.0, "max_tokens": 4096},
+    # The default recogniser's asks for the tokens' probabilities too.
+    "paddleocr-vl-1.8": {
+        "temperature": 0.0,
+        "max_tokens": 4096,
+        "logprobs": True,
+        "top_logprobs": 1,
+    },
     "qwen3.5-4b": {
         "temperature": 0.0,
         "presence_penalty": 0.0,

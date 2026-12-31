@@ -135,8 +135,8 @@ class RecogniserProfile(ConfigModel):
 
     token_probabilities: bool = False
     """Whether a request asks for the probability of each token of the answer,
-    by which a part the recogniser was unsure of is told (``unsure_check``). No
-    shipped profile does."""
+    by which a part the recogniser was unsure of is told (``unsure_check``). The
+    default recogniser's profile alone does: the rule was confirmed for it."""
 
     reads_whole_pages: bool = True
     """Whether the recogniser has a prompt for a whole page, as a single-stage

@@ -31,6 +31,7 @@ from avikala_bench.omnidocbench_scorer import Answer as ScorerAnswer
 from avikala_bench.omnidocbench_scorer import Scored
 from avikala_bench.pages import Page, RunDirectory
 from avikala_bench.results import FormulaRenders, RenderCounts, ResultFile
+from avikala_bench.runs import pipeline_configuration
 from avikala_bench.scorer_environment import ScoringError
 from conftest import SCHEMA_PATH
 from engine_server_support import Answer, Asked, engine_server, reads
@@ -1049,3 +1050,17 @@ def test_a_wrong_argument_of_the_command_is_refused(arguments: list[str]) -> Non
         cli.main(["omnidocbench", "--engine", "engine.json", *arguments])
 
     assert stopped.value.code == 2
+
+
+def test_a_benchmark_asks_for_no_token_probabilities_and_marks_nothing() -> None:
+    # The default recogniser's profile asks for them: a mark in the Markdown
+    # would be scored as text of the page.
+    environ = {
+        "AVIKALA_ENGINE_URL": "http://engine:8000",
+        "AVIKALA_MODEL": "test/recogniser",
+        "AVIKALA_PROFILE": "paddleocr-vl-1.8",
+    }
+
+    config, _ = pipeline_configuration(environ)
+
+    assert not config.recognition.mark_unsure

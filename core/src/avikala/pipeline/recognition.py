@@ -175,6 +175,11 @@ class RecognitionConfig(ConfigModel):
     """Whether to send the pictures the profile does not (``unread_labels``). It
     does nothing for a profile that sends them all."""
 
+    mark_unsure: bool = True
+    """Whether a part the recogniser was unsure of is marked, where its profile
+    asks the engine for token probabilities. ``False`` asks for none and runs no
+    such check, so that requests, result and Markdown are as without it."""
+
     @field_validator("profile")
     @classmethod
     def _profile_loads(cls, name: str) -> str:
