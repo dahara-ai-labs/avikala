@@ -33,7 +33,7 @@ import weakref
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cached_property
 from itertools import pairwise
@@ -235,6 +235,26 @@ class Details(_Model):
         return {one: frozenset(rows.get(one, ())) for one in self.passed_over}
 
     @cached_property
+    def by_row(self) -> dict[str, dict[int, tuple[Detail, ...]]]:
+        """``by_element``, by the row of each, what is in none with row 1."""
+        found: dict[str, dict[int, tuple[Detail, ...]]] = {}
+        for element, details in self.by_element.items():
+            rows: defaultdict[int, list[Detail]] = defaultdict(list)
+            for detail in details:
+                rows[detail.row or 1].append(detail)
+            found[element] = {row: tuple(held) for row, held in rows.items()}
+        return found
+
+    @cached_property
+    def born_rows(self) -> dict[str, frozenset[int]]:
+        """Of each element, the rows where a birth date was left out."""
+        found: defaultdict[str, set[int]] = defaultdict(set)
+        for left in self.left_out:
+            if left.kind == "birth_date":
+                found[left.element].update(left.rows or (1,))
+        return {element: frozenset(rows) for element, rows in found.items()}
+
+    @cached_property
     def left_by_element(self) -> dict[str, tuple[LeftOut, ...]]:
         found: defaultdict[str, list[LeftOut]] = defaultdict(list)
         for left in self.left_out:
@@ -361,6 +381,29 @@ def _lacks_text(element: Element) -> bool:
     return _came_without_text(element) and not _is_picture(element)
 
 
+# A label is a few words of its own, not a word inside a sentence.
+_LABEL_WORDS = 8
+_BORN_ALONE = re.compile(
+    r"\W*(?:(?:date|year) )?born(?: on)?\W*(?:\([^()]*\)\W*)?", re.IGNORECASE
+)
+_SENTENCE_END = (".", "\u0964", "?", "!")
+
+
+def _birth_label(text: str) -> re.Match[str] | None:
+    """The label of a birth that ``text``, a heading or a cell, is."""
+    if (found := _BIRTH.search(text)) is None:
+        return None
+    words_held = len(text.split())
+    if words_held > _LABEL_WORDS:
+        return None
+    if words_held > 3 and text.rstrip().endswith(_SENTENCE_END):
+        return None
+    # "born" alone is a label; "born by the tenant" is a sentence.
+    if found[0].lower() == "born" and not _BORN_ALONE.fullmatch(text):
+        return None
+    return found
+
+
 def _cell_text(cell: Cell) -> str:
     """A cell's text without what is struck out, and with a raised number apart
     from the figure beside it."""
@@ -440,14 +483,27 @@ class _Ruling:
     number: str | None = None
     """The heading of a number of a kind that is looked for."""
 
-    def heading(self, text: str) -> None:
+    rows: tuple[range, ...] = ()
+    """Of the last headings."""
+
+    def heading(self, text: str, rows: range) -> tuple[range, ...]:
+        """Take a heading in; where it and those before are one label of a birth
+        together, the rows they stand in."""
         # A heading can run over two or three cells: "Date of" and "Birth".
         joined = " ".join((*self.recent, text))
+        before, above = self.recent, self.rows
         self.recent = (*self.recent, text)[-2:]
+        self.rows = (*self.rows, rows)[-2:]
         seen = len(joined) - len(text)
-        born = _BIRTH.search(text)
-        if born is None and (born := _BIRTH.search(joined)) and born.end() <= seen:
-            born = None
+        born = _birth_label(text)
+        split = False
+        if born is not None:
+            split = bool(before) and _is_half(before[-1], text)
+        elif before and _DATE_ALONE.fullmatch(text) and _birth_label(before[-1]):
+            born, split = _birth_label(before[-1]), True
+        elif before and (born := _birth_label(joined)) is not None:
+            split = born.end() > seen
+            born = born if split else None
         if born is not None:
             self.born, self.dated = born[0], True
         elif _RELABELS.search(text):
@@ -456,6 +512,15 @@ class _Ruling:
             self.number = text
         elif (number := ANY_LABEL.search(joined)) and number.end() > seen:
             self.number = joined
+        return (above[-1], rows) if split else ()
+
+
+_DATE_ALONE = re.compile(r"\W*(?:date|तारीख|तिथि|तारिख|তারিখ)\W*", re.IGNORECASE)
+
+
+def _is_half(first: str, then: str) -> bool:
+    """Whether one of two headings is the word "date" of the other's label."""
+    return bool(_DATE_ALONE.fullmatch(first) or _DATE_ALONE.fullmatch(then))
 
 
 def _pass_on(
@@ -463,13 +528,20 @@ def _pass_on(
     text: str,
     rows: defaultdict[int, _Ruling],
     columns: defaultdict[int, _Ruling],
-) -> None:
-    """Give what ``cell`` heads to its rows and columns, if it is a heading."""
-    if text and _is_heading(text):
-        for row in range(cell.row, cell.row + cell.row_span):
-            rows[row].heading(text)
-        for column in range(cell.column, cell.column + cell.column_span):
-            columns[column].heading(text)
+) -> list[tuple[str, range]]:
+    """Give what ``cell`` heads to its rows and columns, if it is a heading; the
+    rows that a label over more than one of them rules, with that label."""
+    if not text or not _is_heading(text):
+        return []
+    held = range(cell.row, cell.row + cell.row_span)
+    for row in held:
+        rows[row].heading(text, held)
+    split: list[tuple[str, range]] = []
+    for column in range(cell.column, cell.column + cell.column_span):
+        ruling = columns[column]
+        for part in ruling.heading(text, held):
+            split.append((ruling.born or text, part))
+    return split
 
 
 def _rulings(
@@ -478,9 +550,47 @@ def _rulings(
     """What the headings of each whole row and column say."""
     rows: defaultdict[int, _Ruling] = defaultdict(_Ruling)
     columns: defaultdict[int, _Ruling] = defaultdict(_Ruling)
+    split: list[tuple[str, range]] = []
     for cell in table.cells:
-        _pass_on(cell, texts[cell.row, cell.column], rows, columns)
+        split += _pass_on(cell, texts[cell.row, cell.column], rows, columns)
+    # "Date of" above "Birth" labels what stands beside either of them.
+    for label, part in split:
+        for row in part:
+            rows[row].born = label
     return rows, columns
+
+
+@dataclass(frozen=True)
+class _Carried:
+    """What the columns of a table hand on to one that goes on without
+    headings."""
+
+    width: int
+    born: dict[int, str]
+    number: dict[int, str]
+
+
+# What a heading of a column holds that gives it something of its own.
+_OWN_HEADING = re.compile(
+    "|".join(re.escape(fold(label)) for label in words.DATE_LABELS), re.IGNORECASE
+)
+
+
+def _carry_into(
+    table: Table,
+    texts: dict[tuple[int, int], str],
+    carried: _Carried | None,
+    columns: defaultdict[int, _Ruling],
+) -> None:
+    if carried is None or table.column_count != carried.width:
+        return
+    for column in {*carried.born, *carried.number}:
+        first = table.at(0, column)
+        text = "" if first is None else texts[first.row, first.column]
+        if _OWN_HEADING.search(text) or _RELABELS.search(text):
+            continue
+        columns[column].born = carried.born.get(column)
+        columns[column].number = carried.number.get(column)
 
 
 def _joined(lines: Sequence[str]) -> list[str]:
@@ -498,7 +608,9 @@ def _joined(lines: Sequence[str]) -> list[str]:
     return joined
 
 
-def _lines_of_table(element: Element, table: Table) -> tuple[list[_Line], bool]:
+def _lines_of_table(
+    element: Element, table: Table, carried: _Carried | None = None
+) -> tuple[list[_Line], bool, _Carried | None]:
     whole = True
     texts: dict[tuple[int, int], str] = {}
     lines_in: dict[tuple[int, int], list[str]] = {}
@@ -515,6 +627,7 @@ def _lines_of_table(element: Element, table: Table) -> tuple[list[_Line], bool]:
     # A label can also stand after its value, or under it: what heads a row or
     # a column anywhere holds where nothing before the value says otherwise.
     late_rows, late_columns = _rulings(table, texts)
+    _carry_into(table, texts, carried, columns)
     for cell in table.cells:
         place = cell.row, cell.column
         over, beside = columns[cell.column], rows[cell.row]
@@ -542,27 +655,55 @@ def _lines_of_table(element: Element, table: Table) -> tuple[list[_Line], bool]:
                 for line in lines_in[place]
             )
         _pass_on(cell, texts[place], rows, columns)
+    born_in: dict[int, str] = {}
+    number_in: dict[int, str] = {}
+    for column in range(table.column_count):
+        over, late = columns[column], late_columns[column]
+        if label := over.born or (None if over.dated else late.born):
+            born_in[column] = label
+        if label := over.number or late.number:
+            number_in[column] = label
     for text in (table.caption, *table.left_out):
         lines, cut = lines_of(text, markup=True)
         whole = whole and not cut
         found.extend(_Line(line, element) for line in lines)
-    return found, whole
+    hands_on = None
+    if born_in or number_in:
+        hands_on = _Carried(table.column_count, born_in, number_in)
+    return found, whole, hands_on
 
 
 _MARKED_UP = frozenset({TextFormat.HTML, TextFormat.MARKDOWN})
 
 
-def _lines(held: ElementTable | None, element: Element) -> tuple[list[_Line], bool]:
-    """The lines of ``element``, and whether that is all of it."""
+def _lines(
+    held: ElementTable | None, element: Element, carried: _Carried | None = None
+) -> tuple[list[_Line], bool, _Carried | None]:
+    """The lines of ``element``, whether that is all of it, and what it hands on
+    to a table after it."""
     if held is not None and held.table is not None:
-        return _lines_of_table(element, held.table)
+        return _lines_of_table(element, held.table, carried)
     if element.type is ElementType.CODE:
         lines, cut = code_lines(element.text or "")
-        return [_Line(line, element) for line in lines], not cut
+        return [_Line(line, element) for line in lines], not cut, None
     markup = element.type is ElementType.TABLE or element.text_format in _MARKED_UP
     lines, cut = lines_of(element.text or "", markup=markup)
     found = [_Line(line, element) for line in _joined(lines)]
-    return (_ruled(found) if markup else found), not cut
+    return (_ruled(found) if markup else found), not cut, None
+
+
+# What may stand between a table and its going on: the furniture of a page, and
+# a short note with no figures.
+_FURNITURE = frozenset(
+    {ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER, ElementType.PAGE_NUMBER}
+)
+
+
+def _keeps_carried(element: Element) -> bool:
+    text = element.text or ""
+    return element.type in _FURNITURE or (
+        len(text) <= 60 and _VALUE_DIGITS.search(text) is None
+    )
 
 
 def _ruled(lines: list[_Line]) -> list[_Line]:
@@ -574,8 +715,9 @@ def _ruled(lines: list[_Line]) -> list[_Line]:
             born = None
         elif born is not None:
             lines[at] = replace(line, born=born)
-        elif (label := _BIRTH.search(line.text)) is not None:
-            born = label[0]
+        else:
+            cells = (_birth_label(cell.strip()) for cell in line.text.split("|"))
+            born = next((label[0] for label in cells if label is not None), None)
     return lines
 
 
@@ -611,22 +753,43 @@ def _check_rows(tables: Mapping[str, ElementTable], ids: set[str], rows: Rows) -
             raise ValueError("a table has no such row")
 
 
-def _read(elements: Sequence[Element], rows: Rows | None = None) -> _Read:
+def _read(
+    elements: Sequence[Element],
+    rows: Rows | None = None,
+    counted: "_Index | None" = None,
+) -> _Read:
     """The lines of the elements that were read, in reading order, of the rows
     that are chosen."""
     ordered = sorted(elements, key=lambda element: element.reading_order)
-    tables = {held.element.id: held for held in tables_in(ordered)}
+    if counted is None:
+        tables = {held.element.id: held for held in tables_in(ordered)}
+    else:  # Counts are asked for piece by piece: each table is read once.
+        tables = {
+            element.id: held
+            for element in ordered
+            if (held := counted.table(element)) is not None
+        }
     rows = rows or {}
     _check_rows(tables, {element.id for element in ordered}, rows)
     found: list[_Line] = []
     unsearched: list[str] = []
     before: tuple[int, str] | None = None
+    carried: _Carried | None = None
     for element in ordered:
         if element.status is ElementStatus.FAILED:
             before = None
             continue
         try:
-            lines, whole = _lines(tables.get(element.id), element)
+            if counted is not None:
+                lines, whole = counted.lines(element, rows.get(element.id))
+            else:
+                lines, whole, hands_on = _lines(
+                    tables.get(element.id), element, carried
+                )
+                if element.id in tables:
+                    carried = hands_on
+                elif not _keeps_carried(element):
+                    carried = None
         except Exception as error:
             # The type alone: a message could quote the document.
             _log.warning("an element could not be read: %s", type(error).__name__)
@@ -634,7 +797,7 @@ def _read(elements: Sequence[Element], rows: Rows | None = None) -> _Read:
             continue
         if not whole:
             unsearched.append(element.id)
-        if element.id in rows:
+        if element.id in rows and counted is None:
             lines = [line for line in lines if _chosen(rows, element.id, line.row)]
         for line in lines:
             if line.row is not None:
@@ -702,7 +865,7 @@ def _label_of(one: _Date, previous_end: int, next_start: int | None) -> None:
         after = line.text[found.end : found.end + 60]
         birth = _BIRTH.search(_END_OF_SENTENCE.split(after, maxsplit=1)[0])
     if birth is None and previous_end == 0:
-        birth = next((m for h in line.above if (m := _BIRTH.search(h))), None)
+        birth = next((m for h in line.above if (m := _birth_label(h))), None)
     label = _DATE_LABEL.search(line.text, start, found.start)
     born = birth[0] if birth is not None else line.born
     # ``Date of Birth: -   Date of issue: …``: the nearer label says what it is.
@@ -768,7 +931,35 @@ def _field_label(text: str) -> str | None:
         return None
     if text.endswith(_SENTENCE_ENDS) and label.end() < len(text) - 2:
         return None
+    if label[0].lower() == "born" and len(text[label.end() :].split()) > 2:
+        return None
     return label[0]
+
+
+def _opens_list(text: str) -> str | None:
+    """The birth label of ``text`` where it stands over a list, as ``Dates of
+    birth`` or ``Date of birth:``."""
+    text = text.strip()
+    if len(text) > 60 or (label := _birth_label(text)) is None:
+        return None
+    return label[0] if len(text[label.end() :].split()) <= 3 else None
+
+
+def _ends_list(line: _Line, ones: Sequence[_Date], bare: int) -> bool:
+    """Whether a list under a label has ended before ``line``: at a heading, at
+    a date or a field of its own, at a paragraph that is no item, or after two
+    lines with no date, ``bare`` being those just before."""
+    if line.row is not None:
+        return False
+    if line.element.type in _HEADED or _RELABELS.search(line.text):
+        return True
+    if any(one.label is not None and not one.birth for one in ones):
+        return True
+    if line.element.type is ElementType.LIST_ITEM:
+        return False
+    if not ones and (bare >= 1 or line.text.rstrip().endswith(":")):
+        return True
+    return len(line.text) > 80 or len(line.text.split()) > 8
 
 
 def _goes_on_from(previous: _Line, one: _Date) -> bool:
@@ -790,8 +981,20 @@ def _reach_birth(lines: Sequence[_Line], held: dict[int, list[_Date]]) -> None:
     of its own. Where it is in doubt, a date is taken for one of a birth."""
     last: tuple[int, _Date] | None = None
     reach, label = -1, ""
+    listed: str | None = None
+    bare = 0  # Lines of the list, just passed, with no date.
     for index, line in enumerate(lines):
         ones = held.get(index, [])
+        if listed is not None:
+            if _ends_list(line, ones, bare):
+                listed = None
+            else:
+                bare = 0 if ones else bare + 1
+                for one in ones:
+                    if not one.birth:
+                        one.birth, one.label = True, listed
+        if not ones and line.row is None and (opened := _opens_list(line.text)):
+            listed, bare = opened, 0
         before = last[1] if last and last[0] == index - 1 else None
         if (
             before is not None
@@ -1386,25 +1589,30 @@ def summarise_dates(
     """
     held = result.elements if elements is None else tuple(elements)
     ids = {element.id for element in held}
-    rows = rows or {}
+    index = _index(result)
+    rows = {one: set(chosen) for one, chosen in (rows or {}).items()}
     if rows:
-        tables = {one.element.id: one for one in tables_in(held)}
+        tables = {
+            element.id: table
+            for element in held
+            if element.id in rows and (table := index.table(element)) is not None
+        }
         _check_rows(tables, ids, rows)
     # Of the whole document every page counts, one with no element too.
     pages = None if elements is None else {element.page for element in held}
-    index = _index(result)
     seen: dict[tuple[str, ...], bool] = {}
     open_dates = any(
         element.status is ElementStatus.FAILED or _lacks_text(element)
         for element in held
     )
     open_dates = open_dates or not found.not_searched.isdisjoint(ids)
-    open_dates = open_dates or any(
-        _chosen(rows, element, row)
-        for element in ids
-        if (passed := found.rows_passed_over.get(element)) is not None
-        for row in passed or (1,)
-    )
+    for marked in (found.rows_passed_over, found.born_rows):
+        open_dates = open_dates or any(
+            element not in rows
+            or any(row in (marked[element] or {1}) for row in rows[element])
+            for element in ids
+            if element in marked
+        )
     # A finding of no row is of the whole table, such as a lost column.
     open_dates = open_dates or any(
         finding.rows is None or any(_chosen(rows, element, r) for r in finding.rows)
@@ -1417,14 +1625,12 @@ def summarise_dates(
         open_dates = open_dates or index.doubted_whole
         open_dates = open_dates or not index.doubted.isdisjoint(pages)
     for element_id in ids:
-        for one in found.left_by_element.get(element_id, ()):
-            open_dates = open_dates or (
-                one.kind == "birth_date"
-                and any(_chosen(rows, element_id, row) for row in one.rows or (1,))
-            )
-        for detail in found.by_element.get(element_id, ()):
-            if not _chosen(rows, element_id, detail.row):
-                continue
+        if element_id in rows:
+            by_row = found.by_row.get(element_id, {})
+            stated = [d for row in rows[element_id] for d in by_row.get(row, ())]
+        else:
+            stated = found.by_element.get(element_id, ())
+        for detail in stated:
             if detail.kind == "birth_date":
                 open_dates = True
             if detail.kind != "date":
@@ -1474,12 +1680,29 @@ class _Page:
     headings: int = 0
     pictures: int = 0
     formulas: int = 0
-    text: str = ""
+    lines: list[str] = field(default_factory=list[str])
+
+
+_SEPARATOR = re.compile(r"\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*\|?")
+
+
+def _without_pipes(line: str) -> str:
+    """A row of a table without the signs that part its cells."""
+    if _SEPARATOR.fullmatch(line):
+        return ""
+    if not (line.startswith("|") or line.endswith("|")):
+        return line
+    return " ".join(cell.strip() for cell in line.split("|") if cell.strip())
+
+
+def _shown_lines(text: str) -> list[str]:
+    """The words of a piece of marked-up text, a line for each of its lines."""
+    lines, _ = lines_of(text, markup=True)
+    return [shown for line in lines if (shown := _without_pipes(line))]
 
 
 def _read_marks(text: str) -> _Page:
     page = _Page()
-    plain: list[str] = []
     at = 0
     for fence in (*_fences(text), (len(text), len(text), len(text))):
         start, inside, end = fence
@@ -1488,10 +1711,10 @@ def _read_marks(text: str) -> _Page:
         page.pictures += len(_IMAGE.findall(outside))
         page.formulas += len(_DISPLAYED.findall(outside))
         outside = _LINK.sub(r"\1", _IMAGE.sub("", _HEADING_MARK.sub("", outside)))
-        plain.append(_EMPHASIS.sub("", _DISPLAYED.sub(r"\1", outside)))
-        plain.append(text[inside:end])  # Code as it stands.
+        outside = _EMPHASIS.sub("", _DISPLAYED.sub(r"\1", outside))
+        page.lines += _shown_lines(outside)
+        page.lines += code_lines(text[inside:end])[0]  # Code as it stands.
         at = end if end == len(text) else text.find("\n", end) + 1 or len(text)
-    page.text = "\n".join(plain)
     return page
 
 
@@ -1547,6 +1770,10 @@ def _percent(share: float) -> int:
     return min(max(round(100 * share), 1), 99)
 
 
+_ElementLines = tuple[list[_Line], dict[int, list[_Line]], bool]
+"""The lines of an element, those of each row, and whether that is all."""
+
+
 @dataclass
 class _Index:
     """What is asked of a result for every piece of it, gathered once."""
@@ -1564,6 +1791,56 @@ class _Index:
     """The pages that a check doubts as a whole."""
     doubted_whole: bool
     """Whether a check doubts the whole document."""
+
+    own: frozenset[int]
+    """The ``id`` of each element of the result: only these are kept, so that
+    copies that a caller makes do not pile up."""
+
+    read_tables: dict[int, tuple[Element, ElementTable | None]] = field(
+        default_factory=dict[int, "tuple[Element, ElementTable | None]"]
+    )
+    read_lines: dict[int, tuple[Element, "_ElementLines"]] = field(
+        default_factory=dict[int, "tuple[Element, _ElementLines]"]
+    )
+
+    def table(self, element: Element) -> ElementTable | None:
+        """``tables_in`` of ``element`` alone, read once."""
+        held = self.read_tables.get(id(element))
+        if held is None or held[0] is not element:
+            held = element, next(iter(tables_in([element])), None)
+            if id(element) in self.own:
+                self.read_tables[id(element)] = held
+        return held[1]
+
+    def lines(
+        self, element: Element, chosen: Collection[int] | None
+    ) -> tuple[list[_Line], bool]:
+        """The lines of ``element`` that count, of the rows chosen, read once."""
+        held = self.read_lines.get(id(element))
+        if held is None or held[0] is not element:
+            held = element, self._read_once(element)
+            if id(element) in self.own:
+                self.read_lines[id(element)] = held
+        every, rows, whole = held[1]
+        if chosen is None:
+            return every, whole
+        return [
+            line for row in sorted(set(chosen)) for line in rows.get(row, ())
+        ], whole
+
+    def _read_once(self, element: Element) -> "_ElementLines":
+        table = self.table(element)
+        lines, whole, _ = _lines(table, element)
+        if element.text_format in _MARKED_UP and (table is None or table.table is None):
+            if element.text_format is TextFormat.MARKDOWN:
+                shown = _read_marks(element.text or "").lines
+            else:
+                shown = _shown_lines(element.text or "")
+            lines = [_Line(line, element) for line in shown]
+        rows: defaultdict[int, list[_Line]] = defaultdict(list)
+        for line in lines:
+            rows[line.row or 1].append(line)
+        return lines, dict(rows), whole
 
 
 _INDEXES: dict[int, _Index] = {}
@@ -1593,6 +1870,7 @@ def _index(result: Result) -> _Index:
                 if one.element is None and one.page is not None
             ),
             any(one.element is None and one.page is None for one in doubting),
+            frozenset(map(id, result.elements)),
         )
         _INDEXES[key] = held
     return held
@@ -1650,15 +1928,7 @@ def count_contents(
         if element.text_format is TextFormat.MARKDOWN
         and element.status is not ElementStatus.FAILED
     }
-    read = _read(
-        [
-            element.model_copy(update={"text": marked[element.id].text})
-            if element.id in marked
-            else element
-            for element in held
-        ],
-        rows,
-    )
+    read = _read(held, rows, _index(result))
     letters = _letters(read.lines)
     main, scripts = _script(letters)
     charts = sum(map(_is_chart, held))

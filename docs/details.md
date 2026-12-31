@@ -115,7 +115,7 @@ An Aadhaar number and a card number are only ever given by their last four digit
 
 **A labelled birth date** is one that a label of a birth is beside, however its letters are divided (`D.O.B`, `D/O/B`). The label also covers the dates listed with its date (`Born 3-5 March 1990`, `12/03/1990 or 13/03/1990`), and, where no date stands beside it, the next date without a label of its own within three lines, cells or parts. Where it is in doubt, such a date is taken for one of a birth, left out and counted.
 
-In a table such a label rules its whole column and its whole row, as far as the table goes: under a title, over two or three rows of headings, and after or under its values where nothing before them says otherwise. A heading of another kind of date, such as `Date of Joining`, takes a column or a row over. A label of an Aadhaar, card or PAN number reaches as far.
+In a table such a label rules its whole column and its whole row, as far as the table goes: under a title, over two or three rows of headings, and after or under its values where nothing before them says otherwise. A heading of another kind of date, such as `Date of Joining`, takes a column or a row over. A label of an Aadhaar, card or PAN number reaches as far. A table without headings that comes right after one with such a column, with as many columns, carries the column on. Under a label such as `Dates of birth` the whole list is of births, up to the next heading or paragraph. A label is a few words of its own: a sentence that says `born` labels nothing.
 
 **This does not make a document safe to share.**
 
