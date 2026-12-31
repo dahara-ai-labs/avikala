@@ -58,7 +58,11 @@ from avikala.pipeline.details_text import (
     lines_of,
     searchable,
 )
-from avikala.pipeline.figure_lines import COLUMN_CHECK, LANGUAGE_CHECK
+from avikala.pipeline.figure_lines import (
+    COLUMN_CHECK,
+    LANGUAGE_CHECK,
+    UNSURE_CHECK,
+)
 from avikala.pipeline.page_area import covered_share
 from avikala.pipeline.scripts import letters_by_script
 from avikala.pipeline.table_grid import Cell, Table
@@ -113,7 +117,7 @@ _TEXT_KINDS = (
 _PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 # The checks whose finding says that something of a part may not have been read.
-_DOUBTING = frozenset({COLUMN_CHECK, LANGUAGE_CHECK})
+_DOUBTING = frozenset({COLUMN_CHECK, LANGUAGE_CHECK, UNSURE_CHECK})
 
 _HEADED = frozenset({ElementType.TITLE, ElementType.SECTION_HEADING})
 

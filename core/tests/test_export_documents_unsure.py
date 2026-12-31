@@ -131,3 +131,27 @@ def test_a_note_says_it_in_its_marker() -> None:
         said = "[Footnote, page 1: may be read wrongly] A footnote"
         assert said in " ".join(lines)
         assert PART not in lines
+
+
+def test_the_lines_of_the_whole_document_stand_in_one_box() -> None:
+    result = result_of(
+        element("first", element_id="p1-1"),
+        findings=[
+            {
+                "check": "language_script",
+                "rule": "latin_only",
+                "kind": "doubtful",
+                "reason": "r",
+            },
+            unsure(page=None),
+        ],
+        checks=[*CHECKS, {"id": "language_script", "state": "done"}],
+    )
+
+    page = to_html(result, notes=["What the file says of itself."]).decode()
+
+    assert page.count('<div class="top">') == 1
+    box = page[page.index('<div class="top">') :]
+    box = box[: box.index("</div>")]
+    assert "Latin letters" in box
+    assert "not sure of much of this document" in box

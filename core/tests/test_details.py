@@ -376,7 +376,7 @@ def test_the_range_is_open_where_a_date_may_be_missing(blocks: list[str]) -> Non
     assert summarise_dates(result, find_details(result)).dates_open == 1
 
 
-@pytest.mark.parametrize("check", ["lost_column", "language_script"])
+@pytest.mark.parametrize("check", ["lost_column", "language_script", "unsure_reading"])
 def test_a_doubted_part_leaves_the_range_open(check: str) -> None:
     result = result_of(["On 25/03/2026.", "and"])
     doubted = Result.model_validate(
@@ -415,7 +415,7 @@ def test_a_chart_that_was_not_read_is_counted_and_leaves_the_range_closed() -> N
     )
 
 
-@pytest.mark.parametrize("check", ["lost_column", "language_script"])
+@pytest.mark.parametrize("check", ["lost_column", "language_script", "unsure_reading"])
 def test_a_doubt_about_a_page_with_no_part_opens_the_whole_range(check: str) -> None:
     result = result_of("On 25/03/2026.", [])
     doubted = Result.model_validate(
@@ -437,6 +437,40 @@ def test_a_doubt_about_a_page_with_no_part_opens_the_whole_range(check: str) -> 
 
     assert summarise_dates(doubted, found).dates_open == 1
     assert summarise_dates(doubted, found, doubted.elements).dates_open == 0
+
+
+@pytest.mark.parametrize(
+    "of",
+    [
+        {"rule": "unsure_part", "page": 1, "element": "p1-1"},
+        {"rule": "several_unsure", "page": 1},
+        {"rule": "mostly_unsure", "page": 1},
+        {"rule": "mostly_unsure"},
+    ],
+    ids=["a-part", "several-parts", "a-page", "the-document"],
+)
+def test_an_unsure_reading_opens_the_range(of: dict[str, object]) -> None:
+    result = result_of(["On 25/03/2026.", "and"])
+    doubted = Result.model_validate(
+        result.model_dump(mode="json")
+        | {
+            "findings": [
+                {
+                    "check": "unsure_reading",
+                    "kind": "doubtful",
+                    "reason": "doubted",
+                    **of,
+                }
+            ]
+        },
+        strict=False,
+    )
+    found = find_details(doubted)
+
+    assert summarise_dates(doubted, found).dates_open == 1
+    looked = {one.kind: one for one in found.looked_for}
+    assert looked["date"].state == "incomplete"
+    assert looked["date"].why == "a check doubts the reading of 1 place"
 
 
 def test_a_birth_date_that_was_asked_for_stays_out_of_the_facts() -> None:

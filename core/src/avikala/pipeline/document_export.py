@@ -389,11 +389,12 @@ class _Document:
     ) -> Iterator[Block]:
         for note in notes:
             yield Line(said(note), "top")
+        # Of the whole document, so above it all and in the one box.
         if self._latin:
-            yield Line(LATIN_LINE)  # Of the whole document, so above it all.
+            yield Line(LATIN_LINE, "top")
+        yield from self._said_under("", "top")
         if self._unsure_document:
             yield Line(UNSURE_DOCUMENT_SAID, "top")
-        yield from self._said_under("")
         elements = tuple(elements)
         shown = shown_elements(elements)
         self._beside = _beside(shown)
@@ -447,9 +448,9 @@ class _Document:
             if not elements or number in given:
                 yield Line(said_of_page)
 
-    def _said_under(self, key: str) -> Iterator[Block]:
+    def _said_under(self, key: str, kind: str = "line") -> Iterator[Block]:
         for line in self._after.get(key, ()):
-            yield Line(said(line))
+            yield Line(said(line), kind)
 
     def _element(
         self, element: Element, shown: Sequence[Element], place: int

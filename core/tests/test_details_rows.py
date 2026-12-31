@@ -115,3 +115,26 @@ def test_what_was_not_taken_in_a_caption_opens_row_1_alone() -> None:
     )
 
     assert [piece(result, [row])[1].dates_open for row in (1, 2)] == [1, 0]
+
+
+def test_a_table_read_unsurely_leaves_every_piece_of_it_open() -> None:
+    result = table_result()
+    doubted = Result.model_validate(
+        result.model_dump(mode="json")
+        | {
+            "findings": [
+                {
+                    "check": "unsure_reading",
+                    "rule": "unsure_part",
+                    "kind": "doubtful",
+                    "page": 1,
+                    "element": "p1-1",
+                    "reason": "doubted",
+                }
+            ]
+        },
+        strict=False,
+    )
+
+    for rows in ([1, 2], [3, 4]):
+        assert piece(doubted, rows)[1].dates_open == 1
