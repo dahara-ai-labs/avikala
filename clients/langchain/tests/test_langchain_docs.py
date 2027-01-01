@@ -164,8 +164,8 @@ def _slugs(path: Path) -> set[str]:
 @pytest.mark.parametrize("path", [PAGE, README], ids=lambda path: path.name)
 def test_a_link_into_the_repository_is_to_what_is_there(path: Path) -> None:
     links = re.findall(
-        r"https://(?:github\.com/daharalabs/avikala/(?:blob|tree)"
-        r"|raw\.githubusercontent\.com/daharalabs/avikala)/main/"
+        r"https://(?:github\.com/dahara-ai-labs/avikala/(?:blob|tree)"
+        r"|raw\.githubusercontent\.com/dahara-ai-labs/avikala)/main/"
         r"([^)#\s]*)(?:#([^)\s]+))?",
         path.read_text(encoding="utf-8"),
     )

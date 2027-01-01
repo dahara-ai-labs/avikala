@@ -25,7 +25,7 @@ command = "avikala"
 mcp_command = "avikala-mcp"
 package = "avikala"
 env_prefix = "AVIKALA"
-repository = "daharalabs/avikala"
+repository = "dahara-ai-labs/avikala"
 
 # One entry per milestone in plans/02-milestones.md, which gives the names.
 # status: "done", "current" or "planned". "done" needs a tagged release

@@ -4,7 +4,7 @@
 # builds it strictly, and `just docs-serve` previews it.
 site_name: Avikala
 site_description: Documents into Markdown and structured elements with small open-weight models.
-site_url: https://daharalabs.github.io/avikala/
+site_url: https://dahara-ai-labs.github.io/avikala/
 # No repo_url: for it, Material fetches the repository's stars from
 # api.github.com, and the site loads nothing from another host (D31).
 copyright: Apache License 2.0

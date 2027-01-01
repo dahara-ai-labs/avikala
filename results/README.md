@@ -68,7 +68,7 @@ A result file is public, so nothing in it, or in a log, says whose machine the r
 
 ## Cold-start files
 
-A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`avikala_modal.cold_start`](../targets/modal/src/avikala_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. Those committed are of the four engines, from milestone 4 and [issue #244](https://github.com/daharalabs/avikala/issues/244), and of the Modal target, end to end, from milestone 6 ([what it did there](../docs/modal.md#what-the-modal-target-did-on-modal)).
+A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`avikala_modal.cold_start`](../targets/modal/src/avikala_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. Those committed are of the four engines, from milestone 4 and [issue #244](https://github.com/dahara-ai-labs/avikala/issues/244), and of the Modal target, end to end, from milestone 6 ([what it did there](../docs/modal.md#what-the-modal-target-did-on-modal)).
 
 ```
 results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of its first point

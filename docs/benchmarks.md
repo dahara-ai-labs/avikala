@@ -1,8 +1,8 @@
 # Benchmarks
 
-This project measures quality on two public **benchmarks**, OmniDocBench and olmOCR-bench, each with its official scorer. The [milestone 5 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-05-evaluation-harness.md) sets out what will be measured and how.
+This project measures quality on two public **benchmarks**, OmniDocBench and olmOCR-bench, each with its official scorer. The [milestone 5 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-05-evaluation-harness.md) sets out what will be measured and how.
 
-Every score, speed and cost of ours on this page comes from a **result file** under [`results/`](https://github.com/daharalabs/avikala/blob/main/results/README.md), which records one **run**: what ran, on what, the commands and what was measured. The exception is the published reference figures, which are other people's: the generator keeps each with its source, and the page labels it as published. The part below between the two `gen:results` comments is generated from those files by `just bench-chart`; `just readme-check`, which CI runs, fails when it differs from them.
+Every score, speed and cost of ours on this page comes from a **result file** under [`results/`](https://github.com/dahara-ai-labs/avikala/blob/main/results/README.md), which records one **run**: what ran, on what, the commands and what was measured. The exception is the published reference figures, which are other people's: the generator keeps each with its source, and the page labels it as published. The part below between the two `gen:results` comments is generated from those files by `just bench-chart`; `just readme-check`, which CI runs, fails when it differs from them.
 
 ## Reading the chart
 
@@ -43,7 +43,7 @@ So its pages, its ground truth and anything that holds their text, the predictio
 
 > This dataset is licensed under ODC-BY-1.0. It is intended for research and educational use in accordance with AI2's [Responsible Use Guidelines](https://allenai.org/responsible-use).
 
-The licence asks that what is published from the database says where it came from; [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE) credits it.
+The licence asks that what is published from the database says where it came from; [`NOTICE`](https://github.com/dahara-ai-labs/avikala/blob/main/NOTICE) credits it.
 
 ### Fetching
 
@@ -54,13 +54,13 @@ just bench-fetch olmocrbench
 
 Each runs `avikala-bench fetch <benchmark>`, which prints the directory it writes to, `~/.cache/avikala/benchmarks/<benchmark>/<revision>/`, and writes nothing into the repository.
 
-Every file has its size and SHA-256 in a committed manifest, in [`benchmarks/src/avikala_bench/manifests/`](https://github.com/daharalabs/avikala/tree/main/benchmarks/src/avikala_bench/manifests/). A file is downloaded over verified TLS from a URL that names the revision's commit (a redirect is followed only to the same host, `huggingface.co` or a host under `hf.co`), written under a temporary name, and renamed only once its size and SHA-256 are right. A file that is already there is hashed again, not trusted: if it is right it is kept, and if not it is fetched anew. A fetch that stops partway can be run again, and keeps the files it has.
+Every file has its size and SHA-256 in a committed manifest, in [`benchmarks/src/avikala_bench/manifests/`](https://github.com/dahara-ai-labs/avikala/tree/main/benchmarks/src/avikala_bench/manifests/). A file is downloaded over verified TLS from a URL that names the revision's commit (a redirect is followed only to the same host, `huggingface.co` or a host under `hf.co`), written under a temporary name, and renamed only once its size and SHA-256 are right. A file that is already there is hashed again, not trusted: if it is right it is kept, and if not it is fetched anew. A fetch that stops partway can be run again, and keeps the files it has.
 
-[`scripts/dataset_manifest.py`](https://github.com/daharalabs/avikala/blob/main/scripts/dataset_manifest.py) makes the manifests from the Hub's API. The SHA-256 of a file in Git LFS is in the listing; the few files outside LFS, such as olmOCR-bench's tests and the READMEs, are downloaded to be hashed. No image or PDF is downloaded to make a manifest.
+[`scripts/dataset_manifest.py`](https://github.com/dahara-ai-labs/avikala/blob/main/scripts/dataset_manifest.py) makes the manifests from the Hub's API. The SHA-256 of a file in Git LFS is in the listing; the few files outside LFS, such as olmOCR-bench's tests and the READMEs, are downloaded to be hashed. No image or PDF is downloaded to make a manifest.
 
 ### OmniDocBench's pages over 10 MiB
 
-Eight of OmniDocBench's page images are larger than the largest document the pipeline accepts by default, 10 MiB (10,485,760 bytes), which the API and `avikala parse` also refuse. Parsed as they are, they would count against this project's pipeline and not against a system without the limit. A benchmark run therefore raises the limit to 32 MiB (33,554,432 bytes), through `DocumentConfig.max_document_bytes`, which only a library caller can set, so that every system reads the same input; the API and `avikala parse` keep 10 MiB. Each result file lists the pages over 10 MiB and the limit used (C117 in the [breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-05-evaluation-harness.md)). The list comes from the manifest's sizes:
+Eight of OmniDocBench's page images are larger than the largest document the pipeline accepts by default, 10 MiB (10,485,760 bytes), which the API and `avikala parse` also refuse. Parsed as they are, they would count against this project's pipeline and not against a system without the limit. A benchmark run therefore raises the limit to 32 MiB (33,554,432 bytes), through `DocumentConfig.max_document_bytes`, which only a library caller can set, so that every system reads the same input; the API and `avikala parse` keep 10 MiB. Each result file lists the pages over 10 MiB and the limit used (C117 in the [breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-05-evaluation-harness.md)). The list comes from the manifest's sizes:
 
 | Page image | Bytes |
 |---|---|
@@ -152,7 +152,7 @@ Run every session of that run from there; its result file is written under that 
 |---|---|
 | Benchmark | OmniDocBench v1.6, at the dataset revision above |
 | Scorer | [`opendatalab/OmniDocBench`](https://github.com/opendatalab/OmniDocBench/tree/66489b1cba746369d3312e8238248143e086d130) at `66489b1cba746369d3312e8238248143e086d130`, package version 1.6.0 |
-| Environment | [`benchmarks/envs/omnidocbench`](https://github.com/daharalabs/avikala/blob/main/benchmarks/envs/omnidocbench/pyproject.toml): a uv project of its own, Python 3.11 (from 3.11.5), the versions the scorer's requirements pin, but for NLTK and Pillow (3.10.4 and 13.0.0 over the scorer's 3.9.1 and 10.4.0, for published advisories), and `uv.lock` for the rest |
+| Environment | [`benchmarks/envs/omnidocbench`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/envs/omnidocbench/pyproject.toml): a uv project of its own, Python 3.11 (from 3.11.5), the versions the scorer's requirements pin, but for NLTK and Pillow (3.10.4 and 13.0.0 over the scorer's 3.9.1 and 10.4.0, for published advisories), and `uv.lock` for the rest |
 | Image for CDM | `ghcr.io/zeng-weijun/omnidocbench-eval:repro-ubuntu2204`, built 2026-04-08, at digest `sha256:6116ad72172e763b5c43e963d5efebf2093f2362b975f58156ce4f6c9142e617` (linux/amd64) |
 | Settings | the scorer's `configs/end2end.yaml` metrics with `quick_match`; match timeouts of 420 s and 300 s (truncated search), a TEDS timeout of 120 s, and the worker counts recorded in each result |
 
@@ -167,7 +167,7 @@ Two behaviours of the scorer worth knowing:
 
 ### Formula renders (CDM)
 
-The image runs with `--network none`, and only four mounts: the scorer's code with the harness's [driver](https://github.com/daharalabs/avikala/blob/main/benchmarks/envs/omnidocbench/driver.py), the ground truth and the predictions, read-only, and one output directory. It is not redistributed. The scorer gives each `pdflatex` and ImageMagick command 30 s, and a formula that fails or times out to render scores 0, which emulation on a Mac makes likelier. The driver counts those renders, for the ground truth and for the predictions apart, and the result file holds both counts. A run in which a ground-truth render failed or timed out is written to its run directory only, and is not committed as a reproduction or a comparison.
+The image runs with `--network none`, and only four mounts: the scorer's code with the harness's [driver](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/envs/omnidocbench/driver.py), the ground truth and the predictions, read-only, and one output directory. It is not redistributed. The scorer gives each `pdflatex` and ImageMagick command 30 s, and a formula that fails or times out to render scores 0, which emulation on a Mac makes likelier. The driver counts those renders, for the ground truth and for the predictions apart, and the result file holds both counts. A run in which a ground-truth render failed or timed out is written to its run directory only, and is not committed as a reproduction or a comparison.
 
 ### Licences of the measuring tools
 
@@ -185,7 +185,7 @@ The image for CDM carries, beside Python's packages, TeX Live 2025, ImageMagick 
 
 ### The fixtures of OmniDocBench
 
-[`benchmarks/tests/fixtures/omnidocbench/`](https://github.com/daharalabs/avikala/blob/main/benchmarks/tests/fixtures/omnidocbench/OmniDocBench.json) holds two pages in OmniDocBench's format, with formulas and tables, made by [`make_omnidocbench_fixture.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/scripts/make_omnidocbench_fixture.py) from the project's own pages; nothing is copied from the dataset. CI's `benchmarks` job runs them through the official scorer (`just test-scorers`): predictions written from the ground truth score a text edit distance of 0 and table TEDS of 100, and a run of the pipeline against the simulator writes a result file.
+[`benchmarks/tests/fixtures/omnidocbench/`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/tests/fixtures/omnidocbench/OmniDocBench.json) holds two pages in OmniDocBench's format, with formulas and tables, made by [`make_omnidocbench_fixture.py`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/scripts/make_omnidocbench_fixture.py) from the project's own pages; nothing is copied from the dataset. CI's `benchmarks` job runs them through the official scorer (`just test-scorers`): predictions written from the ground truth score a text edit distance of 0 and table TEDS of 100, and a run of the pipeline against the simulator writes a result file.
 
 ## Running olmOCR-bench
 
@@ -221,7 +221,7 @@ The figures are the scorer's own, as percentages:
 - **Test types**: the pass rate of each type of test.
 - For each PDF: its tests, how many passed, and whether it passed the baseline tests.
 
-At the pinned commit the scorer computes its score inside its command's `main()` and only prints it, so the project's [driver](https://github.com/daharalabs/avikala/blob/main/benchmarks/envs/olmocrbench/driver.py) does what `main()` does, calling the scorer's own loader, tests, evaluation and bootstrap. A test on the fixture, whose categories differ in size, holds its figures to those that `python -m olmocr.bench.benchmark` prints for the same predictions.
+At the pinned commit the scorer computes its score inside its command's `main()` and only prints it, so the project's [driver](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/envs/olmocrbench/driver.py) does what `main()` does, calling the scorer's own loader, tests, evaluation and bootstrap. A test on the fixture, whose categories differ in size, holds its figures to those that `python -m olmocr.bench.benchmark` prints for the same predictions.
 
 ### The scorer and its pins
 
@@ -229,7 +229,7 @@ At the pinned commit the scorer computes its score inside its command's `main()`
 |---|---|
 | Benchmark | olmOCR-bench, at the dataset revision above |
 | Scorer | [`allenai/olmocr`](https://github.com/allenai/olmocr/tree/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d) at `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` (2026-03-25), not the PyPI release 0.4.27, whose scorer is older and cannot score one category alone |
-| Environment | [`benchmarks/envs/olmocrbench`](https://github.com/daharalabs/avikala/blob/main/benchmarks/envs/olmocrbench/pyproject.toml): a uv project of its own, Python 3.12, `olmocr[bench]` with NumPy, which the scorer imports and the extra does not list; its dependencies are unpinned, so they are resolved as of 2026-03-27, but for the releases that fix a [known advisory](#known-advisories-in-benchmark-environments), and fixed by `uv.lock` |
+| Environment | [`benchmarks/envs/olmocrbench`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/envs/olmocrbench/pyproject.toml): a uv project of its own, Python 3.12, `olmocr[bench]` with NumPy, which the scorer imports and the extra does not list; its dependencies are unpinned, so they are resolved as of 2026-03-27, but for the releases that fix a [known advisory](#known-advisories-in-benchmark-environments), and fixed by `uv.lock` |
 | Browser for the math tests | `chromium-headless-shell` 145.0.7632.6 (revision 1208), which the lock's Playwright 1.58.0 fixes; each result file records it |
 
 ### Licences of the measuring tools
@@ -247,11 +247,11 @@ The scorer's package bundles KaTeX (MIT). Playwright carries a Node.js runtime (
 
 ### The fixtures of olmOCR-bench
 
-[`benchmarks/tests/fixtures/olmocrbench/`](https://github.com/daharalabs/avikala/tree/main/benchmarks/tests/fixtures/olmocrbench) holds three single-page PDFs and tests in the benchmark's JSONL format, in three categories of four, three and two tests, made by [`make_olmocrbench_fixture.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/scripts/make_olmocrbench_fixture.py) from the project's own pages; nothing is copied from the dataset. CI's `benchmarks` job runs them through the official scorer. None of them is a math test, so two tests there each add math tests to a copy of the fixture and check and score it in the browser, which the job installs with `just bench-chromium`.
+[`benchmarks/tests/fixtures/olmocrbench/`](https://github.com/dahara-ai-labs/avikala/tree/main/benchmarks/tests/fixtures/olmocrbench) holds three single-page PDFs and tests in the benchmark's JSONL format, in three categories of four, three and two tests, made by [`make_olmocrbench_fixture.py`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/scripts/make_olmocrbench_fixture.py) from the project's own pages; nothing is copied from the dataset. CI's `benchmarks` job runs them through the official scorer. None of them is a math test, so two tests there each add math tests to a copy of the fixture and check and score it in the browser, which the job installs with `just bench-chromium`.
 
 ## The GLM-OCR SDK baseline
 
-The **baseline** is the [GLM-OCR SDK](https://github.com/zai-org/GLM-OCR), self-hosted, with its own defaults, on the same **engine** and **recogniser** as this project's pipeline (C119 in the [breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-05-evaluation-harness.md)). `avikala-bench baseline-glmocr` runs the SDK's own batch command over a benchmark's pages, OmniDocBench's page images by default or [olmOCR-bench's PDFs](#the-baseline-on-olmocr-bench), scores what it writes with the same scorer as the pipeline's runs, and writes a result file whose system is the SDK.
+The **baseline** is the [GLM-OCR SDK](https://github.com/zai-org/GLM-OCR), self-hosted, with its own defaults, on the same **engine** and **recogniser** as this project's pipeline (C119 in the [breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-05-evaluation-harness.md)). `avikala-bench baseline-glmocr` runs the SDK's own batch command over a benchmark's pages, OmniDocBench's page images by default or [olmOCR-bench's PDFs](#the-baseline-on-olmocr-bench), scores what it writes with the same scorer as the pipeline's runs, and writes a result file whose system is the SDK.
 
 ```
 just bench-fetch omnidocbench
@@ -282,8 +282,8 @@ The SDK renders each PDF itself, at the 200 DPI its configuration ships with (`p
 | Part | Pin |
 |---|---|
 | SDK | `glmocr[selfhosted]` 0.1.5 (2026-04-08), tag `v0.1.5` at `98ef9846c7045774ff5391a50139e5cbe2850b54` |
-| Environment | [`benchmarks/envs/glmocr`](https://github.com/daharalabs/avikala/blob/main/benchmarks/envs/glmocr/pyproject.toml): a uv project of its own, Python 3.12, its other versions resolved as of the SDK's release, but for the releases that fix a [known advisory](#known-advisories-in-benchmark-environments), and locked (PyTorch's up to 2026-04-28, the day its index dates the builds without CUDA); on Linux, the builds of PyTorch without CUDA |
-| Layout model | [`PaddlePaddle/PP-DocLayoutV3_safetensors`](https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_safetensors/tree/e4f489dc536556fc1be02b973ba06756e0d4a2ac) at `e4f489dc536556fc1be02b973ba06756e0d4a2ac`, each file with its size and SHA-256 in [`glmocr_sdk.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/src/avikala_bench/glmocr_sdk.py) |
+| Environment | [`benchmarks/envs/glmocr`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/envs/glmocr/pyproject.toml): a uv project of its own, Python 3.12, its other versions resolved as of the SDK's release, but for the releases that fix a [known advisory](#known-advisories-in-benchmark-environments), and locked (PyTorch's up to 2026-04-28, the day its index dates the builds without CUDA); on Linux, the builds of PyTorch without CUDA |
+| Layout model | [`PaddlePaddle/PP-DocLayoutV3_safetensors`](https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_safetensors/tree/e4f489dc536556fc1be02b973ba06756e0d4a2ac) at `e4f489dc536556fc1be02b973ba06756e0d4a2ac`, each file with its size and SHA-256 in [`glmocr_sdk.py`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/src/avikala_bench/glmocr_sdk.py) |
 
 `just bench-fetch glmocr-layout` downloads the layout model to `~/.cache/avikala/models/`, beside the pipeline's, and a run checks every file before it starts. The SDK is run with `HF_HUB_OFFLINE=1`, so it downloads nothing itself.
 
@@ -402,14 +402,14 @@ The run directory holds the records and predictions of the pages under `pages/`,
 
 ### Engine cost
 
-**Engine cost per 1,000 pages** is the price of the engine's container alone over the window: its price a second × the window's seconds ÷ the pages in the window × 1,000. It is called engine cost wherever it appears, because the [glossary](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md)'s *cost per 1,000 pages* covers all the compute consumed.
+**Engine cost per 1,000 pages** is the price of the engine's container alone over the window: its price a second × the window's seconds ÷ the pages in the window × 1,000. It is called engine cost wherever it appears, because the [glossary](https://github.com/dahara-ai-labs/avikala/blob/main/GLOSSARY.md)'s *cost per 1,000 pages* covers all the compute consumed.
 
 | Price a second | Resources | On an L4, at the prices checked 2026-12-27 |
 |---|---|---|
 | At the requests, the figure | GPU + 4 CPU cores + 16 GiB | $0.000206 + 4 × $0.00001314 + 16 × $0.000002223 = $0.000294128 |
 | At the limits, the upper bound | GPU + 4 CPU cores + 24 GiB | $0.000311912 |
 
-Both are stated, since CPU and memory are billed on the higher of what is requested and what is used. The CPU and memory are those of the [engine specifications](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/engines.py) the engines' apps on Modal are built from, which every engine shares, and the GPU is the one the engine file names. The prices are those of the budget guard's table in [`avikala_modal.budget`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py), from [Modal's pricing page](https://modal.com/pricing) and `modal billing rates`, and each result file copies the table's source and date. A run is refused before any page is sent if the engine's GPU has no price there, or if the engine may have more than one container. Only a run on a Modal engine has an engine cost.
+Both are stated, since CPU and memory are billed on the higher of what is requested and what is used. The CPU and memory are those of the [engine specifications](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/engines.py) the engines' apps on Modal are built from, which every engine shares, and the GPU is the one the engine file names. The prices are those of the budget guard's table in [`avikala_modal.budget`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py), from [Modal's pricing page](https://modal.com/pricing) and `modal billing rates`, and each result file copies the table's source and date. A run is refused before any page is sent if the engine's GPU has no price there, or if the engine may have more than one container. Only a run on a Modal engine has an engine cost.
 
 It includes the engine's GPU, CPU and memory while warm, before credits. It leaves out layout detection on the client (in seconds beside it, not priced, until the pipeline runs on Modal in milestone 6), the client's other work and the network, and the engine's cold start, idle time and scale-down, which are reported apart.
 
@@ -431,7 +431,7 @@ It stands beside the computed figure and never takes its place.
 
 ## Tools of the blind page comparison
 
-[`benchmarks/blind/`](https://github.com/daharalabs/avikala/blob/main/benchmarks/blind/README.md) keeps the method of a blind comparison of document converters' outputs; its results are not published. It adds two tools run only to measure ([ADR 0005](adr/0005-licence-and-terms-constraints.md)), each in its own locked environment.
+[`benchmarks/blind/`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/blind/README.md) keeps the method of a blind comparison of document converters' outputs; its results are not published. It adds two tools run only to measure ([ADR 0005](adr/0005-licence-and-terms-constraints.md)), each in its own locked environment.
 
 | Tool | Licence | Notable dependencies and their licences |
 | --- | --- | --- |
@@ -462,7 +462,7 @@ How the tools are run limits what can reach them:
 
 ### Refreshing the advisory table
 
-The alerts' packages, advisories, severities and vulnerable ranges are committed in [`benchmarks/envs/advisories.tsv`](https://github.com/daharalabs/avikala/blob/main/benchmarks/envs/advisories.tsv), and `benchmarks/tests/test_known_advisories.py` holds the table to that file and to the locks, offline. It fails when a locked version that an alert covers has no row, when a row names a version that is not locked or not covered, when a listed package is also locked at another version, and when a row's counts differ. It cannot see an advisory published, or a range changed, after the file's date: GitHub raises a new one as a Dependabot alert, which names the lock it is in.
+The alerts' packages, advisories, severities and vulnerable ranges are committed in [`benchmarks/envs/advisories.tsv`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/envs/advisories.tsv), and `benchmarks/tests/test_known_advisories.py` holds the table to that file and to the locks, offline. It fails when a locked version that an alert covers has no row, when a row names a version that is not locked or not covered, when a listed package is also locked at another version, and when a row's counts differ. It cannot see an advisory published, or a range changed, after the file's date: GitHub raises a new one as a Dependabot alert, which names the lock it is in.
 
 To take the file again, with a signed-in `gh` that can read the repository's alerts, then correct the table and its date:
 

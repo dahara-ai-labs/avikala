@@ -28,7 +28,7 @@ SVG = "{http://www.w3.org/2000/svg}"
 PAGE = "docs/benchmarks.md"
 # The page is read on GitHub and on the docs site, which does not hold results/,
 # so it links a result file by its URL.
-RESULTS_ON_GITHUB = "https://github.com/daharalabs/avikala/blob/main/results"
+RESULTS_ON_GITHUB = "https://github.com/dahara-ai-labs/avikala/blob/main/results"
 CHARTS = ("docs/assets/accuracy-cost-light.svg", "docs/assets/accuracy-cost-dark.svg")
 
 OURS_ACCURACY = "omnidocbench/avikala/2000-01-01-fixture-accuracy.json"

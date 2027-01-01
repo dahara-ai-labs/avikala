@@ -5,7 +5,7 @@ An MCP server with one tool, `parse_document`: an agent gives it the path of a P
 It reads the file in one of two ways:
 
 - **On this computer**, with the engine that `avikala setup` installs. For a Mac with an Apple chip. The pages stay on your computer; the text read in them goes to your client, and so to the model it uses.
-- **With a target**: it sends the file to a running [avikala](https://github.com/daharalabs/avikala) **target**, a server you run that implements the project's job API. For Linux, Windows and macOS.
+- **With a target**: it sends the file to a running [avikala](https://github.com/dahara-ai-labs/avikala) **target**, a server you run that implements the project's job API. For Linux, Windows and macOS.
 
 This is early software, before version 1.0.
 
@@ -38,7 +38,7 @@ The command is `avikala-mcp`. It reads its settings from its environment:
 | `AVIKALA_MCP_URL` | The target's base URL. Unset, or `local`, to read on this computer. `http://` is accepted only for this machine. |
 | `AVIKALA_MCP_AUTH` | Required with a target's URL: `gateway`, `modal` or `none`, which is only for a URL on this machine. |
 
-The credentials of each mode, the other settings and an example `mcpServers` entry are in [the tool's documentation](https://github.com/daharalabs/avikala/blob/main/docs/mcp.md).
+The credentials of each mode, the other settings and an example `mcpServers` entry are in [the tool's documentation](https://github.com/dahara-ai-labs/avikala/blob/main/docs/mcp.md).
 
 ## Licence
 
