@@ -5,7 +5,7 @@ An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.i
 - **On this computer** (the local mode): with the local **engine** that [`avikala setup`](pipeline.md#what-setup-fetches) installs. There is no server to set up, and the pages stay on your computer; the text read in them goes to the client, and so to the model it uses. For a Mac with an Apple chip.
 - **With a target**: it sends the file to a **target** you run, and answers with what the target read. For Linux, Windows and macOS.
 
-It is in [`clients/mcp/`](https://github.com/daharalabs/avikala/tree/main/clients/mcp/) (`avikala_mcp`) and was built in [milestone 12](https://github.com/daharalabs/avikala/blob/main/plans/milestone-12-gateway.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md). Here the workspace is the one folder on the developer's machine that the tool reads from.
+It is in [`clients/mcp/`](https://github.com/dahara-ai-labs/avikala/tree/main/clients/mcp/) (`avikala_mcp`) and was built in [milestone 12](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-12-gateway.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/dahara-ai-labs/avikala/blob/main/GLOSSARY.md). Here the workspace is the one folder on the developer's machine that the tool reads from.
 
 The server opens no port of its own: it has no HTTP or SSE transport. It reads nothing outside its workspace.
 
@@ -24,7 +24,7 @@ With uv, install it with this line. It installs `avikala-mcp` and the `avikala` 
 
 If `avikala` is installed already (by [its own line](pipeline.md#read-a-file-of-your-own)), uv refuses to write over its commands: run the first line above without `--with-executables-from avikala`. Keep both at the same version, so that `avikala setup` fetches what the tool reads with; `uv tool upgrade avikala avikala-mcp` upgrades both. Without the `local` extra the tool has no reader, and answers each call with the command that installs it.
 
-To try a commit that no release holds, install it from the repository instead, which needs Git: `uv tool install --python 3.12 "avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git#subdirectory=clients/mcp" --with-executables-from avikala`.
+To try a commit that no release holds, install it from the repository instead, which needs Git: `uv tool install --python 3.12 "avikala-mcp[local] @ git+https://github.com/dahara-ai-labs/avikala.git#subdirectory=clients/mcp" --with-executables-from avikala`.
 
 ### Tell the client
 
@@ -97,7 +97,7 @@ It needs [uv](https://docs.astral.sh/uv/). Install it on its own, without the pi
 uv tool install --python 3.12 avikala-mcp
 ```
 
-In a checkout of the [repository](https://github.com/daharalabs/avikala), either run it from there:
+In a checkout of the [repository](https://github.com/dahara-ai-labs/avikala), either run it from there:
 
 ```sh
 uv run --directory /path/to/avikala --package avikala-mcp avikala-mcp
@@ -230,7 +230,7 @@ A read of a job or of its result is repeated, with back-off, when the connection
 
 A **submission is sent again** only when it certainly made no job: when no connection could be made, also because a proxy refused to open the way, on a 429 from the perimeter, and on a 503 with the code `service_unavailable`, which a target answers only when it made none ([the API](api.md#submitting-a-document)). After a 429 the tool waits the time the answer asks for. If the deadline passes before the submission is taken, the error says that no job was made. A proxy that refuses its credentials (407) ends the call at once.
 
-**A large document refused while it is still being sent may not be seen as refused.** The gateway of the Kubernetes target answers 429 to a call over its [rate limit](kubernetes.md#rate-limits), and 401 to a key it does not take, as soon as the headers are in, and then stops reading and closes the connection. The tool reads the answer only once it has sent the document. A document that is still being sent then gets a broken connection in place of the answer: the tool says the outcome is unknown and does not send the document again, though no job was made ([#217](https://github.com/daharalabs/avikala/issues/217)). Calling it again submits it anew. In tests on kind, a client that reads only after sending saw every refusal of a document of 8 bytes and none of one of 1 MiB or 10 MiB.
+**A large document refused while it is still being sent may not be seen as refused.** The gateway of the Kubernetes target answers 429 to a call over its [rate limit](kubernetes.md#rate-limits), and 401 to a key it does not take, as soon as the headers are in, and then stops reading and closes the connection. The tool reads the answer only once it has sent the document. A document that is still being sent then gets a broken connection in place of the answer: the tool says the outcome is unknown and does not send the document again, though no job was made ([#217](https://github.com/dahara-ai-labs/avikala/issues/217)). Calling it again submits it anew. In tests on kind, a client that reads only after sending saw every refusal of a document of 8 bytes and none of one of 1 MiB or 10 MiB.
 
 Any other failure, such as a lost or late answer, an error of the connection or of TLS, no whole answer within the 180 s, a 500, or a 503 without that code, leaves the outcome unknown: a job may exist, which on Modal is paid for, so the tool does not send the document again and says so. A target answers 500 `internal_error` when it does not know whether it queued the job. Calling `parse_document` again submits the document anew.
 
@@ -242,10 +242,10 @@ Reading on this computer takes no credential. With a target, a credential is sen
 
 ## How it is tested
 
-The tool's tests run in CI on Linux, macOS and Windows (the jobs `mcp` and `mcp (macos-15)`, or `just test-mcp`). On a pull request into `main` the macOS job runs only if the change can affect the tool, as [`scripts/ci_jobs.py`](https://github.com/daharalabs/avikala/blob/main/scripts/ci_jobs.py) lists; on every commit on `main` it runs. An MCP client from the official SDK starts `avikala-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter.
+The tool's tests run in CI on Linux, macOS and Windows (the jobs `mcp` and `mcp (macos-15)`, or `just test-mcp`). On a pull request into `main` the macOS job runs only if the change can affect the tool, as [`scripts/ci_jobs.py`](https://github.com/dahara-ai-labs/avikala/blob/main/scripts/ci_jobs.py) lists; on every commit on `main` it runs. An MCP client from the official SDK starts `avikala-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter.
 
 The local mode is tested with a stand-in engine, started and supervised as the real one is, and a stand-in for the layout model, on Linux and macOS; what needs no engine is tested on Windows too. No recogniser is loaded in CI.
 
-Against the Kubernetes target, CI's `kubernetes` job runs it [on kind](kubernetes.md#in-ci), through the gateway, over TLS and with an API key ([`test_kind_mcp.py`](https://github.com/daharalabs/avikala/blob/main/deploy/tests/test_kind_mcp.py)). The client starts the tool as above and parses a two-page document from an idle cluster, which starts a worker and an engine and goes back to none; a path that leads outside the workspace is refused with nothing sent; and a client over its rate limit is told so, and waits or gives up. A key that the gateway does not take is reported as the key's. The engine is the simulator, so this shows that the path works, not how well a document is recognised.
+Against the Kubernetes target, CI's `kubernetes` job runs it [on kind](kubernetes.md#in-ci), through the gateway, over TLS and with an API key ([`test_kind_mcp.py`](https://github.com/dahara-ai-labs/avikala/blob/main/deploy/tests/test_kind_mcp.py)). The client starts the tool as above and parses a two-page document from an idle cluster, which starts a worker and an engine and goes back to none; a path that leads outside the workspace is refused with nothing sent; and a client over its rate limit is told so, and waits or gives up. A key that the gateway does not take is reported as the key's. The engine is the simulator, so this shows that the path works, not how well a document is recognised.
 
 In all of these the MCP client is driven by a test, not by a model: no vendor's agent, model or key is used.

@@ -44,8 +44,8 @@ jobs:
       # repository is renamed.
       - name: Require the repository that publishes
         run: |
-          if [ "$GITHUB_REPOSITORY" != "daharalabs/avikala" ]; then
-            echo "::error::Only daharalabs/avikala publishes these packages, and this run is of $GITHUB_REPOSITORY."
+          if [ "$GITHUB_REPOSITORY" != "dahara-ai-labs/avikala" ]; then
+            echo "::error::Only dahara-ai-labs/avikala publishes these packages, and this run is of $GITHUB_REPOSITORY."
             exit 1
           fi
 

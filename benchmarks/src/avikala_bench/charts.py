@@ -46,7 +46,7 @@ from avikala_bench.results import (
 )
 
 PAGE = "docs/benchmarks.md"
-_ON_GITHUB = "https://github.com/daharalabs/avikala/blob/main"
+_ON_GITHUB = "https://github.com/dahara-ai-labs/avikala/blob/main"
 
 # Folders of results/ that hold files of other formats, not result files.
 _OTHER_FORMATS = frozenset({"cold-start", "schema", "smoke"})

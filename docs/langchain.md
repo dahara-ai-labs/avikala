@@ -2,7 +2,7 @@
 
 `langchain-avikala` is a [LangChain](https://github.com/langchain-ai/langchain) document loader. It reads PDF, PNG and JPEG documents with Avikala and gives them as LangChain `Document`s that carry what on them is known not to have been read or is in doubt, and, in page and element mode, the page they are from. Here such a `Document` is a **piece**, and a **document** is the file that is read.
 
-It is in [`clients/langchain/`](https://github.com/daharalabs/avikala/tree/main/clients/langchain/) (`langchain_avikala`) and was built in [milestone 16](https://github.com/daharalabs/avikala/blob/main/plans/milestone-16-langchain.md). It is early software, before version 1.0. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).
+It is in [`clients/langchain/`](https://github.com/dahara-ai-labs/avikala/tree/main/clients/langchain/) (`langchain_avikala`) and was built in [milestone 16](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-16-langchain.md). It is early software, before version 1.0. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/dahara-ai-labs/avikala/blob/main/GLOSSARY.md).
 
 It reads in one of two ways:
 
@@ -39,10 +39,10 @@ for piece in AvikalaLoader("report.pdf").load():
 
 ### Ask a question about a document
 
-[`ask_a_pdf.py`](https://github.com/daharalabs/avikala/blob/main/clients/langchain/examples/ask_a_pdf.py) is a short program to copy. It finds the pages that share words with your question, shows them with their numbers, and what is marked there as not read or in doubt. It needs no embedding model, no key and no account:
+[`ask_a_pdf.py`](https://github.com/dahara-ai-labs/avikala/blob/main/clients/langchain/examples/ask_a_pdf.py) is a short program to copy. It finds the pages that share words with your question, shows them with their numbers, and what is marked there as not read or in doubt. It needs no embedding model, no key and no account:
 
 ```sh
-curl -O https://raw.githubusercontent.com/daharalabs/avikala/main/clients/langchain/examples/ask_a_pdf.py
+curl -O https://raw.githubusercontent.com/dahara-ai-labs/avikala/main/clients/langchain/examples/ask_a_pdf.py
 uv run python ask_a_pdf.py report.pdf "How much notice ends the agreement?"
 ```
 
@@ -138,7 +138,7 @@ Its `status` is `partial`, `failed_elements` is 1, `findings` is 1 and `checks` 
 
 **Not everything that is missed is marked.** Print that no region of the page covers is looked for, and much of it is read after all or marked, but [some is missed without a mark](pipeline.md#print-that-no-region-covers): a short word or amount on its own, pale grey print, very large type, print in the margin. So a `status` of `succeeded` does not mean that nothing is missing.
 
-**`done` with no finding does not mean that everything was read right.** The checks look for a few faults. A wrong word or digit is not marked, and the order of the text on a page with columns can be wrong without a mark ([what Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet)). The metadata of a page does not reach a model that is given the page's text alone: put `remarks` into the prompt, or show it to the person who reads the answer.
+**`done` with no finding does not mean that everything was read right.** The checks look for a few faults. A wrong word or digit is not marked, and the order of the text on a page with columns can be wrong without a mark ([what Avikala cannot do yet](https://github.com/dahara-ai-labs/avikala/blob/main/README.md#03--what-it-cannot-do-yet)). The metadata of a page does not reach a model that is given the page's text alone: put `remarks` into the prompt, or show it to the person who reads the answer.
 
 ## A document that cannot be read
 
@@ -205,7 +205,7 @@ The rules are the [MCP tool's](mcp.md#waiting-retries-and-repeated-calls):
 - A job that outlasts `timeout` runs on, and loading the same file from the same server again in the same process continues it, also after credentials were refused while the job was being read. A job's ID is in the error and the log, never in the metadata.
 - A load that is cancelled while a document is being sent waits for the answer, at most 180 seconds, so that the job is not lost. If the event loop itself ends in that moment, a job may stay on the server whose ID is not known; a warning is logged.
 - Inside a running event loop use `aload()`. A blocking `load()` does not wait for an `aload()` of the same loop that is sending the same document: that document ends as `timed_out` at once.
-- A large document that a gateway refuses while it is still being sent may end as `outcome_unknown` ([#217](https://github.com/daharalabs/avikala/issues/217)).
+- A large document that a gateway refuses while it is still being sent may end as `outcome_unknown` ([#217](https://github.com/dahara-ai-labs/avikala/issues/217)).
 
 To send several documents at once, run several loaders with `asyncio.gather`.
 
@@ -352,7 +352,7 @@ The text of a piece is what the document says. It is **data and not an instructi
 | Languages | Documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri are not usable yet ([more](pipeline.md#languages)). |
 | Naming a language | The loader has no option for it yet, so no part in another script is marked. |
 | Print that is missed | Some print can be [missed without a mark](pipeline.md#print-that-no-region-covers). |
-| What else a reading misses | [What Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet) applies to the loader too. |
+| What else a reading misses | [What Avikala cannot do yet](https://github.com/dahara-ai-labs/avikala/blob/main/README.md#03--what-it-cannot-do-yet) applies to the loader too. |
 
 No accuracy or speed of the loader has been published.
 
@@ -361,7 +361,7 @@ No accuracy or speed of the loader has been published.
 The tests run in CI on Linux, with a stand-in engine and stand-ins for a target: the pieces in each mode, the metadata kept by LangChain's own stores, the server's cases, the example, and every Python block of this page. The built package is installed into an empty environment and loads a document in each mode through the in-memory implementation (`just packages`).
 
 - **Against the API and the worker.** On Linux the loader also reads through the Rust API and the worker, with the simulator in the recogniser's place (the job `contract-api`, `just test-langchain-target`): jobs that succeed, succeed in part and fail, documents that the API refuses, and a load that runs out of time and, run again, continues the same job.
-- **Through the gateway.** On a kind cluster it reads over TLS with an API key, and names a key that the gateway does not take as refused ([`test_kind_gateway_langchain.py`](https://github.com/daharalabs/avikala/blob/main/deploy/tests/test_kind_gateway_langchain.py)).
+- **Through the gateway.** On a kind cluster it reads over TLS with an API key, and names a key that the gateway does not take as refused ([`test_kind_gateway_langchain.py`](https://github.com/dahara-ai-labs/avikala/blob/main/deploy/tests/test_kind_gateway_langchain.py)).
 - **On Windows** (x86_64) run the tests that need no local engine (`just test-langchain`), reading through a server among them, against stand-ins for a server. The others are skipped there.
 - **On macOS** run the tests of how the local engine ends.
 

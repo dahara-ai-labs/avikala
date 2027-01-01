@@ -1,12 +1,12 @@
 # The API
 
-The Kubernetes **target**'s front door: a Rust service built on Axum, in [`services/api/`](https://github.com/daharalabs/avikala/tree/main/services/api/). It implements the [contract](https://github.com/daharalabs/avikala/blob/main/contracts/README.md), keeps **documents** and **jobs** in the [job store](job-store.md), and hands jobs to workers through a stream there. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).
+The Kubernetes **target**'s front door: a Rust service built on Axum, in [`services/api/`](https://github.com/dahara-ai-labs/avikala/tree/main/services/api/). It implements the [contract](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/README.md), keeps **documents** and **jobs** in the [job store](job-store.md), and hands jobs to workers through a stream there. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/dahara-ai-labs/avikala/blob/main/GLOSSARY.md).
 
-It was built in [milestone 7](https://github.com/daharalabs/avikala/blob/main/plans/milestone-07-rust-api.md). It serves the contract's three operations, [submitting a document](#submitting-a-document) and the two [reads of a job](#reading-a-job), with its [document check](#document-checks), health endpoints, logs and, from [milestone 9](https://github.com/daharalabs/avikala/blob/main/plans/milestone-09-kubernetes.md), [metrics](#metrics). The [worker](worker.md) takes its jobs and parses them ([running the two together](contract.md#the-api-and-the-worker)). With no worker running, each stays `queued` until it expires, and its stream entry stays after that: the API takes `API_MAX_UNFINISHED` documents and then [refuses more](job-store.md#unfinished-jobs-are-limited). For tests and local work without the layout model and an engine, the [stand-in worker](contract.md#the-api-and-the-stand-in-worker) moves them through their life without parsing them.
+It was built in [milestone 7](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-07-rust-api.md). It serves the contract's three operations, [submitting a document](#submitting-a-document) and the two [reads of a job](#reading-a-job), with its [document check](#document-checks), health endpoints, logs and, from [milestone 9](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-09-kubernetes.md), [metrics](#metrics). The [worker](worker.md) takes its jobs and parses them ([running the two together](contract.md#the-api-and-the-worker)). With no worker running, each stays `queued` until it expires, and its stream entry stays after that: the API takes `API_MAX_UNFINISHED` documents and then [refuses more](job-store.md#unfinished-jobs-are-limited). For tests and local work without the layout model and an engine, the [stand-in worker](contract.md#the-api-and-the-stand-in-worker) moves them through their life without parsing them.
 
 ## Running it
 
-It needs [Rust](https://github.com/daharalabs/avikala/blob/main/CONTRIBUTING.md#running-the-checks-locally), [uv](https://docs.astral.sh/uv/) for the Python environment that holds the [checker](#document-checks), and, for the job store, Docker.
+It needs [Rust](https://github.com/dahara-ai-labs/avikala/blob/main/CONTRIBUTING.md#running-the-checks-locally), [uv](https://docs.astral.sh/uv/) for the Python environment that holds the [checker](#document-checks), and, for the job store, Docker.
 
 ```sh
 just valkey       # in one terminal: the job store's server
@@ -17,13 +17,13 @@ curl http://127.0.0.1:8082/metrics   # the API's metrics, on a listener of their
 
 `just serve-api` runs `uv run --locked cargo run --locked -p avikala-api`: a debug build, for local work. It sets `API_MAX_UNFINISHED` to 32 and `API_MAX_SUBMISSIONS` to 8, unless they are set already, so that they [fit the 512 MiB](job-store.md#unfinished-jobs-are-limited) of the server that `just valkey` runs.
 
-`just valkey` runs the `valkey` service of [`compose.yaml`](https://github.com/daharalabs/avikala/blob/main/compose.yaml) on `127.0.0.1:16379`, which is where the API looks by default. `AVIKALA_VALKEY_PORT` changes the port and `AVIKALA_VALKEY_MAXMEMORY` the memory limit (512 MiB). The server has no password. Its port is published on the loopback interface only, but other containers on Docker's default bridge can reach it too. Ctrl-C stops it, and `docker compose --profile valkey rm --stop --force --volumes valkey` removes it and its data, and nothing else of the Compose project.
+`just valkey` runs the `valkey` service of [`compose.yaml`](https://github.com/dahara-ai-labs/avikala/blob/main/compose.yaml) on `127.0.0.1:16379`, which is where the API looks by default. `AVIKALA_VALKEY_PORT` changes the port and `AVIKALA_VALKEY_MAXMEMORY` the memory limit (512 MiB). The server has no password. Its port is published on the loopback interface only, but other containers on Docker's default bridge can reach it too. Ctrl-C stops it, and `docker compose --profile valkey rm --stop --force --volumes valkey` removes it and its data, and nothing else of the Compose project.
 
 On SIGTERM or SIGINT (Ctrl-C) the API takes no more connections, finishes the requests in flight and exits with status 0. It waits for them `API_SHUTDOWN_TIMEOUT` seconds at most, 25 by default: what is still open then is dropped, a [check](#document-checks) still running among it, whose checker is killed, the log says so, and the status is still 0. A signal during [the check at startup](#the-check-at-startup) kills that checker and exits with status 0 too. While it serves, no time limit applies to the head of a request, so a client that never ends one keeps its connection open. Windows, a development platform only, has no signals, and there Ctrl-C does the same.
 
 ## Submitting a document
 
-`POST /v1/jobs` takes one document as the file part named `document` of a `multipart/form-data` request, and answers 202 with `{"job_id": "...", "status": "queued"}` and `Location: jobs/<job_id>`. The reference is relative, so it resolves to the job's status URL under whatever path prefix a gateway serves the API. The job ID is a random UUID. The limits and their order are the [contract](https://github.com/daharalabs/avikala/blob/main/contracts/openapi.yaml)'s:
+`POST /v1/jobs` takes one document as the file part named `document` of a `multipart/form-data` request, and answers 202 with `{"job_id": "...", "status": "queued"}` and `Location: jobs/<job_id>`. The reference is relative, so it resolves to the job's status URL under whatever path prefix a gateway serves the API. The job ID is a random UUID. The limits and their order are the [contract](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/openapi.yaml)'s:
 
 | What is wrong, first to last | Answer |
 |---|---|
@@ -55,7 +55,7 @@ Two sorts of bound keep uploads from exhausting the API.
 - **At once.** At most `API_MAX_SUBMISSIONS` submissions have a turn: each holds one from before its body is read until it is answered, so the documents held in memory are at most that many. The body of one over that is not read while it waits. One that has waited `API_SUBMISSION_WAIT` seconds is turned away with 503 `service_unavailable`, after its body has been read and dropped, within the two time limits below, so that the client still gets the answer. No `Retry-After` is sent: the contract has none.
 - **In time.** A body has `API_BODY_TIMEOUT` seconds from when the API starts to read it, and may go `API_BODY_IDLE_TIMEOUT` seconds at most without any more of it arriving. One that runs out of either is treated as cut short, 400 `missing_document`, or 413 if what did arrive is already over the body's limit. Waiting for a turn, the check and the writes are not counted.
 
-**Memory.** A submission takes more than its document, which is copied while it is written to the job store. With 32 submissions of a 10,485,760-byte PNG at once, all accepted, the API's resident memory peaked at 700 MiB on macOS 27.2.1 (the real checker; `ps`, sampled every 10 ms) and at 803 MiB on Linux (an arm64 `rust:1.100-slim` container under Docker 29.9.3; a stand-in checker; `VmHWM`), from 4 to 5 MiB idle: 22 to 25 MiB a submission. On Linux 653 MiB was still resident after the third of three rounds. These are from an Apple M6 (12 cores, 32 GB) and a release build (`cargo build --release -p avikala-api`, Rust 1.100.1); the script that sends the load is in the description of [pull request #97](https://github.com/daharalabs/avikala/pull/97). The checkers' memory comes [on top](#document-checks).
+**Memory.** A submission takes more than its document, which is copied while it is written to the job store. With 32 submissions of a 10,485,760-byte PNG at once, all accepted, the API's resident memory peaked at 700 MiB on macOS 27.2.1 (the real checker; `ps`, sampled every 10 ms) and at 803 MiB on Linux (an arm64 `rust:1.100-slim` container under Docker 29.9.3; a stand-in checker; `VmHWM`), from 4 to 5 MiB idle: 22 to 25 MiB a submission. On Linux 653 MiB was still resident after the third of three rounds. These are from an Apple M6 (12 cores, 32 GB) and a release build (`cargo build --release -p avikala-api`, Rust 1.100.1); the script that sends the load is in the description of [pull request #97](https://github.com/dahara-ai-labs/avikala/pull/97). The checkers' memory comes [on top](#document-checks).
 
 These bounds limit what an upload holds and for how long, not who may upload. A client that sends a little more just inside the idle limit still keeps its turn for `API_BODY_TIMEOUT`, and one that opens many connections makes others wait or be turned away. Limits on connections and on the rate of requests are set at the gateway, not by the API (decision D22): on the Kubernetes target, [its rate limits](kubernetes.md#rate-limits) and [limits on clients](kubernetes.md#limits-on-clients).
 
@@ -63,7 +63,7 @@ A body that arrives in time is read to its end before anything is answered, a re
 
 ## Reading a job
 
-The bodies, statuses and codes are the [contract](https://github.com/daharalabs/avikala/blob/main/contracts/openapi.yaml)'s.
+The bodies, statuses and codes are the [contract](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/openapi.yaml)'s.
 
 | Request | Answer | What it reads in the [job store](job-store.md) |
 |---|---|---|
@@ -164,7 +164,7 @@ Four limits are fixed: a new connection to the job store may take 5 s, the check
 
 ## Document checks
 
-The API never parses a **document** itself. For each one it runs the **checker**, `avikala-check-document` (`API_CHECKER`), in a process of its own, which opens the document with the pipeline's own [`open_document`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/documents.py) and exits. So the API and the worker judge a document with the same code, and give the same verdict and page count when both are installed from the same `uv.lock` and given the same page limit. Every [submission](#submitting-a-document) that gets a turn with one document within the size limit runs it once, as does [the start of the API](#the-check-at-startup).
+The API never parses a **document** itself. For each one it runs the **checker**, `avikala-check-document` (`API_CHECKER`), in a process of its own, which opens the document with the pipeline's own [`open_document`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/documents.py) and exits. So the API and the worker judge a document with the same code, and give the same verdict and page count when both are installed from the same `uv.lock` and given the same page limit. Every [submission](#submitting-a-document) that gets a turn with one document within the size limit runs it once, as does [the start of the API](#the-check-at-startup).
 
 The checker reads the document on standard input and writes one JSON object to standard output:
 
@@ -198,7 +198,7 @@ So that a crash leaves no copy of the document, the checker limits the size of a
 
 The one way the API and the pipeline can differ is the caps: a document that needs more time or memory than a check may use is refused here, although the pipeline, which has neither cap, would parse it.
 
-A process per check costs Python's start-up each time, and an image at the pixel limit holds up to about 1.75 GiB while it is checked ([measured here](https://github.com/daharalabs/avikala/blob/main/plans/milestone-07-rust-api.md#the-checkers-start-up-and-memory-done-2026-12-24), with the hardware and versions), so `API_MAX_CHECKS` also sets how much memory the API needs.
+A process per check costs Python's start-up each time, and an image at the pixel limit holds up to about 1.75 GiB while it is checked ([measured here](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-07-rust-api.md#the-checkers-start-up-and-memory-done-2026-12-24), with the hardware and versions), so `API_MAX_CHECKS` also sets how much memory the API needs.
 
 The checker is run outside the API's process group, so that Ctrl-C or a SIGTERM to the group, on which the API drains, does not refuse the documents of requests still in flight, and without `API_REDIS_URL`, which may hold a password. What it writes to standard error goes to the API's.
 

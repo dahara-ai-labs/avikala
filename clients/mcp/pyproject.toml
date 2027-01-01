@@ -48,11 +48,11 @@ local = ["avikala==0.8.1"]
 avikala-mcp = "avikala_mcp.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/daharalabs/avikala"
-Repository = "https://github.com/daharalabs/avikala"
-Documentation = "https://github.com/daharalabs/avikala/tree/main/docs"
-Issues = "https://github.com/daharalabs/avikala/issues"
-Changelog = "https://github.com/daharalabs/avikala/releases"
+Homepage = "https://github.com/dahara-ai-labs/avikala"
+Repository = "https://github.com/dahara-ai-labs/avikala"
+Documentation = "https://github.com/dahara-ai-labs/avikala/tree/main/docs"
+Issues = "https://github.com/dahara-ai-labs/avikala/issues"
+Changelog = "https://github.com/dahara-ai-labs/avikala/releases"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

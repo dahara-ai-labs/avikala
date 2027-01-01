@@ -108,6 +108,6 @@ The first two sets were written separately from the rules and first run on the r
 - Totals of hours and minutes, overs, or feet and inches are not judged.
 - A column that goes empty part-way down is not a finding: a budget beside what was spent so far this year has exactly that shape.
 - Two faults that cancel out leave the totals right.
-- The tables inside the text of a whole page, from a single-stage recogniser, are not checked; their element is listed in `not_read`, as are failed elements and tables past the size limits of [`table_grid.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_grid.py).
+- The tables inside the text of a whole page, from a single-stage recogniser, are not checked; their element is listed in `not_read`, as are failed elements and tables past the size limits of [`table_grid.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/table_grid.py).
 - In one table at most 200 stated totals of total rows, and 8 total columns, are judged, and none in a table of more than 10,000 rows times columns. The rest could not be judged.
 - It checks shape and sums. It is not accounting advice.
