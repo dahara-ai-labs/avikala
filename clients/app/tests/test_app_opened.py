@@ -65,6 +65,13 @@ def test_an_opened_result_is_a_finished_document(tmp_path: Path) -> None:
         "checks": [
             {"id": "reading", "name": "Every part found was read", "state": "done"},
             {"id": "tables", "name": "Shape of tables", "state": "done"},
+            # The result does not say how sure its reader was.
+            {
+                "id": "unsure_reading",
+                "name": "Parts the reader was not sure of",
+                "state": "could_not_run",
+                "quiet": True,
+            },
         ],
         # None is named: it can be.
         "language": {},

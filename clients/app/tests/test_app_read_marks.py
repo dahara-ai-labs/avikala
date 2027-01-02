@@ -140,12 +140,14 @@ def test_of_a_reading_that_was_stopped_nothing_says_that_no_problem_was_found(
 
     assert stopped["state"] == "stopped"
     ids = [one["id"] for one in stopped["checks"]]
-    assert ids == ["reading", "tables", "totals"]
+    assert ids == ["reading", "tables", "totals", "unsure_reading"]
+    assert stopped["checks"][-1]["quiet"]
     # What was read was checked, so the check of tables ran in part.
     assert [one["state"] for one in stopped["checks"]] == [
         "could_not_run",
         "incomplete",
         "could_not_run",  # No stated total in what was read.
+        "could_not_run",  # How sure the reader was is not known.
     ]
     assert "did not finish" in stopped["checks"][0]["why"]
     assert stopped["checks"][0]["name"] == "Every part found was read"
@@ -425,7 +427,12 @@ def test_the_list_does_not_wait_for_checks_that_are_at_work(
     assert [(one["state"], one["why"]) for one in first["checks"]] == [
         ("could_not_run", "Not checked yet.")
     ]
-    assert {one["state"] for one in later["checks"]} == {"done"}
+    asked = [one for one in later["checks"] if not one.get("quiet")]
+    assert {one["state"] for one in asked} == {"done"}
+    # The scripted reader does not say how sure it was.
+    assert [one["id"] for one in later["checks"] if one.get("quiet")] == [
+        "unsure_reading"
+    ]
 
 
 def test_a_document_deleted_on_its_way_to_be_checked_is_answered(

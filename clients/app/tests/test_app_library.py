@@ -413,7 +413,9 @@ def test_stopping_sends_nothing_more_and_keeps_what_was_read() -> None:
         "reading": "could_not_run",
         "tables": "incomplete",
         "totals": "could_not_run",
+        "unsure_reading": "could_not_run",
     }
+    assert stopped["checks"][-1]["quiet"]  # Said, and no failure.
     assert f"{entry['pages_read']} of 3 pages" in stopped["checks"][0]["why"]
     assert any(element["blocks"] for element in first)
     assert sent_later == sent
@@ -628,7 +630,9 @@ def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
         "reading": "could_not_run",
         "tables": "incomplete",
         "totals": "could_not_run",
+        "unsure_reading": "could_not_run",
     }
+    assert found["checks"][-1]["quiet"]  # Said, and no failure.
     # What was on its way did not fail of its own: it was not read.
     parts = [element for part in pages for element in part]
     assert {element["status"] for element in parts} == {"succeeded", "waiting"}
