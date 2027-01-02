@@ -31,7 +31,7 @@ classifiers = [
 requires-python = "==3.12.*"
 dependencies = [
     # The server's own threads and timeouts, and the protocol's types.
-    "anyio>=4.16.0,<5",
+    "anyio>=4.17.0,<5",
     # The client of the target's HTTP interface.
     "httpx>=0.29.0,<1",
     # The official Python SDK of the Model Context Protocol, held to the one
