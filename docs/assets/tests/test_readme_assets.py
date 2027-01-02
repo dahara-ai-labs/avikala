@@ -297,7 +297,7 @@ def test_check_fails_on_a_broken_link_into_the_repository(
     path: str,
     problem: str,
 ) -> None:
-    link = f"https://github.com/daharalabs/avikala/{path}"
+    link = f"https://github.com/dahara-ai-labs/avikala/{path}"
     with (repository / document).open("a", encoding="utf-8") as page:
         page.write(f"\n[a link]({link})\n")
     errors = check_errors(capsys)

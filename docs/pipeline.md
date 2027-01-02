@@ -1,13 +1,13 @@
 # The pipeline and `avikala parse`
 
-The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON and Markdown. It is a library, `avikala.pipeline`, with a thin command on it, `avikala parse`. It needs no GPU of its own: **recognition** is done by an **engine** it reaches over HTTP, and **layout detection** runs on the CPU. The terms in bold are defined in the [glossary](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md), and the choices behind the pipeline (C16 to C30) in the [milestone 3 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-03-pipeline.md).
+The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON and Markdown. It is a library, `avikala.pipeline`, with a thin command on it, `avikala parse`. It needs no GPU of its own: **recognition** is done by an **engine** it reaches over HTTP, and **layout detection** runs on the CPU. The terms in bold are defined in the [glossary](https://github.com/dahara-ai-labs/avikala/blob/main/GLOSSARY.md), and the choices behind the pipeline (C16 to C30) in the [milestone 3 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-03-pipeline.md).
 
 ## The steps
 
 1. **Check the document.** By its signature it is a PDF, PNG or JPEG. It is at most 10 MiB (a library caller may set another limit, `DocumentConfig.max_document_bytes`; the command, the worker and the API may not), it parses, it needs no user password, it has no more pages than the limit, and an image is within [the limits on its size](#the-limits-on-an-image).
 2. **Page triage**, page by page. Today every page goes on to be recognised. The signals a later version will decide on go into the parse report.
 3. **Rasterise** the page: a PDF page at the configured DPI, an image at its own pixels, either scaled down until its long side is within the cap. Rotation and orientation are applied.
-4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it. Where what gave way to a picture sticks out of it, the picture's crop, and its element's box with it, is widened to the smallest rectangle that holds both, before the margin is added. The added part runs along the whole side of the picture. Whenever anything that is read on its own lies in it, even a page number or a caption at the far end, the crop is not widened and the region that sticks out is read on its own as well: its text, or its table, then comes twice, in the picture's text and in an element of its own. This is so with every recogniser, whether it is sent its pictures or reads one as the page. A box that lies 80 % inside a box that sticks out, and sticks out further still, gives way to that box, and its farthest part is in no crop ([#337](https://github.com/daharalabs/avikala/issues/337)).
+4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it. Where what gave way to a picture sticks out of it, the picture's crop, and its element's box with it, is widened to the smallest rectangle that holds both, before the margin is added. The added part runs along the whole side of the picture. Whenever anything that is read on its own lies in it, even a page number or a caption at the far end, the crop is not widened and the region that sticks out is read on its own as well: its text, or its table, then comes twice, in the picture's text and in an element of its own. This is so with every recogniser, whether it is sent its pictures or reads one as the page. A box that lies 80 % inside a box that sticks out, and sticks out further still, gives way to that box, and its farthest part is in no crop ([#337](https://github.com/dahara-ai-labs/avikala/issues/337)).
 5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says. A table that [goes on from the page before](#a-table-that-goes-on-over-the-page) gets the headings above it.
 6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type. Where an answer is empty, or layout detection found no region on the page, [the page image's ink is asked](#nothing-read-is-a-failure).
 7. **Assemble** the **elements** in reading order, and the Markdown.
@@ -45,15 +45,15 @@ avikala setup
 avikala parse my.pdf --markdown my.md --output my.json
 ```
 
-If the shell then does not find `avikala`, run `uv tool update-shell` and open a new one. `uv tool upgrade avikala` takes a newer release, and `uv tool uninstall avikala` removes the command. uv resolves the dependencies when it installs, within the bounds of [`core/pyproject.toml`](https://github.com/daharalabs/avikala/blob/main/core/pyproject.toml); it does not use the repository's lock file.
+If the shell then does not find `avikala`, run `uv tool update-shell` and open a new one. `uv tool upgrade avikala` takes a newer release, and `uv tool uninstall avikala` removes the command. uv resolves the dependencies when it installs, within the bounds of [`core/pyproject.toml`](https://github.com/dahara-ai-labs/avikala/blob/main/core/pyproject.toml); it does not use the repository's lock file.
 
 To try a commit that no release holds, install it from the repository instead, which needs Git. The line again with `--reinstall` takes a newer commit. CI installs this way from each commit and reads a page, on Linux and macOS.
 
 ```sh
-uv tool install --python 3.12 "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+uv tool install --python 3.12 "git+https://github.com/dahara-ai-labs/avikala.git#subdirectory=core"
 ```
 
-With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](#figures-in-the-markdown) and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)).
+With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](#figures-in-the-markdown) and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/dahara-ai-labs/avikala/issues/242)).
 
 **Updating from a version that read with GLM-OCR:** run `avikala setup` again, which fetches the new default. To keep GLM-OCR, whose files stay where they are, give `--profile glm-ocr` or set `AVIKALA_PROFILE=glm-ocr`.
 
@@ -76,7 +76,7 @@ It changes nothing of the reading: no other recogniser is chosen, and no element
 | A part is in a script that is neither the language's nor Latin, the rule `other_script` | At least 20 letters in the part, and more than half of them in such scripts | A finding of the kind *doubtful* for the element, and a line under it |
 | A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* about the whole document, with no page and no element, and a line above everything |
 
-The findings are in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, may be misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, may be misread]`. A [footnote or side text](#footnotes-and-side-text-in-the-markdown) has no such line: its marker says it. These regular expressions find them with the multiline flag. Recognised text cannot write the first; it cannot write the second where a language was named, the only parse that writes that line:
+The findings are in the result's [`findings`](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, may be misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, may be misread]`. A [footnote or side text](#footnotes-and-side-text-in-the-markdown) has no such line: its marker says it. These regular expressions find them with the multiline flag. Recognised text cannot write the first; it cannot write the second where a language was named, the only parse that writes that line:
 
 ```text
 ^\[(?:Table|Print) (p[0-9]+-[0-9]+) on page ([0-9]+): in another script, may be misread\]$
@@ -95,7 +95,7 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 - **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show page numbers, nor a [header or footer that repeats](#running-headers-and-footers), so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
 - **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali or Devanagari letters, is marked.
-- **A script that is rare in answers** may not be listed [in the code](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
+- **A script that is rare in answers** may not be listed [in the code](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
 
 The languages that can be named, with the scripts taken as theirs (Latin letters are taken in every language):
 
@@ -187,7 +187,7 @@ uv run avikala parse core/tests/documents/text-page.pdf \
 
 Standard error holds only what the command has to say: the parse report, why a parse failed, what is wrong with the command line, or that an engine said it had died (the engine client's warnings, which hold no address). ONNX Runtime's native logger can write a warning there as it is imported, on some virtual machines, so the command discards what is written to standard error during that one import. A program that uses the library sees it.
 
-The result goes to standard output unless `--output` names a file. It is UTF-8 JSON that validates against [`result.v1.schema.json`](https://github.com/daharalabs/avikala/blob/main/contracts/result.v1.schema.json). `--markdown` also writes the result's `markdown` to a file.
+The result goes to standard output unless `--output` names a file. It is UTF-8 JSON that validates against [`result.v1.schema.json`](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/result.v1.schema.json). `--markdown` also writes the result's `markdown` to a file.
 
 ## Configuration
 
@@ -222,7 +222,7 @@ Flags and `AVIKALA_*` variables, and nothing else. A flag wins over its variable
 - **Retries.** A request is sent again, up to four times in all, after a connection error, a 429, 502, 503 or 504, or an answer of a vLLM that is stopping: a success with `finish_reason: "abort"`, or a 500 that says it is shutting down, or, once only, a 500 that says its engine died. It goes over a new connection, and one that answered 503 is closed, so that behind one address with several engines a request can leave an engine that is being removed ([what each engine does](kubernetes.md#scaling-on-the-engines-queue), read from their sources; [what vLLM did on Modal](modal.md#what-vllm-with-glm-ocr-did-on-modal)). After a 503 or one of those answers of a vLLM, the last of the four is not sent until 30 s after the first of them, the longest the Kubernetes target's engine drains, where `--overall-timeout` leaves that time and the engine named no wait in `Retry-After`. So against an engine that keeps answering 503, a request fails after about 30 s. Retries are not configurable from the command.
 - **Timeouts** are numbers of seconds above 0. `--overall-timeout` bounds each recognition request, not the parse, and not `--wait-ready`, which has its own time. A connection has 10 s to open. A request that stays quiet for longer than `--read-timeout` fails and is not sent again.
 
-The library's `PipelineConfig` has more than the command offers: the layout thresholds and thread count, the label table, the crop margin and the number of page images held. See [`config.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/config.py) and [`layout.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/layout.py).
+The library's `PipelineConfig` has more than the command offers: the layout thresholds and thread count, the label table, the crop margin and the number of page images held. See [`config.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/config.py) and [`layout.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/layout.py).
 
 ## Against an engine on Modal
 
@@ -251,7 +251,7 @@ Modal [ends a web request after 150 s](https://modal.com/docs/guide/webhook-time
 
 The [local engine](#the-local-engine) lets the pipeline run against a real recogniser on an Apple-silicon Mac, with no GPU account and no spend. From a checkout it can also be run by itself, to see the pipeline work from end to end. It is a smoke test. Nothing it shows says how accurate, fast or costly the pipeline is, and its output may differ from that of the engines the project measures (vLLM and SGLang on an L4) and is not compared with it.
 
-The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with GGUF conversions of three recognisers: PaddleOCR-VL-1.8's from its publisher, the other two from `ggml-org`. Licences and revisions are in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md).
+The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with GGUF conversions of three recognisers: PaddleOCR-VL-1.8's from its publisher, the other two from `ggml-org`. Licences and revisions are in [`NOTICE`](https://github.com/dahara-ai-labs/avikala/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-04-inference-on-modal.md).
 
 ### The commands
 
@@ -288,7 +288,7 @@ The [recogniser profiles](#recogniser-profiles) run unchanged, and the engine is
 
 ## Recogniser profiles
 
-A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit, the pictures it is not sent and whether it reads a whole page. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/avikala/tree/main/core/src/avikala/pipeline/recogniser_profiles/), each saying which model card it was written from.
+A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit, the pictures it is not sent and whether it reads a whole page. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/dahara-ai-labs/avikala/tree/main/core/src/avikala/pipeline/recogniser_profiles/), each saying which model card it was written from.
 
 | Profile | Image sides a multiple of | Pixels | Sampling | Token limit |
 |---|---|---|---|---|
@@ -322,7 +322,7 @@ So lettering in a figure that is less than half a page is not in the result, nor
 
 ### Tables in OTSL
 
-PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. A cell's text is escaped, so that it can add no markup, but for `<sup>`, `<sub>`, `<s>`, `<strike>` and `<del>` tags that open and close in order: those [raise, lower or strike out](#a-tables-marks-and-line-breaks) the text, as in an HTML table. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
+PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. A cell's text is escaped, so that it can add no markup, but for `<sup>`, `<sub>`, `<s>`, `<strike>` and `<del>` tags that open and close in order: those [raise, lower or strike out](#a-tables-marks-and-line-breaks) the text, as in an HTML table. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
 
 The tokens reach the client with no request field and no engine flag, so the requests carry none. In the model's tokenizer they are not special tokens, so vLLM and SGLang, whose `skip_special_tokens` drops only those, keep them (checked by decoding them with Transformers 5.18.0 and 5.25.0 from the pinned tokenizer, not yet on a running engine). In the makers' GGUF file they are user-defined tokens, which llama.cpp writes out. The makers' toolkit sends `skip_special_tokens: false` for tables; if a real engine drops the tokens, every table fails with "it has no table token", and that field is what to send.
 
@@ -387,7 +387,7 @@ The other way, a drawing or a stain in several different pieces can count, as ca
 
 Neither rule notices print that differs from its ground by less than about a fifth of the grey range, such as very pale grey or a colour as light as its ground.
 
-The code is [`ink.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/ink.py).
+The code is [`ink.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/ink.py).
 
 ### Print that no region covers
 
@@ -425,7 +425,7 @@ It is no detector of text the other way either: three or more irregular marks in
 
 ## A table that goes on over the page
 
-Each page is read alone, so a later part of a long table that has no headings has only its own lines to say which column is which, and two that are seldom filled together, as money out and money in, can come back as one. So a table that **goes on** from the page before is sent with the headings of the page where they stand set above it, and that picture is read in place of the other ([#252](https://github.com/daharalabs/avikala/issues/252)). Its element is still the page's own table, in its own box, and the added row is taken out of its text again. The Markdown and the exports give each page's table as before: the parts are not joined into one.
+Each page is read alone, so a later part of a long table that has no headings has only its own lines to say which column is which, and two that are seldom filled together, as money out and money in, can come back as one. So a table that **goes on** from the page before is sent with the headings of the page where they stand set above it, and that picture is read in place of the other ([#252](https://github.com/dahara-ai-labs/avikala/issues/252)). Its element is still the page's own table, in its own box, and the added row is taken out of its text again. The Markdown and the exports give each page's table as before: the parts are not joined into one.
 
 **Whether it goes on is told from boxes and pictures**, without a model and before the later table is read, and in doubt it does not:
 
@@ -460,19 +460,19 @@ A recogniser can leave a whole column out of a wide table and answer with a tabl
   ```
 
 - in an export to [Excel or CSV](export.md), in the table's status and as a finding of the kind *doubtful*;
-- in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks), with the check `lost_column`, the page and the table's element, while `checks` says that the check ran, so that no finding can be told from nobody having looked. A program that uses the library has both as `ParseOutcome.findings` and `ParseOutcome.checks`, and [the parse report](#the-parse-report) holds them too.
+- in the result's [`findings`](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/README.md#findings-and-checks), with the check `lost_column`, the page and the table's element, while `checks` says that the check ran, so that no finding can be told from nobody having looked. A program that uses the library has both as `ParseOutcome.findings` and `ParseOutcome.checks`, and [the parse report](#the-parse-report) holds them too.
 
 It names the table, not the column, as it cannot tell which one is missing.
 
 **It is a guess, and both ways.** It finds many lost columns and not all of them, and now and then says it of a table that is whole. Two columns read as one are mostly not marked. A whole table without ruled lines can be marked where the cells of one column stand in two pieces, as a currency sign apart from its amount. **No finding is no proof that a table is whole.**
 
-**What it does not look at, it says.** A table read with fewer than three rows or two columns, one that lies on its side, a picture too grainy or with too little writing, a table in a part that was not found as one, and a part that holds more than one table each have a finding of the kind `could_not_be_judged`, with the reason; the Markdown says nothing of them. Where nothing was read of a page, `checks` says that the check is `incomplete`; where a single-stage recogniser reads each page whole, or nothing at all was read, that it `could_not_run`; and why. [The rules](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) are listed with the contract.
+**What it does not look at, it says.** A table read with fewer than three rows or two columns, one that lies on its side, a picture too grainy or with too little writing, a table in a part that was not found as one, and a part that holds more than one table each have a finding of the kind `could_not_be_judged`, with the reason; the Markdown says nothing of them. Where nothing was read of a page, `checks` says that the check is `incomplete`; where a single-stage recogniser reads each page whole, or nothing at all was read, that it `could_not_run`; and why. [The rules](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/README.md#findings-and-checks) are listed with the contract.
 
-The code is [`table_columns.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
+The code is [`table_columns.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
 
 ## A reading the recogniser was unsure of
 
-With the default recogniser, a part that the reader itself was unsure of is marked ([#311](https://github.com/daharalabs/avikala/issues/311)). **It misses badly read print more often than not, single wrong letters, a wrong figure in a table, and most bad English handwriting. A part without a mark is not proven right.**
+With the default recogniser, a part that the reader itself was unsure of is marked ([#311](https://github.com/dahara-ai-labs/avikala/issues/311)). **It misses badly read print more often than not, single wrong letters, a wrong figure in a table, and most bad English handwriting. A part without a mark is not proven right.**
 
 **Where it was confirmed.** With the local engine: llama.cpp with the weights `avikala setup` fetches. With another engine, such as vLLM on the [Modal target](modal.md) or one of your own, or with other weights, the numbers can differ: the check runs there too, and has not been confirmed there. The `glm-ocr` and `qwen3.5-4b` profiles ask for nothing and list no such check. There is no flag to turn it off; in the library, `RecognitionConfig(mark_unsure=False)` does, and the [benchmarks](benchmarks.md) run so.
 
@@ -493,7 +493,7 @@ Each is `doubtful`. A page has one finding and none for its parts where most of 
 
 Where the check is not listed, or `could_not_run`, nothing is known of the reading: that is not the same as `done` with no finding. It is `could_not_run` where no probabilities came, and `incomplete` where they came for some parts alone, or past 1,000 findings. An engine that gives none, or gives them in another form, fails no parse. One that refuses the question, by 400, 403, 404, 422, 500 or 501, is sent the request once more without it, within the same `--overall-timeout` and the same four attempts; if that fails too, the part fails. Where that has been answered at once twice in one document, the engine is taken to refuse: the rest of the document is not asked, and the check says that it refused.
 
-The code is [`certainty.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/certainty.py) and [`unsure_check.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/unsure_check.py).
+The code is [`certainty.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/certainty.py) and [`unsure_check.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/unsure_check.py).
 
 ## Figures in the Markdown
 
@@ -707,7 +707,7 @@ def observer(event: ParseEvent) -> None:
 outcome = await pipeline.parse(data, observer=observer)
 ```
 
-The command, the worker and the targets give none. The events are frozen values, in [`events.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/events.py), and their fields are named as in `result.v1`:
+The command, the worker and the targets give none. The events are frozen values, in [`events.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/events.py), and their fields are named as in `result.v1`:
 
 | Event | When | What it holds |
 |---|---|---|
@@ -813,7 +813,7 @@ It is **not** safe against:
 - a bare URL that your renderer turns into a link by itself;
 - the commands with which a math renderer makes links.
 
-In a table that a recogniser answers as HTML, a numbered character reference of more than 640 digits is kept as text; elsewhere any number of leading zeros reads the same. The module's [docstring](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/markdown.py) lists what is shown as text rather than as recognised.
+In a table that a recogniser answers as HTML, a numbered character reference of more than 640 digits is kept as text; elsewhere any number of leading zeros reads the same. The module's [docstring](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/markdown.py) lists what is shown as text rather than as recognised.
 
 ### Which text is math
 
@@ -835,12 +835,12 @@ The same spans are math when an element's text is normalised: no rule that remov
 
 ONNX Runtime's official builds send telemetry to Microsoft by default, and only `ORT_DISABLE_TELEMETRY=1`, set before ONNX Runtime starts, stops it. The layout adapter sets it before it imports ONNX Runtime, which covers the command. A process that imported ONNX Runtime first can only be warned. So every image of a **target** sets `ORT_DISABLE_TELEMETRY=1` in its environment, as the API's, the worker's and [the Modal target's](modal.md#the-modal-target) do. A program that uses the library beside other users of ONNX Runtime should set it too. See [ADR 0007](adr/0007-layout-detection-on-onnx-runtime.md).
 
-In the repository, the layout adapter is the only module that imports ONNX Runtime, and the test session sets the variable; [a test](https://github.com/daharalabs/avikala/blob/main/core/tests/test_onnx_runtime_imports.py) fails on an import elsewhere in the project's Python files, code kept in a string included, and imports what each command that runs the pipeline imports, in a fresh process. The scan cannot see a module run with `-m`, a command in a shell string, or what the `justfile` and the workflows run, which are not Python files. No test sees a one-off command: before one such as `python -c "import onnxruntime"`, set the variable. To read the installed version, `importlib.metadata.version("onnxruntime")` imports nothing.
+In the repository, the layout adapter is the only module that imports ONNX Runtime, and the test session sets the variable; [a test](https://github.com/dahara-ai-labs/avikala/blob/main/core/tests/test_onnx_runtime_imports.py) fails on an import elsewhere in the project's Python files, code kept in a string included, and imports what each command that runs the pipeline imports, in a fresh process. The scan cannot see a module run with `-m`, a command in a shell string, or what the `justfile` and the workflows run, which are not Python files. No test sees a one-off command: before one such as `python -c "import onnxruntime"`, set the variable. To read the installed version, `importlib.metadata.version("onnxruntime")` imports nothing.
 
 ## What the simulator can and cannot show
 
 The [simulator](simulator.md) answers with what it was sent: each element's text is the data URL of its region's image and the prompt, not the words on the page.
 
-**It shows** that a document goes through every step to a schema-valid result, that each region's image reaches the engine and the answer reaches its own element, and that failures, limits and retries are handled. The end-to-end tests are [`test_parse_simulator.py`](https://github.com/daharalabs/avikala/blob/main/core/tests/test_parse_simulator.py).
+**It shows** that a document goes through every step to a schema-valid result, that each region's image reaches the engine and the answer reaches its own element, and that failures, limits and retries are handled. The end-to-end tests are [`test_parse_simulator.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/tests/test_parse_simulator.py).
 
 **It cannot show** recognition quality, speed or cost, or that an engine could read what it was sent: it does not decode images. Its echo is as long as the image sent, so at a profile's token limit the echo of a large image, such as a whole page in a single-stage pipeline, is cut off and its element fails. Pass a high `--max-tokens`, as the example above does. That says nothing about how often a real recogniser is cut off.

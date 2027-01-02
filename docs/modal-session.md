@@ -1,6 +1,6 @@
 # A paid engine session
 
-This page is for the person who runs one **engine**'s paid session on Modal: tasks 4.5, 4.6 and 4.7 of the [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md). One command does the whole session and stops the app. It spends, so it runs only after the owner approves it in that working session.
+This page is for the person who runs one **engine**'s paid session on Modal: tasks 4.5, 4.6 and 4.7 of the [milestone 4 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-04-inference-on-modal.md). One command does the whole session and stops the app. It spends, so it runs only after the owner approves it in that working session.
 
 All four engines have had a session on Modal, on 2026-12-27 (UTC), at commits `3185b18`, `577970f` and `febcb41`, the last a merge that was never pushed; [`docs/modal.md`](modal.md#what-vllm-with-glm-ocr-did-on-modal) says what each showed. Changes made to the command after those commits have not run there. All of it can be tried against stand-ins, with [`--dry-run`](#try-it-first-for-nothing).
 
@@ -48,7 +48,7 @@ Then it starts the app and runs these steps, each with a time limit of its own:
 | Step | What it does | Engines |
 | --- | --- | --- |
 | `unauthorised` | A request without the headers gets 401 and starts no container. Anything else ends the session. | all |
-| `cold-starts` | Clears the compile cache and records three [cold starts](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files). Writes `results/cold-start/`. | all |
+| `cold-starts` | Clears the compile cache and records three [cold starts](https://github.com/dahara-ai-labs/avikala/blob/main/results/README.md#cold-start-files). Writes `results/cold-start/`. | all |
 | `smoke` | `avikala parse` of each fixture in both shapes. Writes `results/smoke/<engine>/`. | all |
 | `paper` | Parses arXiv:1706.03762v7, fetched before the app starts, for cut-off and retried regions. | all |
 | `processor-probe` | A 3,024 × 3,024 image sent as it is: which reading of the processor holds. | GLM-OCR |

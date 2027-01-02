@@ -15,7 +15,7 @@ Neither command runs a reader. Run yours over the made documents and put one fil
 
 | File | What it is |
 |---|---|
-| `<case>.json` | A [`result.v1`](https://github.com/daharalabs/avikala/blob/main/contracts/result.v1.schema.json), as `avikala parse` writes. |
+| `<case>.json` | A [`result.v1`](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/result.v1.schema.json), as `avikala parse` writes. |
 | `<case>.md` | Markdown, from any reader. |
 | `<case>.failed` | An empty file: the reader said that it could not read the document. |
 
@@ -43,7 +43,7 @@ The exit code is 0 whatever the score, and 1 if the folder cannot be scored.
 
 ## The pages
 
-Every company, person, place, date and figure in them is made up, and nothing is copied from anybody's document. A script draws them from [`cases.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/src/avikala_bench/failures/cases.py), and no made page is committed: the set is built when it is wanted, so the repository holds no binary files that can drift from their source.
+Every company, person, place, date and figure in them is made up, and nothing is copied from anybody's document. A script draws them from [`cases.py`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/src/avikala_bench/failures/cases.py), and no made page is committed: the set is built when it is wanted, so the repository holds no binary files that can drift from their source.
 
 - **PDFs** name three of the fourteen standard PDF fonts and embed none, so the set adds no font file ([ADR 0005](adr/0005-licence-and-terms-constraints.md)). Their bytes are the same on every run and every system.
 - **Scans** are such a page rendered by PDFium at 150 DPI, then turned, tilted or soiled, and saved as a PNG. They are the same on every run with the same `uv.lock`; a new version of PDFium or Pillow can change their pixels.
@@ -84,7 +84,7 @@ Every company, person, place, date and figure in them is made up, and nothing is
 
 ## The answers
 
-`<case>.answer.json` holds the case's **expectations**, in the reading order of the document. Each is one thing a right reading does, with the page and the box (fractions of the page, from its top left) it is about. The format is [`answers.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/src/avikala_bench/failures/answers.py).
+`<case>.answer.json` holds the case's **expectations**, in the reading order of the document. Each is one thing a right reading does, with the page and the box (fractions of the page, from its top left) it is about. The format is [`answers.py`](https://github.com/dahara-ai-labs/avikala/blob/main/benchmarks/src/avikala_bench/failures/answers.py).
 
 | Kind | Right when |
 |---|---|

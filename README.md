@@ -342,7 +342,7 @@ For a team, Avikala is a service: send a document over HTTP, get a job, fetch it
 **Try the whole stack on your own computer**, macOS or Linux, with [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), [kubectl](https://kubernetes.io/docs/tasks/tools/) and Docker with about 8 GiB of memory:
 
 ```sh
-git clone https://github.com/daharalabs/avikala.git
+git clone https://github.com/dahara-ai-labs/avikala.git
 cd avikala
 just kind-up         # a small cluster in Docker
 just kind-secrets    # passwords, a certificate and test keys
@@ -369,19 +369,19 @@ You get `202` and the job's ID; `/v1/jobs/{id}` tells its status and `/v1/jobs/{
 | **A reader of its own beyond the Mac** | The local reader runs on Apple-silicon Macs only. Elsewhere you name an engine. |
 | **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` a part of 20 letters or more that is mostly in another script is marked (a shorter one, or one with as much English in it, is not), and without it nothing is. The language check does not mark a wrong reading in the right script. The app, a server and the LangChain loader take no language yet. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
 | **Headers and footers** | One that repeats is left out of the Markdown only where the same text is read again at the same height, so it can stand on every page, as one like `Annual report \| 3` does. A document of one page keeps all of its own. |
-| **Columns and sidebars** | The order of the text can be wrong on pages with columns, sidebars or side headings, and no mark says so. The order has not been measured ([#247](https://github.com/daharalabs/avikala/issues/247)). |
-| **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table. A later page without headings is read with those of the page before [where it is seen to go on](docs/pipeline.md#a-table-that-goes-on-over-the-page). Where that does not happen, it can lose amounts, or have them under the wrong heading, without a mark ([#252](https://github.com/daharalabs/avikala/issues/252)). |
-| **Sideways and tilted scans** | A page scanned sideways or at a slant is read as it lies, without a mark, and a value in a tilted table can land in the row above or below. A rotation that the PDF itself states is applied ([#246](https://github.com/daharalabs/avikala/issues/246)). |
-| **Pictures and charts** | The default reader does not read what they show. Each is named in the Markdown, and `--figures` saves it. [The lettering in them](docs/pipeline.md#pictures-a-recogniser-is-not-sent) can be asked for with `--read-pictures on`. Words under a stamp, a seal or a watermark can be lost ([#248](https://github.com/daharalabs/avikala/issues/248)). |
+| **Columns and sidebars** | The order of the text can be wrong on pages with columns, sidebars or side headings, and no mark says so. The order has not been measured ([#247](https://github.com/dahara-ai-labs/avikala/issues/247)). |
+| **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table. A later page without headings is read with those of the page before [where it is seen to go on](docs/pipeline.md#a-table-that-goes-on-over-the-page). Where that does not happen, it can lose amounts, or have them under the wrong heading, without a mark ([#252](https://github.com/dahara-ai-labs/avikala/issues/252)). |
+| **Sideways and tilted scans** | A page scanned sideways or at a slant is read as it lies, without a mark, and a value in a tilted table can land in the row above or below. A rotation that the PDF itself states is applied ([#246](https://github.com/dahara-ai-labs/avikala/issues/246)). |
+| **Pictures and charts** | The default reader does not read what they show. Each is named in the Markdown, and `--figures` saves it. [The lettering in them](docs/pipeline.md#pictures-a-recogniser-is-not-sent) can be asked for with `--read-pictures on`. Words under a stamp, a seal or a watermark can be lost ([#248](https://github.com/dahara-ai-labs/avikala/issues/248)). |
 | **Handwriting, photographs of pages** | Handwriting is often read badly, in Indian scripts above all; a part the reader was unsure of is marked. Nothing has been published on how well they are read, and [our own test pages](docs/failure-set.md) cover neither. |
 | **Columns of a table** | The reader can leave a whole column out of a wide table. A check of the table's picture finds many such cases and says that the table may have lost a column; it does not find all of them, and can say so of a whole table. Two columns read as one are mostly not marked. In a dense table a description can slip to the line beside its own while every figure is right. [More](docs/pipeline.md#a-table-that-may-have-lost-a-column) |
 | **Marks of an unsure part** | The default reader marks a part that it was itself unsure of. It misses badly read print more often than not, single wrong letters, a wrong figure in a table, and most bad English handwriting. A part without a mark is not proven right. With an engine other than the local one [it has not been confirmed](docs/pipeline.md#a-reading-the-recogniser-was-unsure-of). |
 | **Wrong words** | A single misread word or digit is mostly not marked, unless it breaks a table's sum. The reader can also correct a typing error that is on the page, without saying so. [What the table check finds](docs/table-check.md) is only a part of the faults. |
 | **Sums in Indian languages** | A stated total is recognised by its word in a few languages, not yet in any Indian one (`कुल`, `মোট`), nor where its figures are in native digits. The sum of such a table is not checked. |
-| **Many identical lines** | On such a page the reader can repeat itself until it is cut off. The part is marked as failed and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)). |
+| **Many identical lines** | On such a page the reader can repeat itself until it is cut off. The part is marked as failed and its text is missing ([#242](https://github.com/dahara-ai-labs/avikala/issues/242)). |
 | **Headings of tables** | The default reader does not say which row is a table's heading. In Excel a heading is shown only where the values prove one. |
 
-Found something else? [Tell us](https://github.com/daharalabs/avikala/issues/new?template=bug.yml), with a made-up page if the real one is private.
+Found something else? [Tell us](https://github.com/dahara-ai-labs/avikala/issues/new?template=bug.yml), with a made-up page if the real one is private.
 
 ---
 
@@ -521,7 +521,7 @@ The aim is the lowest measured cost per accurately read page among open self-hos
   <img alt="Figure 7, status by milestone as of 2026-12-30: 8 of 17 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16 then 18; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: done (v0.8.1); 18 Details: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
 </picture>
 
-The app, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/daharalabs/avikala/milestones) are the live record.
+The app, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/dahara-ai-labs/avikala/milestones) are the live record.
 
 ---
 
@@ -538,7 +538,7 @@ Python for the pipeline, the worker, the app's local server and the tools; Rust 
 
 ## 11 · Contributing
 
-**Start here:** pick one of the [open issues](https://github.com/daharalabs/avikala/issues), or open one with the [task](https://github.com/daharalabs/avikala/issues/new?template=task.yml), [bug](https://github.com/daharalabs/avikala/issues/new?template=bug.yml) or [experiment](https://github.com/daharalabs/avikala/issues/new?template=experiment.yml) form.
+**Start here:** pick one of the [open issues](https://github.com/dahara-ai-labs/avikala/issues), or open one with the [task](https://github.com/dahara-ai-labs/avikala/issues/new?template=task.yml), [bug](https://github.com/dahara-ai-labs/avikala/issues/new?template=bug.yml) or [experiment](https://github.com/dahara-ai-labs/avikala/issues/new?template=experiment.yml) form.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/contributing-dark.svg">
@@ -561,7 +561,7 @@ Python for the pipeline, the worker, the app's local server and the tools; Rust 
 With [uv](https://docs.astral.sh/uv/), [rustup](https://rustup.rs/), [just](https://just.systems/) and [Docker](https://docs.docker.com/get-started/get-docker/) installed and Docker running, in bash or zsh:
 
 ```sh
-git clone https://github.com/daharalabs/avikala.git
+git clone https://github.com/dahara-ai-labs/avikala.git
 cd avikala
 rustup install
 uv sync --locked

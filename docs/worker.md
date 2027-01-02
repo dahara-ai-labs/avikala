@@ -1,8 +1,8 @@
 # Worker
 
-The **worker** is the Kubernetes **target**'s service that takes **jobs** from the [job store](job-store.md), runs the **pipeline** on each and finishes it. It is a Python package of its own, `avikala-worker` in [`services/worker/`](https://github.com/daharalabs/avikala/tree/main/services/worker/), which depends on the pipeline (`avikala`), the job store's client and the metrics library. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).
+The **worker** is the Kubernetes **target**'s service that takes **jobs** from the [job store](job-store.md), runs the **pipeline** on each and finishes it. It is a Python package of its own, `avikala-worker` in [`services/worker/`](https://github.com/dahara-ai-labs/avikala/tree/main/services/worker/), which depends on the pipeline (`avikala`), the job store's client and the metrics library. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/dahara-ai-labs/avikala/blob/main/GLOSSARY.md).
 
-It was built in [milestone 8](https://github.com/daharalabs/avikala/blob/main/plans/milestone-08-worker.md). It has its [configuration](#configuration), its [logs](#logs), the job store's scripts and the module that runs them ([`store.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/store.py)), [the loop](#how-a-job-moves-through-the-worker) ([`loop.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/loop.py)), the [parse process](#the-parse-process) with the code that runs it ([`parsing.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/parsing.py)), and its [health endpoints](#health-and-readiness) and [metrics](#metrics) ([`http.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/http.py), [`metrics.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/metrics.py)). [Tests with real worker processes](#what-the-exit-evidence-shows) show a killed worker's job finishing on another and a poisoned job dead-lettered.
+It was built in [milestone 8](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-08-worker.md). It has its [configuration](#configuration), its [logs](#logs), the job store's scripts and the module that runs them ([`store.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/src/avikala_worker/store.py)), [the loop](#how-a-job-moves-through-the-worker) ([`loop.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/src/avikala_worker/loop.py)), the [parse process](#the-parse-process) with the code that runs it ([`parsing.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/src/avikala_worker/parsing.py)), and its [health endpoints](#health-and-readiness) and [metrics](#metrics) ([`http.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/src/avikala_worker/http.py), [`metrics.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/src/avikala_worker/metrics.py)). [Tests with real worker processes](#what-the-exit-evidence-shows) show a killed worker's job finishing on another and a poisoned job dead-lettered.
 
 ## Two programs
 
@@ -140,7 +140,7 @@ The [Kubernetes target](kubernetes.md#the-workloads) runs one worker per pod wit
 
 ## What the exit evidence shows
 
-[`test_exit_evidence.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/tests/test_exit_evidence.py) runs `avikala-worker` processes, two at a time, with their parse processes, against Valkey and the [simulator](simulator.md), with jobs written [as the API writes them](job-store.md#submitting-a-job).
+[`test_exit_evidence.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/tests/test_exit_evidence.py) runs `avikala-worker` processes, two at a time, with their parse processes, against Valkey and the [simulator](simulator.md), with jobs written [as the API writes them](job-store.md#submitting-a-job).
 
 | Test | What happens | What it shows |
 |---|---|---|
@@ -148,7 +148,7 @@ The [Kubernetes target](kubernetes.md#the-workloads) runs one worker per pod wit
 | A poisoned job | Three marked jobs come first in the stream: one whose parse process crashes, one whose parse process never ends and one whose parse process kills its worker. Three ordinary jobs follow. A worker that ends is replaced, as Kubernetes would. | The crash is dead-lettered as `crashed` after one attempt; the one that never ends as `attempts_exhausted` after three; the one that kills its worker as `attempts_exhausted` at its fourth delivery, after three workers. Every ordinary job ends `succeeded` before either of the last two is given up on. |
 | A stopped worker | A worker with a job under way is sent SIGTERM, and the job outlasts `WORKER_SHUTDOWN_TIMEOUT` | The job is handed back and the other worker takes it at once, within a third of `WORKER_CLAIM_IDLE` of the signal. It ends `succeeded` with a delivery count of 1: no attempt was counted against it. The stopped worker exits 0. |
 
-No real document that harms a parser is used: the faults come from a test program given as `WORKER_PARSER`, [`faulty_parse_job.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/tests/faulty_parse_job.py), which fails as a marked document says and is `avikala-parse-job` for any other.
+No real document that harms a parser is used: the faults come from a test program given as `WORKER_PARSER`, [`faulty_parse_job.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/tests/faulty_parse_job.py), which fails as a marked document says and is `avikala-parse-job` for any other.
 
 To run them, which needs Docker and the layout model's weights (`just fetch-models`):
 
@@ -189,7 +189,7 @@ JSON lines on standard output with `timestamp`, `level`, `message`, `target` and
 
 ## The parse process
 
-Each **attempt** runs in a process of its own, `WORKER_PARSER`, by default `avikala-parse-job` ([`parse_job.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/parse_job.py)), started for it and never reused. The worker reads the **document** from the job store and writes it to the process's standard input; the process parses it with the pipeline and writes one JSON object to standard output. No file is written, and the process is not given the job store's URL. It imports the pipeline and the standard library only.
+Each **attempt** runs in a process of its own, `WORKER_PARSER`, by default `avikala-parse-job` ([`parse_job.py`](https://github.com/dahara-ai-labs/avikala/blob/main/services/worker/src/avikala_worker/parse_job.py)), started for it and never reused. The worker reads the **document** from the job store and writes it to the process's standard input; the process parses it with the pipeline and writes one JSON object to standard output. No file is written, and the process is not given the job store's URL. It imports the pipeline and the standard library only.
 
 | It answers | When |
 |---|---|
@@ -216,7 +216,7 @@ Its command line is the worker's: `--job-id`, `--worker-pid`, `--cpu-seconds`, `
 | Its environment | The worker's, less every `WORKER_*` variable, so it never sees `WORKER_REDIS_URL`. The worker sets `MALLOC_ARENA_MAX=2` in it unless it is set, which keeps glibc from reserving an allocation arena of 64 MiB of address space for each of many threads. |
 | What it writes | Its standard output carries the answer alone: the process keeps a copy of it for that and points descriptor 1 at standard error, so that what a library prints, natively or not, is logged and does not spoil the answer. The worker reads at most `WORKER_MAX_RESULT_BYTES` and 64 KiB of it. |
 
-One refusal cannot be told apart: an allocation refused inside libjpeg reaches Python as a broken image, so a JPEG that needs more than the cap is answered `failed` with `unreadable_document`. The job fails after that attempt all the same, but leaves no dead-letter entry. A progressive CMYK JPEG of 9,459 × 9,459 did so in the container of [What a parse takes](#what-a-parse-takes), on 2026-12-24 with the versions there: with 12 CPUs, three times out of three under each `WORKER_JOB_MEMORY` tried from 1,600 to 2,112 MiB, and it parsed every time from 2,240 MiB; with 4 CPUs (`taskset -c 0-3`) it did so at 1,600 MiB and parsed from 1,920 MiB ([how that was measured](https://github.com/daharalabs/avikala/pull/120)).
+One refusal cannot be told apart: an allocation refused inside libjpeg reaches Python as a broken image, so a JPEG that needs more than the cap is answered `failed` with `unreadable_document`. The job fails after that attempt all the same, but leaves no dead-letter entry. A progressive CMYK JPEG of 9,459 × 9,459 did so in the container of [What a parse takes](#what-a-parse-takes), on 2026-12-24 with the versions there: with 12 CPUs, three times out of three under each `WORKER_JOB_MEMORY` tried from 1,600 to 2,112 MiB, and it parsed every time from 2,240 MiB; with 4 CPUs (`taskset -c 0-3`) it did so at 1,600 MiB and parsed from 1,920 MiB ([how that was measured](https://github.com/dahara-ai-labs/avikala/pull/120)).
 
 Inside, the pipeline's own bounds apply: the [limits on an image](pipeline.md#the-limits-on-an-image), the page images it holds and the requests it has in flight.
 
@@ -245,11 +245,11 @@ Cancelling an attempt kills the process's group and waits for the process before
 
 Before it takes a job, the worker runs `WORKER_PARSER --check-config` under the caps of an attempt, with two differences: its address space is `WORKER_JOB_MEMORY` less 768 MiB, and it has 120 s at most, less if `WORKER_JOB_TIMEOUT` is shorter. The process builds the pipeline, its layout model and recogniser profile included, and runs the layout model once on a blank page made in memory; no document is read and no engine asked. A check that fails stops the worker with a message that names `WORKER_PARSER`, and `WORKER_JOB_MEMORY` when an allocation was refused or the check did not answer in time, so that a cap too low stops the deployment before any job is taken.
 
-**The margin.** A parse of two or more pages runs the layout model again, which takes more address space than the check's one run. With the cap out of the way, the check's peak was 1,692 MiB and that of a parse of `two-page-text.pdf` 2,255 to 2,263 MiB. On CI's runner, x86_64 with 4 CPUs, they were 1,213 and 1,807 MiB ([run](https://github.com/daharalabs/avikala/actions/runs/51641156521)), and `parse-limits` fails if their difference passes the margin. Under the cap of an attempt the check would pass where that parse was then given up on as `memory_limit`. With the margin, the check passed every time from a `WORKER_JOB_MEMORY` of 2,464 MiB with 12 CPUs and 2,176 MiB with 4, and the parse succeeded every time there. The check does not stand for the largest documents: a cap it accepts can still be too low for one of them, which is then given up on as `memory_limit`.
+**The margin.** A parse of two or more pages runs the layout model again, which takes more address space than the check's one run. With the cap out of the way, the check's peak was 1,692 MiB and that of a parse of `two-page-text.pdf` 2,255 to 2,263 MiB. On CI's runner, x86_64 with 4 CPUs, they were 1,213 and 1,807 MiB ([run](https://github.com/dahara-ai-labs/avikala/actions/runs/51641156521)), and `parse-limits` fails if their difference passes the margin. Under the cap of an attempt the check would pass where that parse was then given up on as `memory_limit`. With the margin, the check passed every time from a `WORKER_JOB_MEMORY` of 2,464 MiB with 12 CPUs and 2,176 MiB with 4, and the parse succeeded every time there. The check does not stand for the largest documents: a cap it accepts can still be too low for one of them, which is then given up on as `memory_limit`.
 
 **The time limit.** Under some caps too low for it, ONNX Runtime is refused a thread while it loads the model and never returns. With 12 CPUs, a `WORKER_JOB_MEMORY` of 1,584 to 1,656 MiB did this.
 
-The figures not from the runner were measured on 2026-12-24 in the container of [What a parse takes](#what-a-parse-takes) ([how](https://github.com/daharalabs/avikala/pull/120)).
+The figures not from the runner were measured on 2026-12-24 in the container of [What a parse takes](#what-a-parse-takes) ([how](https://github.com/dahara-ai-labs/avikala/pull/120)).
 
 ### What a parse takes
 
@@ -257,7 +257,7 @@ The figures not from the runner were measured on 2026-12-24 in the container of 
 
 Measured on 2026-12-24 with `just parse-limits`, with onnxruntime 1.32.0, Pillow 13.0.0, pypdfium2 5.16.0 and NumPy 2.5.5, on two machines:
 
-- **CI's runner:** GitHub's `ubuntu-24.04`, Linux x86_64, 4 CPUs, Python 3.12.3 ([run](https://github.com/daharalabs/avikala/actions/runs/51591222586)).
+- **CI's runner:** GitHub's `ubuntu-24.04`, Linux x86_64, 4 CPUs, Python 3.12.3 ([run](https://github.com/dahara-ai-labs/avikala/actions/runs/51591222586)).
 - **A container on a Mac:** `python:3.12-slim`, Linux aarch64, Docker 29.9.3 on an Apple M6, 12 CPUs, Python 3.12.16.
 
 | Document | Runner: time | Runner: peak address space (`VmPeak`) | Runner: peak resident (`VmHWM`) | Container: time | Container: `VmPeak` | Container: `VmHWM` |
@@ -268,7 +268,7 @@ Measured on 2026-12-24 with `just parse-limits`, with onnxruntime 1.32.0, Pillow
 | Progressive CMYK JPEG, 9,459 × 9,459 | 7.1 s | 1,713 MiB | 1,375 MiB | 2.5 s | 2,173 MiB | 1,298 MiB |
 | PDF of 500 blank pages | 462 s | 3,058 MiB | 1,861 MiB | 241 s | 3,600 MiB | 1,851 MiB |
 
-**Address space, not memory, sets the cap.** It grows with the CPUs, as threads bring stacks and glibc's allocation arenas with them, and is well above what is resident. In the container, with glibc's default arenas the 500 pages took 5,189 MiB of address space, and 3,593 MiB with `MALLOC_ARENA_MAX=2`, which the worker therefore sets ([how that was measured](https://github.com/daharalabs/avikala/pull/120)). `WORKER_JOB_MEMORY`'s default of 6 GiB leaves about 1.7 times the largest figure with that setting, and would hold the default arenas there too. A host with many more CPUs, or documents with pages larger than these, may need more: a job given up on as `memory_limit` is the sign.
+**Address space, not memory, sets the cap.** It grows with the CPUs, as threads bring stacks and glibc's allocation arenas with them, and is well above what is resident. In the container, with glibc's default arenas the 500 pages took 5,189 MiB of address space, and 3,593 MiB with `MALLOC_ARENA_MAX=2`, which the worker therefore sets ([how that was measured](https://github.com/dahara-ai-labs/avikala/pull/120)). `WORKER_JOB_MEMORY`'s default of 6 GiB leaves about 1.7 times the largest figure with that setting, and would hold the default arenas there too. A host with many more CPUs, or documents with pages larger than these, may need more: a job given up on as `memory_limit` is the sign.
 
 The start-up of a parse process, from spawn to exit, 20 times each after one to warm the caches:
 

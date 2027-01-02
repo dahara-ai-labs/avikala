@@ -24,7 +24,7 @@ from trove_classifiers import classifiers as known_classifiers
 import packages
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORY = "https://github.com/daharalabs/avikala"
+REPOSITORY = "https://github.com/dahara-ai-labs/avikala"
 APP = "clients/app/src/avikala_app"
 WEB = ROOT / APP / "web"
 
