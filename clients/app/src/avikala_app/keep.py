@@ -50,6 +50,10 @@ ABOUT = "about.json"
 # What is locked while the app reads a document, or means to.
 _READING = "reading.lock"
 
+# What the person said of a document's language, which is nothing kept of it
+# where the document itself is not.
+LANGUAGE = "language.json"
+
 # What a filesystem that cannot flush a folder says.
 _CANNOT_FLUSH = (errno.EINVAL, errno.ENOTSUP, errno.EBADF)
 
@@ -296,6 +300,14 @@ class Keep:
                 f"What is kept in {self.folder} cannot be read: {error.strerror}."
             ) from None
 
+    def read_own(self, name: str, limit: int) -> bytes | None:
+        """As ``read``, of a file of the app's folder that is of no document."""
+        return self._read(self.folder / name, limit)
+
+    def write_own(self, name: str, content: bytes) -> str | None:
+        """As ``write``, of such a file."""
+        return self._replace(self.folder / name, content)
+
     def make_folder(self, folder: Path) -> None:
         """Make ``folder``, under the one the app keeps in, and each above it, for
         their user alone."""
@@ -462,7 +474,8 @@ class Keep:
             (folder / DOCUMENT).unlink(missing_ok=True)
             # What a write that did not end leaves is nothing kept.
             if all(
-                entry.name == _READING or entry.name.startswith(f".{ABOUT}.")
+                entry.name in (_READING, LANGUAGE)
+                or entry.name.startswith((f".{ABOUT}.", f".{LANGUAGE}."))
                 for entry in folder.iterdir()
             ):
                 self.remove(document)

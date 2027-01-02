@@ -327,6 +327,37 @@ export function saver({ send, key, id, changed, aside }) {
     ],
     /** Once nothing is on its way: saved, or said why not. */
     settled: () => going ?? Promise.resolve(),
+    /**
+     * Bring what is kept here up to what the app keeps now, before it goes on
+     * paper: `same` where nothing was written since; `renewed` where another
+     * window had saved and nothing here was unsaved, what it saved now standing
+     * here; else what stands in the way.
+     *
+     * @returns {Promise<"same" | "renewed" | "conflict" | "another" | "deleted"
+     *   | "silent">}
+     */
+    async renew() {
+      if (state.status === "conflict" || state.status === "deleted")
+        return state.status;
+      if (state.status === "stale") return "another";
+      if (!file) return "same";
+      try {
+        const { status, body } = await call();
+        if (status === 410) return "deleted";
+        if (nothingThere(status, body)) return "another";
+        if (status !== 200 || !Array.isArray(body.corrections)) return "silent";
+        if (!sameReading(body)) return "another";
+        if (body.revision === file.revision) return "same";
+        if (state.unsaved) return adopt(body) ? "same" : "conflict";
+        file = body;
+        doubtful = [];
+        const entries = /** @type {CorrectionsFile} */ (body).corrections;
+        now({ status: "idle", base: entries, entries, message: undefined });
+        return "renewed";
+      } catch {
+        return "silent";
+      }
+    },
     /** The entries that the app keeps of the document as it is read now, none
      * where it has none to correct, `null` where that cannot be had. Nothing is
      * taken up of them. @returns {Promise<Entry[] | null>} */

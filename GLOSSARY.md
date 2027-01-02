@@ -20,6 +20,10 @@ _Avoid_: file, upload, input
 One request to parse one document, identified by a job ID and carrying a status until it finishes or fails.
 _Avoid_: task (the reference's word; here "task" means a unit of development work), request, ticket
 
+**Document kind**:
+What a **document** is: an invoice, a bank statement, a legal text, a letter, a form, a certificate, a report, a scientific paper, slides, a manual, or other; or not known. A **decision** answers it.
+_Avoid_: document type (the file type, PDF or image), category, class
+
 **Page**:
 One page of a document.
 _Avoid_: sheet, image (a page is not always handled as an image)

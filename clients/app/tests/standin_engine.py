@@ -186,12 +186,18 @@ def serve(options: argparse.Namespace) -> None:
             content, finish = engine.answer(prompt["text"])
             engine.wait_for_a_turn()
             time.sleep(options.delay)
+            choice: dict[str, Any] = {
+                "message": {"content": content},
+                "finish_reason": finish,
+            }
+            if asked.get("logprobs") and not options.no_probabilities:
+                # As the real engine when asked, and sure of every token.
+                tokens = [{"token": content, "logprob": 0.0}]
+                choice["logprobs"] = {"content": tokens}
             self.send(
                 200,
                 {
-                    "choices": [
-                        {"message": {"content": content}, "finish_reason": finish}
-                    ],
+                    "choices": [choice],
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1},
                 },
             )
@@ -221,6 +227,9 @@ def parser() -> argparse.ArgumentParser:
     made.add_argument("--delay", type=float, default=0.0, help="seconds per answer")
     made.add_argument("--die-after", type=int, help="stop after this many answers")
     made.add_argument("--nothing-cut-off", action="store_true")
+    made.add_argument(
+        "--no-probabilities", action="store_true", help="answer with none when asked"
+    )
     return made
 
 

@@ -5,6 +5,7 @@
 // The view keeps what is chosen and which mark is at hand, for both views.
 
 import {
+  act,
   appCommand,
   ask,
   documentPath,
@@ -21,11 +22,15 @@ import { notSaved, stillThere } from "./corrections/held.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { openDownloads } from "./downloads/downloads.js";
+import { fitForPaper } from "./downloads/fit.js";
 import { offerable } from "./downloads/model.js";
+import { paper } from "./downloads/paper.js";
 import { figures } from "./figure/figure.js";
 import { pictureTaking } from "./figure/take.js";
 import { isPicture, pictureWidth, shownWidth } from "./figure/words.js";
 import { drawFormulas } from "./formula/formula.js";
+import { chooseLanguage, languageLine, question } from "./language/language.js";
+import { lineOf } from "./language/model.js";
 import { keepLetters, keyList, lettersOn } from "./marks/keys.js";
 import {
   announcement,
@@ -50,8 +55,9 @@ import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
 import { afterPress } from "./press.js";
-import { documentActs } from "./reading/acts.js";
+import { documentActs, whyNot } from "./reading/acts.js";
 import { announce as say } from "./reading/announce.js";
+import { confirm } from "./reading/confirm.js";
 import { follow as followReading } from "./reading/follow.js";
 import { aboutDocument, finishedActs, readingPanel } from "./reading/panel.js";
 import {
@@ -161,9 +167,20 @@ const counted = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
  * @param {() => void} options.noKey The key is refused.
  * @param {Asked} options.asked
  * @param {() => void} options.reopen Open the document anew, the page staying.
+ * @param {ReturnType<typeof import("./language/chosen.js").chosenLanguage>}
+ *   options.language The languages there are.
  * @returns {{ leave: () => void, show: (asked: Asked) => void }}
  */
-export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
+export function openViewer({
+  container,
+  id,
+  key,
+  send,
+  noKey,
+  asked,
+  reopen,
+  language,
+}) {
   const leaving = new AbortController();
   const listen = { signal: leaving.signal };
   /** @type {DocumentShape | undefined} */
@@ -183,6 +200,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   /** @type {"stopped" | "no_key" | null} Why the app no longer answers. */
   let lost = null;
   let printing = false;
+  // Whether every text is kept for the PDF that the app's button makes.
+  let holding = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let looking;
   // How often a call failed while the app answered.
@@ -528,6 +547,122 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     forget: () => fixes.forget(),
   });
 
+  // --- The language ---
+
+  // Whether the list is open, or a choice is on its way.
+  /** @type {import("./language/model.js").Chosen | undefined} Chosen for this document,
+   * and on its way. */
+  let wanted;
+  let held = false;
+  let applying = false;
+  // Whether the question was answered and what came of it is not yet said.
+  let answering = false;
+  // Why the last choice was not kept.
+  let unnamed = "";
+
+  /**
+   * Name the document's language: `chosen`, or else what is chosen from the list.
+   * What is typed is kept first, so that nothing of it is lost as the marks
+   * change.
+   *
+   * @param {import("./language/model.js").Chosen} [chosen]
+   */
+  async function nameLanguage(chosen, fromQuestion = false) {
+    if (!shown?.language) return;
+    fixes.unwish();
+    const picked = chosen ?? (await chooseHereLanguage(shown));
+    if (!picked || leaving.signal.aborted) return;
+    // Said as waiting while what was typed is on its way to the disk.
+    held = fixes.holding();
+    wanted = picked;
+    answering ||= fromQuestion;
+    if (held) drawNow();
+    // One change at a time: the one under way takes the last that was chosen.
+    if (applying) return;
+    applying = true;
+    try {
+      while (wanted) {
+        const found = await fixes.settled();
+        if (leaving.signal.aborted) return;
+        if (
+          found.unsaved &&
+          !(await confirm({
+            head: "Change the language?",
+            text: "Not all of what you typed is saved yet. It is held in this tab until it is.",
+            action: "Change it anyway",
+            keep: "Not yet",
+            signal: leaving.signal,
+          }))
+        )
+          break;
+        if (leaving.signal.aborted) return;
+        /** @type {import("./language/model.js").Chosen} */
+        const next = wanted;
+        const path = `${documentPath(id)}/language`;
+        const answer = await act(key, send, "PUT", path, next);
+        if (leaving.signal.aborted) return;
+        unnamed = answer.kind === "ok" ? "" : (whyNot(answer) ?? "");
+        if (answer.kind === "ok") fixes.named();
+        if (wanted === next) wanted = undefined;
+      }
+    } finally {
+      wanted = undefined;
+      applying = false;
+    }
+    drawNow();
+    follower.now();
+  }
+
+  /** The frame, the panel and the one mark, as they stand. */
+  function drawNow() {
+    draw();
+    drawDock();
+    drawOne();
+  }
+
+  /** The question was answered, or closed, and it is gone from the page: the
+   * keyboard goes to the panel's headline, and what it says now is said once. */
+  function answered() {
+    if (!answering || !shown || shown.asks || shown.caution?.counting) return;
+    answering = false;
+    const panel = container.querySelector(view === "one" ? ".one-view" : ".dock");
+    if (!panel) return;
+    toHeadline(panel);
+    const head = panel.querySelector("h2")?.textContent?.trim();
+    if (head) say(head);
+  }
+
+  /** @param {DocumentShape} opened */
+  async function chooseHereLanguage(opened) {
+    if (!(await language.load())) {
+      unnamed = "The app does not answer.";
+      draw();
+      return null;
+    }
+    const { code, several } = opened.language ?? {};
+    return chooseLanguage({
+      languages: language.languages,
+      current: wanted ?? (several ? { several } : code ? { language: code } : {}),
+      signal: leaving.signal,
+      last: language.last?.language,
+      offered: opened.asks?.languages,
+      text: "Which language is this document in? Parts that came back in other letters are then marked. It is not read again.",
+    });
+  }
+
+  /** The line of the language, for the panels. */
+  const languageNow = () => {
+    const line = namedNow();
+    return line ? languageLine(line, () => void nameLanguage()) : undefined;
+  };
+
+  /** What is named: the one chosen, while it waits to be the document's.
+   * @returns {import("./types.js").NamedLanguage | undefined} */
+  const namedNow = () =>
+    wanted && held
+      ? { ...lineOf(wanted, language.languages), waiting: true }
+      : shown?.language;
+
   /** Whether no reading of the document is under way. */
   const ended = () => Boolean(shown && !live(shown.state));
 
@@ -578,6 +713,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     }
     draw();
     drawDock();
+    answered();
     // What was at hand is of the reading before, which this one replaces.
     if (live(next.state) && !live(before.state)) letGo();
     // "One at a time" showed no mark while it was read, and does not go to one by
@@ -825,6 +961,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       },
       drawn: lists.drawn,
       look: () => draw(),
+      nameLanguage: shown?.language ? () => void nameLanguage() : undefined,
       showKeys: () => {
         const dialog = /** @type {HTMLDialogElement} */ (one("dialog.keys"));
         if (!dialog.open) dialog.showModal();
@@ -832,6 +969,68 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       download: () => void download(),
     };
   }
+
+  // What brings all of the document before it is printed.
+  const sheets = paper({
+    count: () => frames.length,
+    page: async (number) => {
+      const read = await ensure(number);
+      return Boolean(read) && !unread.has(number) && !stale.has(number);
+    },
+    lost: () => lost !== null,
+    unshown: () => !fixes.shown(),
+    fresh: async () => {
+      // Another window may have read it again, or saved a change.
+      await follower.now();
+      if (!ended()) return "It is being read again, so nothing was printed.";
+      const why = await fixes.current();
+      if (why) return why;
+      // Every page is asked for anew, with what is now found on it.
+      for (const frame of frames) stale.add(frame.number);
+      return "";
+    },
+    stamp: () => fixes.stamp(),
+    hold: () => {
+      holding = true;
+      pictures.keepAll(true);
+      for (const frame of frames) {
+        settle(frame);
+        drawFigures(frame);
+      }
+    },
+    release: () => {
+      holding = false;
+      pictures.keepAll(false);
+      if (!leaving.signal.aborted) for (const frame of frames) settle(frame);
+    },
+    unpictured: () =>
+      frames.find(
+        (frame) =>
+          unpictured(frame) && data.get(frame.number)?.elements.some(isPicture),
+      )?.number,
+    texts: () => one(".texts"),
+    at: ({ page, element, block, row, column, added }) => {
+      const read = page === undefined ? undefined : data.get(page);
+      const at = read?.elements.findIndex((one) => one.id === element) ?? -1;
+      const part = one(".texts").querySelector(
+        `.part[data-page="${page}"][data-at="${at}"]`,
+      );
+      // Where it is about no cell, its number stands after the part's last words.
+      if (!part || block === undefined)
+        return (
+          [...(part?.querySelectorAll(".part-failed > *, .block > *") ?? [])].at(-1) ??
+          part
+        );
+      if (column !== undefined && (row !== undefined || added !== undefined))
+        return cellNode(part, { block, row: row ?? 0, column, added }) ?? part;
+      return (
+        (row === undefined ? null : rowNode(part, { block, row })?.cells[0]) ?? part
+      );
+    },
+    retitle: () => {
+      if (!leaving.signal.aborted) titled();
+    },
+  });
 
   // The screen is on its way, so that a second press opens no other.
   let taking = false;
@@ -855,6 +1054,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       id,
       name: shown.name,
       unsaved: () => fixes.unsaved(),
+      print: sheets.print,
       left: leaving.signal,
     });
   }
@@ -958,6 +1158,12 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     shown = found.value;
     titled();
     draw();
+    // For the question, whose buttons are the names of languages.
+    if (shown.language) {
+      language.load().then((got) => {
+        if (got && !leaving.signal.aborted && shown?.asks) draw();
+      });
+    }
     if (shown.state === "opening") again = setTimeout(load, STILL_OPENING);
     else if (!refused(shown)) {
       begin();
@@ -1091,6 +1297,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         <div class="place" data-place="views">${place("views", opened, given)}</div>
         ${lost ? html`<p class="lost" role="alert">${saidLost()}</p>` : nothing}
         ${keptOf === opened.reading && keptOf && !againClosed ? keptLine(opened) : nothing}
+        ${unnamed ? html`<p class="lost" role="alert">${unnamed}</p>` : nothing}
         ${fixes.trouble()}
         <div class="rest">
           ${fixes.saving()}
@@ -1111,6 +1318,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
           <div class="place" data-place="keys">${place("keys", opened, given)}</div>
           ${themeButton(refresh)}
           ${aboutDocument({
+            named: namedNow(),
+            name: () => void nameLanguage(),
             document: readHere(opened) ? opened : undefined,
             acts: own.acts,
             // Said once: the panel says it where it has the same buttons.
@@ -1122,6 +1331,16 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
           })}
         </div>
       </header>
+      ${
+        opened.asks && !live(opened.state)
+          ? question({
+              asks: opened.asks,
+              languages: language.languages,
+              choose: (chosen) => void nameLanguage(chosen, true),
+              other: () => void nameLanguage(undefined, true),
+            })
+          : nothing
+      }
       <nav class="switch tabs" aria-label="What to show">
         ${tab("text", "Text")} ${tab("page", "Page")}
         <a href=${given.href("one")} aria-current=${view === "one" ? "page" : nothing}>One at a time</a>
@@ -1229,6 +1448,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       problem: why,
       reading: readingNow(),
       after: actsNow(),
+      language: languageNow(),
       start,
       rests: rests || shown?.state !== "finished",
     };
@@ -1617,7 +1837,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   function settle(frame) {
     const held = (chosen?.page ?? current?.page) === frame.number;
     const paper = held || frame.paperNear;
-    const text = held || frame.textNear || printing;
+    const text = held || frame.textNear || printing || holding;
     if (paper && !frame.paperFilled) drawPaper(frame);
     else if (!paper && frame.paperFilled) emptyPaper(frame);
     if (text && !frame.textFilled) drawText(frame);
@@ -1629,6 +1849,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   function forPaper(now) {
     printing = now;
     for (const frame of frames) settle(frame);
+    // Paper cannot scroll: what is wider than it is made to fit.
+    if (now) fitForPaper(one(".texts"));
   }
 
   /** @param {Frame} frame @param {boolean} near */
@@ -1714,7 +1936,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         const read = /** @type {PageShape} */ (answer.value);
         noteFresh(found, read);
         data.set(number, read);
-        arrived(number);
+        arrived(number, Boolean(found));
         // It may have changed again while it was on its way.
         return stale.has(number) ? ensure(number) : read;
       });
@@ -1744,8 +1966,9 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     reading = false;
   }
 
-  /** @param {number} number */
-  function arrived(number) {
+  /** @param {number} number
+   * @param {boolean} anew Whether it takes the place of what was held of it. */
+  function arrived(number, anew) {
     const frame = frames[number - 1];
     // A reading that ended before the page asked about it left no live state to
     // tell of it: a mark that its page no longer has is let go.
@@ -1758,7 +1981,10 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     label(frame);
     if (frame.thumbFilled) drawThumb(frame);
     // The part that is chosen may have been read.
-    if (listing || current || view === "one") refreshSoon();
+    // What a person changed or answered is counted off the marks of the pages
+    // held: with another page in place of one, what is said of the whole is too.
+    const counted = anew && fixes.entries().length > 0;
+    if (listing || current || view === "one" || counted) refreshSoon();
     else if (chosen?.page === number) drawDock();
     ribbon();
   }
@@ -1782,7 +2008,10 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
   function want(image, number, wide, thumb = false, figure = false) {
     // A figure is cut from a picture at least as wide, such as the page's own.
     const asked = { page: number, width: wide, thumb, atLeast: figure };
+    // What a picture for paper waits on: that it is there, or that it failed.
+    delete image.dataset.failed;
     pictures.show(image, asked, (url, why) => {
+      if (why) image.dataset.failed = why;
       if (url) {
         image.src = url;
         image.hidden = false;
@@ -2087,10 +2316,10 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
       const crop = /** @type {HTMLElement} */ (image.parentElement);
       crop.style.setProperty("width", `min(100%, ${shownWidth(box, frame)}px)`);
       placeCrop(image, box, frame);
-      wide = Math.max(
-        wide,
-        pictureWidth(crop.clientWidth || 1, box[2] - box[0], devicePixelRatio),
-      );
+      // Where the text is not on screen, as one mark at a time, a picture for
+      // paper is still cut as wide as it is shown.
+      const shownAt = crop.clientWidth || (holding ? shownWidth(box, frame) : 1);
+      wide = Math.max(wide, pictureWidth(shownAt, box[2] - box[0], devicePixelRatio));
     }
     for (const { image } of found) {
       // While the app does not answer, only what is held already can be shown.
@@ -2930,6 +3159,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
             start,
             reading: readingNow(),
             after: actsNow(),
+            language: languageNow(),
           }),
       node,
     );
@@ -3324,6 +3554,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
 
   return {
     leave: () => {
+      sheets.release();
       fixes.close();
       leaving.abort();
       follower.stop();

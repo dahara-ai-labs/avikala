@@ -18,6 +18,13 @@ image_format = "png"
 # is sent all the same.
 unread_labels = ["chart", "footer_image", "header_image", "image", "seal"]
 
+# A request asks for the probability of each token, by which a part the model was
+# unsure of is marked (`pipeline/unsure_check.py`). The rule's cut was confirmed
+# for this model with llama.cpp and the weights `avikala setup` fetches. With
+# another engine, such as vLLM, or other weights the numbers can differ: the
+# check runs there too, and is not confirmed there.
+token_probabilities = true
+
 # The card has no prompt for a whole page, only for a page's elements.
 reads_whole_pages = false
 

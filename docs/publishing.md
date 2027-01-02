@@ -23,7 +23,7 @@ The packages claim Python 3.12, the version that is tested. uv ignores the upper
 
 ## Upload by hand
 
-Version 0.8.0 is tagged and released on GitHub alone: nothing of it was published to PyPI. Version 0.8.1 is uploaded by hand, by the repository's owner, with an [API token](https://pypi.org/help/#apitoken). The workflow [below](#upload-with-the-workflow) is not set up yet.
+Version 0.8.0 is tagged and released on GitHub alone: nothing of it was published to PyPI. Version 0.9.0 is uploaded by hand, by the repository's owner, with an [API token](https://pypi.org/help/#apitoken). The workflow [below](#upload-with-the-workflow) is not set up yet.
 
 From a clean checkout of the release's tag, with [uv](https://docs.astral.sh/uv/):
 

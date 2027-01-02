@@ -3,6 +3,7 @@ index tell a reader to type is run, and what they show is what the loader gives.
 The engine is a stand-in, and a server is the in-memory implementation."""
 
 import ast
+import json
 import os
 import re
 import runpy
@@ -19,8 +20,10 @@ import pytest
 from langchain_core import indexing
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
+from avikala.document_kind import DocumentKind, Kind
 from avikala.local.engine import DEFAULT_PROFILE, Local
 from avikala.local.setup import sized
+from avikala.pipeline.cli import _parser  # pyright: ignore[reportPrivateUsage]
 from avikala.pipeline.figure_lines import COLUMN_REASON
 from avikala.result import Result
 from langchain_avikala import DocumentNotReadError, _server, _ways
@@ -81,8 +84,21 @@ def folder(stand_ins: Engines, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     """A folder with the files that the pages name."""
     for name in ("report.pdf", "march.pdf", "april.pdf"):
         pdf(tmp_path, name)
+    kinds(tmp_path, {"march.pdf.json": "invoice", "april.pdf.json": "not_known"})
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+def kinds(folder: Path, given: dict[str, Kind]) -> None:
+    """``kinds.json``, as ``avikala kind --json`` writes it."""
+    answers = [
+        {"file": file}
+        | DocumentKind(
+            document_kind=kind, probability=0.9, by="model", version="kind-made-up"
+        ).model_dump(mode="json")
+        for file, kind in given.items()
+    ]
+    (folder / "kinds.json").write_text(json.dumps(answers), encoding="utf-8")
 
 
 def run(program: str, server: Memory, names: dict[str, Any] | None = None) -> None:
@@ -110,6 +126,57 @@ def test_a_python_block_runs(
         request.getfixturevalue("engines")
 
     run(program, server)
+
+
+@pytest.mark.usefixtures("engines")
+def test_every_piece_gets_the_kind_of_its_document_or_not_known(
+    folder: Path, server: Memory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    [program] = [b for b in blocks(PAGE, "python") if "kinds.json" in b]
+    pdf(folder, "march.pdf", pages=3)
+
+    def kinds_of_pieces() -> list[tuple[object, object]]:
+        names: dict[str, Any] = {}
+        run(program, server, names)
+        return [
+            (piece.metadata["source"], piece.metadata.get("document_kind"))
+            for piece in names["pieces"]
+        ]
+
+    expected = [("march.pdf", "invoice")] * 3 + [("april.pdf", "not_known")]
+    assert kinds_of_pieces() == expected
+    assert "no answer" not in capsys.readouterr().out
+
+    # The model ended before the second result, whose document cannot be opened.
+    kinds(folder, {"march.pdf.json": "invoice"})
+    (folder / "april.pdf").unlink()
+    assert kinds_of_pieces() == expected
+    assert capsys.readouterr().out == ("april.pdf.json: avikala kind gave no answer\n")
+
+
+def test_the_commands_for_the_kinds_are_the_program_s_and_leave_nothing_old() -> None:
+    [block] = [b for b in blocks(PAGE, "sh") if "kinds.json" in b]
+    [program] = [b for b in blocks(PAGE, "python") if "kinds.json" in b]
+    names: dict[str, Any] = {}
+    exec(program.split("answers =")[0], names)  # noqa: S102 - our own page
+    removed, *commands = [shlex.split(line) for line in block.splitlines()]
+    asked = commands.pop()
+    assert asked[-2:] == [">", "kinds.json"]
+
+    parser = _parser(Local())
+    parsed = [parser.parse_args(words[1:]) for words in commands]
+    kind = parser.parse_args(asked[1:-2])
+
+    assert {words[0] for words in [*commands, asked]} == {"avikala"}
+    # Each document has a result of its own, all of them asked about by the
+    # names that the program looks for.
+    assert {str(p.file): str(p.output) for p in parsed} == names["results"]
+    assert len(set(names["results"].values())) == len(parsed)
+    assert asked[1] == "kind"
+    assert kind.json
+    assert kind.results == list(names["results"].values())
+    # A parse that fails leaves what was at its output.
+    assert removed == ["rm", "-f", *kind.results, "kinds.json"]
 
 
 def _commands(path: Path) -> list[list[str]]:

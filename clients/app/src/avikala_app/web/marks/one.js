@@ -58,6 +58,7 @@ const AROUND = 3;
  * @property {string} problem Why they cannot, in words.
  * @property {unknown} [reading] The panel of a document that is not read to its end.
  * @property {unknown} [after] What can be done with a whole document.
+ * @property {unknown} [language] The line of its language, where it can be named.
  * @property {() => void} start To the first place of all.
  * @property {boolean} [rests] Whether to stay at how the reading ended, rather than
  *   wait for a mark that is being gone to.
@@ -146,7 +147,7 @@ function contents(desk, list) {
 
 /** Nothing to go through: what can be said, and first what was not checked.
  * @param {Told} told */
-function end({ desk, reading, after, total, start }) {
+function end({ desk, reading, after, total, start, language }) {
   const toFirst = total
     ? html`<button class="button main" type="button" @click=${start}>
       Start with the first ${hint(desk, "J")}</button>`
@@ -158,6 +159,7 @@ function end({ desk, reading, after, total, start }) {
     return html`<div class="end">
       ${reading}
       <div class="acts">${toFirst}${beside}</div>
+      ${language}
     </div>`;
   }
   const { head, text } = verdict(desk.document);
@@ -174,6 +176,7 @@ function end({ desk, reading, after, total, start }) {
           : nothing
       }
     </div>
+    ${language}
     ${after ? html`<div class="acts of-whole">${after}</div>` : nothing}
   </div>`;
 }

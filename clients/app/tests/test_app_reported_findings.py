@@ -90,6 +90,17 @@ def _checks(document: Document) -> dict[str, tuple[str, str | None]]:
     return {one.id: (one.state, one.why) for one in document.checks}
 
 
+def _without_how_sure(document: Document) -> dict[str, tuple[str, str | None]]:
+    """The checks of a document whose result does not hold how sure the reader
+    was, which is said quietly, without it."""
+    assert [one.quiet for one in document.checks if one.id == "unsure_reading"] == [
+        True
+    ]
+    return {
+        one: said for one, said in _checks(document).items() if one != "unsure_reading"
+    }
+
+
 def test_the_one_reader_of_a_result_s_lists() -> None:
     said = {
         "findings": [_lost(table=1, missing_after=2, rows=[2], columns=[3])],
@@ -171,7 +182,7 @@ def test_no_check_is_claimed_that_neither_ran_here_nor_is_in_the_result(
 ) -> None:
     document, _ = _shown(tmp_path)
 
-    assert sorted(_checks(document)) == ["reading", "tables"]
+    assert sorted(_without_how_sure(document)) == ["reading", "tables"]
 
 
 def test_a_check_the_app_does_not_know_is_shown_with_its_reason(
@@ -620,6 +631,6 @@ def test_of_one_check_the_app_and_the_result_name_the_worse_state_is_shown(
 
     document, _ = _shown(tmp_path, [], [checked])
 
-    states = _checks(document)
+    states = _without_how_sure(document)
     assert states["tables"][0] == shown
     assert sorted(states) == ["reading", "tables"]

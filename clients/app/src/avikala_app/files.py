@@ -4,8 +4,9 @@ JSON of a document, and their corrections.
 ``JSON`` is the result as read, byte for byte where the document was read to its
 end, and the corrections are a second file: what a machine read and what a person
 wrote are never mixed. Markdown, Excel and CSV have the corrections in them, or
-are as read where that is asked for, and say which. The writers are the
-pipeline's own (``markdown``, ``export_xlsx``, ``export_csv``).
+are as read where that is asked for, and say which. So do the Word file and the
+web page. The writers are the pipeline's own (``markdown``, ``export_html``,
+``export_docx``, ``export_xlsx``, ``export_csv``).
 
 A file never looks complete where it is not. Each says what was not read, what is
 still marked and what was not checked, and the screen says the same before a file
@@ -23,7 +24,7 @@ import json
 import re
 import unicodedata
 import zipfile
-from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -31,7 +32,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from avikala.pipeline import export_csv, export_xlsx
+from avikala.pipeline import export_csv, export_docx, export_html, export_xlsx
 from avikala.pipeline.export import (
     AddedRow as SheetRow,
 )
@@ -73,7 +74,9 @@ from avikala_app.content import (
     page_of,
     uncollected,
 )
-from avikala_app.findings import COUNTED
+from avikala_app.findings import COUNTED, UNSURE_CHECK
+from avikala_app.language import as_marked
+from avikala_app.placed import Places
 from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
     Block,
@@ -91,6 +94,7 @@ from avikala_app.shapes import (
     LookedAt,
     Offer,
     Page,
+    PaperPlace,
     RowAdded,
     Shape,
     SourceBlock,
@@ -103,6 +107,8 @@ from avikala_app.split import split
 
 COMMAND = command_of("avikala_app.files")
 
+# The most a file may be, more than the largest result that is kept.
+MOST_BYTES = 320 * 1024**2
 _NOT_READ_PART = "not read: the reading ended before this part was read"
 _NOT_READ_PAGE = "not read: the reading ended before this page was read"
 # So many pages are named, and the rest counted.
@@ -131,6 +137,8 @@ class Asked(Shape):
     gaps: Gaps = Field(default_factory=Gaps)
     unsaved: bool = False
     """Changes made on the screen are not saved, and so are in no file."""
+    paper: bool = False
+    """What is said is for the printed document, which shows the screen."""
     earlier: bool = False
     """Changes of an earlier reading are not on this one."""
     unreadable: bool = False
@@ -139,6 +147,9 @@ class Asked(Shape):
     as_read: bool = False
     pictures: taken_pictures.Source | None = None
     """Where pictures are cut from, where the document has its own file."""
+    language: str | None = None
+    """The code of the language that the findings were made for, where one was
+    named for the document."""
     element: str | None = None
     """Of the picture that is asked for by itself."""
     markdown_name: str = "document.md"
@@ -209,9 +220,12 @@ class Taken:
 
     asked: Asked
     result: Result
-    """With what was not read standing in it as failed."""
+    """With what was not read standing in it as failed, and with the findings and
+    check of the language named for it, for the writers."""
     content: bytes
     """The file of it as it was read."""
+    unnamed: Result
+    """As ``result``, without what a language named since the reading says."""
 
     @cached_property
     def pages(self) -> list[Page]:
@@ -267,8 +281,9 @@ def taken(asked: Asked) -> Taken | None:
         return None
     if hashlib.sha256(data).hexdigest() != asked.sha256:
         return None
-    read = Result.model_validate_json(data)
-    return Taken(asked, completed(read, asked.gaps), data)
+    read = completed(Result.model_validate_json(data), asked.gaps)
+    said = as_marked(read, asked.language, asked.findings, asked.checks)
+    return Taken(asked, said, data, read)
 
 
 # --- What a file says of itself ---
@@ -500,10 +515,19 @@ def _unchecked(taken: Taken, *, as_read: bool) -> list[Line]:
         Line(kind="could_not_be_judged", text=text)
         for check in taken.asked.checks
         for text in (
-            _missed(check, changed=changed_by_hand) if check.state != "done" else "",
+            _missed(check, changed=changed_by_hand)
+            if check.state != "done" and not check.quiet
+            else "",
             _gathered(check),
         )
         if text
+    ]
+    # One that was never asked is no failure, and is said quietly, as the screen
+    # says it.
+    made += [
+        Line(kind="none", text=f"Not checked: {_lower(check.name)}.")
+        for check in taken.asked.checks
+        if check.quiet
     ]
     if as_read or not taken.values:
         return made
@@ -609,6 +633,14 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
     if asked.unreadable:
         said = "The file of your changes cannot be read, so none of them is in it."
         made.append(Line(kind="failed", text=said))
+    elif asked.paper and asked.unsaved:
+        # What is printed is what is on the screen: one sentence, not two that
+        # say against each other.
+        said = (
+            "With your changes, some of them not yet saved; the marks are those of "
+            "what is saved."
+        )
+        made.append(Line(kind="failed", text=said))
     elif as_read and changes:
         what = "change is" if changes == 1 else f"{changes:,} changes are"
         made.append(Line(kind="corrected", text=f"As read: your {what} not in it."))
@@ -617,7 +649,7 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
         made.append(Line(kind="corrected", text=f"With your {what}."))
     else:
         made.append(Line(kind="none", text="As read, with no changes of yours."))
-    if asked.unsaved:
+    if asked.unsaved and not asked.paper:
         said = "Changes made on the screen that are not saved are not in it."
         made.append(Line(kind="failed", text=said))
     made += _not_read(taken, as_read=as_read)
@@ -632,6 +664,9 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
     if asked.earlier:
         said = "Changes of an earlier reading of the document are not in it."
         made.append(Line(kind="corrected", text=said))
+    if asked.paper and taken.standing(as_read=as_read):
+        said = "The places to look at are listed on the last page."
+        made.append(Line(kind="none", text=said))
     return made
 
 
@@ -639,11 +674,14 @@ def offer(taken: Taken) -> Offer:
     sheets = _sheets(taken, as_read=True)
     tables = sum(one.table is not None for one in sheets)
     return Offer(
+        # The Word file and the web page take as much as each other.
+        no_document=export_html.refusal(taken.result) or None,
         no_excel=export_xlsx.refusal(sheets) or None,
         no_csv=export_csv.refusal(sheets) or None,
         changes=len(taken.values),
         left=len(taken.left),
         changed=lines(taken, as_read=False),
+        places=_paper_places(taken) if taken.asked.paper else [],
         read=lines(taken, as_read=True),
         tables=tables,
         **taken_pictures.offered(
@@ -664,7 +702,7 @@ def _notes(taken: Taken, *, as_read: bool, counted: bool = True) -> list[str]:
     ]
 
 
-# --- Markdown ---
+# --- The text of the document: Markdown, Word and the web page ---
 
 
 def _paragraph(text: str) -> str:
@@ -714,9 +752,41 @@ def _parts(
 
 
 def _lined(finding: Finding) -> bool:
-    """Whether core's writer gives a finding a line by its part."""
+    """Whether core's writer gives a finding a line."""
     column = finding.check == COLUMN_CHECK and finding.kind == "doubtful"
-    return column or finding.check == LANGUAGE_CHECK
+    return column or finding.check in (LANGUAGE_CHECK, UNSURE_CHECK)
+
+
+def _of_no_part(result: Result) -> Mapping[int, str]:
+    """The lines, in core's own words, of the findings about a page or the whole
+    document, by page, 0 for the document; that of a document in Latin letters is
+    written apart."""
+    findings: dict[int, list[ResultFinding]] = {}
+    for one in result.findings:
+        if one.element is None and one.rule != LATIN_ONLY:
+            findings.setdefault(one.page or 0, []).append(one)
+    lines: dict[int, str] = {}
+    for page, of_it in findings.items():
+        # With no element to write, the writer gives those lines and no others.
+        written = to_markdown([], findings=of_it, checks=result.checks)
+        lines[page] = written.rstrip("\n")
+    return lines
+
+
+_TYPED = "Typed by you: this part was not read."
+
+
+def _answered_by(done: Sequence[corrected.Standing]) -> dict[str, str]:
+    """By its element, by its page's number for one about a page, or by "" for the
+    whole document, what a person answered of a line that core's writers put
+    there."""
+    answered: dict[str, str] = {}
+    for one in done:
+        if _lined(one.finding):
+            found = one.finding
+            key = "" if found.whole_document else found.element or f"{found.page}"
+            answered[key] = f"{_ANSWERED[one.state]}."
+    return answered
 
 
 def _body(
@@ -729,16 +799,16 @@ def _body(
     """The parts of the document, each with what is to be said by it: that it was
     not read, or was typed by a person, and what was answered of the line that
     stands under it."""
-    answered: dict[str, str] = {}
-    for one in done:
-        if _lined(one.finding):
-            key = "" if one.finding.whole_document else one.finding.element or ""
-            answered[key] = f"*{_ANSWERED[one.state]}.*"
+    answered = {key: f"*{said}*" for key, said in _answered_by(done).items()}
     blocks: list[str] = []
     if _latin(result):
         blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
-        blocks.append(answered.get("", ""))
+    lines = dict(_of_no_part(result))
+    blocks.append(lines.pop(0, ""))
+    blocks.append(answered.get("", ""))
     for element, written in _parts(elements, result, links):
+        if written and (line := lines.pop(element.page, "")):
+            blocks += (line, answered.get(f"{element.page}", ""))
         blocks.append(written)
         failed = element.status is ElementStatus.FAILED
         # Where the writer says a failed part only in a comment, which is not
@@ -746,7 +816,7 @@ def _body(
         if failed and written and "\n[" not in written:
             blocks.append(f"*{_said_of(element)}*")
         if element.id in typed:
-            blocks.append("*Typed by you: this part was not read.*")
+            blocks.append(f"*{_TYPED}*")
         blocks.append(answered.get(element.id, ""))
     return "\n\n".join(block for block in blocks if block)
 
@@ -783,24 +853,173 @@ def _at(finding: Finding, elements: Mapping[str, Element]) -> str:
     return ", ".join(said)
 
 
+def _line(one: corrected.Standing, named: Callable[[Finding], str]) -> str:
+    """What was found, or what a person did about it, its place and the reason."""
+    if one.state == "open":
+        said = _KIND_WORDS[one.finding.kind]
+        if one.new:
+            said = f"Found after your changes. {said}"
+    else:
+        said = _ANSWERED[one.state]
+    return f"{said}, {named(one.finding)}: {one.finding.reason}"
+
+
+def _paper_places(taken: Taken) -> list[PaperPlace]:
+    """The marks as the last sheet lists them: what is still open, the most
+    pressing first, then what was answered; each with its place as the screen
+    numbers it, so that its number can stand there."""
+    named = Places(_elements(taken, as_read=False)).of
+    # The same findings twice: as the screen numbers their rows, and as the
+    # written tables do, which the words speak of.
+    pairs = list(
+        zip(
+            taken.standing(as_read=False),
+            _as_written(taken, as_read=False),
+            strict=True,
+        )
+    )
+    still = sorted(
+        (pair for pair in pairs if pair[1].state == "open"),
+        key=lambda pair: list(_KIND_WORDS).index(pair[1].finding.kind),
+    )
+    done = [pair for pair in pairs if pair[1].state != "open"]
+    # All of them: paper is what somebody else gets, and no "and more".
+    made: list[PaperPlace] = []
+    for screen, written in (*still, *done):
+        finding = screen.finding
+        words = _line(written, named)
+        if finding.whole_document:
+            made.append(PaperPlace(words=words))
+            continue
+        made.append(
+            PaperPlace(
+                words=words,
+                page=finding.page,
+                element=finding.element,
+                block=finding.block,
+                row=finding.rows[0] if finding.rows else None,
+                column=finding.columns[0] if finding.columns else None,
+                added=finding.rows_added[0] if finding.rows_added else None,
+            )
+        )
+    return made
+
+
 def _listed(
-    found: Sequence[corrected.Standing], elements: Mapping[str, Element], more: str
+    found: Sequence[corrected.Standing], named: Callable[[Finding], str], more: str
 ) -> list[str]:
     """One line for each of ``found`` with its place and reason, up to a number,
     and the rest counted."""
     made: list[str] = []
     for one in found[:_ANSWERS_WRITTEN]:
-        if one.state == "open":
-            said = _KIND_WORDS[one.finding.kind]
-            if one.new:
-                said = f"Found after your changes. {said}"
-        else:
-            said = _ANSWERED[one.state]
-        place = _at(one.finding, elements)
-        made.append(_paragraph(f"{said}, {place}: {one.finding.reason}"))
+        made.append(_line(one, named))
     if (rest := len(found) - _ANSWERS_WRITTEN) > 0:
         made.append(f"And {rest:,} more {more}.")
     return made
+
+
+def _elements(taken: Taken, *, as_read: bool) -> list[Element]:
+    """The elements that Markdown, Word and the web page are given: those read, or
+    with the corrections written in, numbered in the order they stand. What
+    every writer is to be given of the elements is made here and nowhere else."""
+    elements = taken.result.elements if as_read else _written_back(taken)
+    return [
+        one.model_copy(update={"reading_order": order})
+        for order, one in enumerate(elements)
+    ]
+
+
+@dataclass(frozen=True)
+class _Said:
+    """What a file of text says beside what was read."""
+
+    top: list[str]
+    """At its head: what the file says of itself, then each mark that is still
+    open and each that was answered, with its place."""
+    done: list[corrected.Standing]
+    typed: Set[str]
+    """The parts that were not read and that a person typed."""
+
+
+def _said(
+    taken: Taken,
+    elements: Sequence[Element],
+    *,
+    as_read: bool,
+    named: Callable[[Finding], str],
+    pictures: str | None = None,
+) -> _Said:
+    """What a file of ``elements`` says, each mark's place as ``named`` says it;
+    ``pictures`` is what is to be said of pictures that are not in it."""
+    standing = _as_written(taken, as_read=as_read)
+    # The most pressing first.
+    still = sorted(
+        (one for one in standing if one.state == "open"),
+        key=lambda one: list(_KIND_WORDS).index(one.finding.kind),
+    )
+    done = [one for one in standing if one.state != "open"]
+    top = [*_notes(taken, as_read=as_read), *filter(None, [pictures])]
+    top += _listed(still, named, "places still marked")
+    top += _listed(done, named, "places that you answered")
+    typed = {
+        one.id
+        for one in taken.result.elements
+        if not as_read and one.status is ElementStatus.FAILED
+    } - {one.id for one in elements if one.status is ElementStatus.FAILED}
+    return _Said(top, done, typed)
+
+
+# The checks whose lines are said of what was read.
+_OF_WHAT_WAS_READ = (LANGUAGE_CHECK, UNSURE_CHECK)
+
+
+def _still_lined(
+    taken: Taken, done: Sequence[corrected.Standing], *, as_read: bool, markdown: bool
+) -> tuple[Result, Sequence[corrected.Standing]]:
+    """The result whose findings core's writers are given, and of what was
+    answered that which is said by their lines. A line of the check of the letters,
+    or of an unsure reading, is said of what was read: once a person changed the
+    part, it is not said. Where a person answered that it is right as read, it is
+    said as long as that answer stands beside it, as it does everywhere in the
+    Markdown, and in the Word file and the web page not for a page or for an unsure
+    document. As read, it is said."""
+    if as_read:
+        return taken.result, done
+
+    def about(finding: Finding) -> tuple[str, str | None, int | None]:
+        if finding.whole_document:
+            return finding.check, None, None
+        return finding.check, finding.element, None if finding.element else finding.page
+
+    def lined(one: corrected.Standing) -> bool:
+        found = one.finding
+        beside = (
+            markdown
+            or found.element
+            or (found.whole_document and found.check == LANGUAGE_CHECK)
+        )
+        return one.state == "open" or (one.state == "looked_at" and bool(beside))
+
+    of_read = [
+        one
+        for one in _as_written(taken, as_read=False)
+        if one.finding.check in _OF_WHAT_WAS_READ
+    ]
+    gone = {about(one.finding) for one in of_read if not lined(one)}
+    gone -= {about(one.finding) for one in of_read if lined(one)}
+    if not gone:
+        return taken.result, done
+    findings = tuple(
+        one
+        for one in taken.result.findings
+        if (one.check, one.element, None if one.element else one.page) not in gone
+    )
+    # What was answered of a line that is gone, and stood under no part, is not
+    # said by itself: the top of the file lists it.
+    kept = [
+        one for one in done if one.finding.element or about(one.finding) not in gone
+    ]
+    return taken.result.model_copy(update={"findings": findings}), kept
 
 
 def markdown(
@@ -813,32 +1032,92 @@ def markdown(
     """The text of every page, in reading order, under what the file says of
     itself. A part that was not read is said in its place, and what a person
     answered of a finding is said at its line and at the top."""
-    elements = list(taken.result.elements) if as_read else list(_written_back(taken))
-    ordered = [
-        one.model_copy(update={"reading_order": order})
-        for order, one in enumerate(elements)
-    ]
-    by_id = {one.id: one for one in ordered}
-    standing = _as_written(taken, as_read=as_read)
-    # The most pressing first.
-    still = sorted(
-        (one for one in standing if one.state == "open"),
-        key=lambda one: list(_KIND_WORDS).index(one.finding.kind),
+    elements = _elements(taken, as_read=as_read)
+    # The Markdown, which programs read too, names parts by their identifiers.
+    by_id = {one.id: one for one in elements}
+    said = _said(
+        taken,
+        elements,
+        as_read=as_read,
+        named=lambda finding: _at(finding, by_id),
+        pictures=said_of_pictures,
     )
-    done = [one for one in standing if one.state != "open"]
-    typed = {
-        one.id
-        for one in taken.result.elements
-        if not as_read and one.status is ElementStatus.FAILED
-    } - {one.id for one in elements if one.status is ElementStatus.FAILED}
-    body = _body(ordered, taken.result, done, typed, links)
-    notes = [*_notes(taken, as_read=as_read), *filter(None, [said_of_pictures])]
-    said = [_paragraph(line) for line in notes]
-    said += _listed(still, by_id, "places still marked")
-    said += _listed(done, by_id, "places that you answered")
-    head = [f"> {line}" for line in said]
+    result, done = _still_lined(taken, said.done, as_read=as_read, markdown=True)
+    body = _body(elements, result, done, said.typed, links)
+    head = [f"> {_paragraph(line)}" for line in said.top]
     text = "\n>\n".join(head) + "\n\n" + body + "\n"
     return text.encode("utf-8", errors="replace")
+
+
+# What a file says of a sample's pictures, which are not cut.
+_NO_PICTURES_OF_A_SAMPLE = (
+    "The pictures are not in this file: a sample holds only pictures of its pages."
+)
+
+
+def _left_out(made: taken_pictures.Cut) -> str | None:
+    """What a file says of the pictures that are not in it."""
+    if not made.not_in:
+        return None
+    why = ", ".join(f"{count:,} ({reason})" for reason, count in made.not_in.items())
+    return f"{made.saved:,} of {made.of:,} pictures are in this file. Not in it: {why}."
+
+
+def _under(done: Sequence[corrected.Standing], typed: Set[str]) -> dict[str, list[str]]:
+    """What the Word file and the web page say under each element. Core writes
+    its own line for each finding: what was answered of it stands under that of a
+    part, and under that of a document in Latin letters. Of an unsure page or
+    document the list at the top says it."""
+    after: dict[str, list[str]] = {key: [_TYPED] for key in typed}
+    placed = [
+        one
+        for one in done
+        if one.finding.element
+        or (one.finding.whole_document and one.finding.check == LANGUAGE_CHECK)
+    ]
+    for key, answer in _answered_by(placed).items():
+        after.setdefault(key, []).append(answer)
+    return after
+
+
+def document(
+    taken: Taken, kind: Literal["docx", "html"], *, as_read: bool
+) -> tuple[dict[str, object], bytes]:
+    """The Word file or the web page, and how many of the pictures it holds. It
+    says what the Markdown says, by the same lines."""
+    elements = _elements(taken, as_read=as_read)
+    source = taken.asked.pictures
+    cut: taken_pictures.Cut | None = None
+    of_pictures: str | None = None
+    if taken_pictures.pictured(taken.result):
+        if source is None:
+            of_pictures = _NO_PICTURES_OF_A_SAMPLE
+        else:
+            unread = _unread(taken.asked)
+            cut = taken_pictures.cut(source, taken.result, elements, unread=unread)
+            of_pictures = _left_out(cut)
+    places = Places(elements)
+    said = _said(
+        taken, elements, as_read=as_read, named=places.of, pictures=of_pictures
+    )
+    result, done = _still_lined(taken, said.done, as_read=as_read, markdown=False)
+    after = _under(done, said.typed)
+    write = export_docx.to_docx if kind == "docx" else export_html.to_html
+    content = write(
+        elements,
+        findings=result.findings,
+        checks=result.checks,
+        pictures=None if cut is None else cut.pictures,
+        notes=said.top,
+        after=after,
+        title=taken.asked.name,
+        language=taken.asked.language,
+        max_bytes=MOST_BYTES,
+    )
+    if cut is None:
+        return {}, content
+    told = {"saved": cut.saved, "of": cut.of, "not": cut.not_in}
+    return {"pictures": told}, content
 
 
 def _said_of(element: Element) -> str:
@@ -1224,7 +1503,7 @@ def _checks_sheet(taken: Taken, *, changed: bool) -> ExtraSheet:
     rows = [
         (
             _shown(_UNCOUNTED if changed and _counted(check) else check.name),
-            _STATES[check.state],
+            "Not checked" if check.quiet else _STATES[check.state],
             _shown(
                 _NO_TOTAL_AS_READ
                 if changed and check.id == "totals"
@@ -1278,7 +1557,7 @@ def result_file(taken: Taken) -> bytes:
     pipeline writes a part it could not read, so that a program sees it."""
     if not (taken.asked.gaps.parts or taken.asked.gaps.pages):
         return taken.content
-    result = taken.result
+    result = taken.unnamed
     text = to_markdown(result.elements, findings=result.findings, checks=result.checks)
     return result.model_copy(update={"markdown": text}).model_dump_json().encode()
 
@@ -1310,6 +1589,8 @@ def file_of(taken: Taken, kind: DownloadKind, *, as_read: bool) -> bytes:
             return csv_zip(taken, as_read=as_read)
         case "pictures" | "markdown_pictures":
             raise ValueError("made by pictures_of")
+        case "docx" | "html":
+            raise ValueError("made by document")
 
 
 def _unread(asked: Asked) -> Mapping[str, str]:
@@ -1411,6 +1692,8 @@ def _done(found: Taken, asked: Asked) -> tuple[dict[str, object], bytes]:
             if asked.kind in ("pictures", "markdown_pictures"):
                 return pictures_of(found, asked.kind, as_read=asked.as_read)
             try:
+                if asked.kind in ("docx", "html"):
+                    return document(found, asked.kind, as_read=asked.as_read)
                 return {}, file_of(found, asked.kind, as_read=asked.as_read)
             except ExportError as error:
                 # It names limits and places, and quotes no document.

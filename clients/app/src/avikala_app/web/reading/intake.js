@@ -29,12 +29,14 @@ import { tooLarge } from "./words.js";
  *   given again is to be read again, where the app waits for that as something was
  *   changed in it; why it was not read, where it was to be.
  * @param {() => void} options.noKey
+ * @param {() => import("../language/chosen.js").Said | undefined} [options.language]
+ *   What is said of the language of what is given now.
  */
 export function intake(options) {
   const { key, send, limit, changed, open, unsaved, again, noKey } = options;
   /** @type {Taking} */
   const state = { name: null, refused: [] };
-  /** @type {File[]} */
+  /** @type {{ file: File, said: import("../language/chosen.js").Said | undefined }[]} */
   const waiting = [];
   let sending = false;
 
@@ -46,7 +48,8 @@ export function intake(options) {
      *   unsaved: boolean }[]} */
     const asked = [];
     const most = await limit();
-    for (let file = waiting.shift(); file; file = waiting.shift()) {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const { file, said } = next;
       state.name = file.name;
       changed(state);
       /** @param {DocumentError} error */
@@ -56,7 +59,7 @@ export function intake(options) {
         continue;
       }
       const held = unsaved();
-      const found = await upload(key(), send, file, held);
+      const found = await upload(key(), send, file, held, said);
       if (found.kind === "ok") {
         first ??= found.id;
         if (found.held) {
@@ -106,7 +109,9 @@ export function intake(options) {
         state.refused = [];
         state.notice = undefined;
       }
-      waiting.push(...files);
+      // One choice holds for all that are given at once.
+      const said = options.language?.();
+      waiting.push(...files.map((file) => ({ file, said })));
       if (!sending) pass();
     },
     /** Forget what was refused, and what has been seen, as the page is left. */

@@ -43,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from avikala.pipeline import details_dates as dates
 from avikala.pipeline import details_words as words
+from avikala.pipeline.code_language import language_of
 from avikala.pipeline.details_numbers import (
     ANY_LABEL,
     Numbered,
@@ -57,7 +58,11 @@ from avikala.pipeline.details_text import (
     lines_of,
     searchable,
 )
-from avikala.pipeline.figure_lines import COLUMN_CHECK, LANGUAGE_CHECK
+from avikala.pipeline.figure_lines import (
+    COLUMN_CHECK,
+    LANGUAGE_CHECK,
+    UNSURE_CHECK,
+)
 from avikala.pipeline.page_area import covered_share
 from avikala.pipeline.scripts import letters_by_script
 from avikala.pipeline.table_grid import Cell, Table
@@ -112,7 +117,7 @@ _TEXT_KINDS = (
 _PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 # The checks whose finding says that something of a part may not have been read.
-_DOUBTING = frozenset({COLUMN_CHECK, LANGUAGE_CHECK})
+_DOUBTING = frozenset({COLUMN_CHECK, LANGUAGE_CHECK, UNSURE_CHECK})
 
 _HEADED = frozenset({ElementType.TITLE, ElementType.SECTION_HEADING})
 
@@ -316,6 +321,12 @@ class Contents(_Model):
     code_blocks: int
     """Parts that are code, and fenced blocks of code in a part read as
     Markdown."""
+
+    code_language: str | None = Field(default=None, exclude_if=_none)
+    """The language of its code, where exactly one is certain."""
+
+    code_languages: str | None = Field(default=None, exclude_if=_none)
+    """Every language that is certain, with commas, in the alphabet's order."""
 
     pictures_not_read: int
     """Pictures and charts that came with no text."""
@@ -1927,6 +1938,7 @@ def count_contents(
     charts = sum(map(_is_chart, held))
     pictured = sum(page.pictures for page in marked.values())
     code = [block for element in held for block in _code_blocks(element)]
+    told = sorted({name for block in code if (name := language_of(block))})
     empty, covered = _page_shares(result, pages)
     return Contents(
         words=_words(read.lines, letters),
@@ -1943,6 +1955,8 @@ def count_contents(
         )
         + sum(page.formulas for page in marked.values()),
         code_blocks=len(code),
+        code_language=told[0] if len(told) == 1 else None,
+        code_languages=", ".join(told) or None,
         pictures_not_read=sum(
             _is_picture(element) and not (element.text or "").strip()
             for element in held

@@ -48,6 +48,7 @@ from pydantic import (
     ValidationError,
 )
 
+from avikala.pipeline.profiles import load_profile
 from avikala.pipeline.table_check import (
     Answer as TotalAnswer,
 )
@@ -229,6 +230,12 @@ class _Pages(Sequence[Page]):
         return self._made[at]
 
 
+def pages_of(result: Result) -> Sequence[Page]:
+    """The pages of ``result`` as the app shows them, each made when it is first
+    looked at."""
+    return _Pages(by_page(result))
+
+
 def subject(result: Result) -> Subject:
     """What the checks look at in ``result``."""
     elements = by_page(result)
@@ -365,10 +372,29 @@ def _reported_in(result: Path, sha256: str, size: int) -> _Lists | None:
         return reported(data)
 
 
+# The check of how sure the reader was (core, #311). A finding of it names one
+# part, or none where it is about a page or the whole document. Much of one is
+# unsure under one rule alone; a page with more unsure parts than are marked one
+# by one has another.
+UNSURE_CHECK = "unsure_reading"
+_MUCH = "mostly_unsure"
+
+
+def asks_how_sure(profile: str) -> bool:
+    """Whether the reader, with ``profile``, asks how sure it was of what it
+    wrote."""
+    try:
+        loaded = load_profile(profile)
+    except (OSError, ValueError):
+        return False
+    return bool(getattr(loaded, "token_probabilities", False))
+
+
 # What a check of a result is called, in words; another is called by its ID.
 _NAMES = {
     "language_script": "Whether the text is in the script of the named language",
     "lost_column": "Whether a table may have lost a column",
+    UNSURE_CHECK: "Parts the reader was not sure of",
     "result": "What the result says of its checks",
 }
 _UNREAD_ID = "result"
@@ -448,6 +474,33 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
         if (placed := _placed(found, len(pages), elements)) is not None:
             made.append((one.check, placed))
     return made
+
+
+def placed_findings(
+    said: Sequence[ResultFinding], pages: Sequence[Page]
+) -> list[Finding]:
+    """Findings as ``result.v1`` holds them, each held to a place of ``pages`` and
+    with its ID, as those of a result are."""
+    return identified(_of_result(_Lists(findings=tuple(said)), pages))
+
+
+def not_asked(again: bool, helps: bool) -> CheckShape:
+    """That how sure the reader was is not known, of a reading that does not hold
+    it: said quietly, and no check that failed. ``again``: the document can be
+    read again. ``helps``: that is worth saying where no check reads the words."""
+    return CheckShape(
+        id=UNSURE_CHECK,
+        name=_named(UNSURE_CHECK),
+        state="could_not_run",
+        why="It was read before this was possible." if again else None,
+        quiet=True,
+        again=True if again and helps else None,
+    )
+
+
+def check_of(identifier: str, state: CheckState, why: str | None) -> CheckShape:
+    """A check of a result by its ID, as the app says it."""
+    return CheckShape(id=identifier, name=_named(identifier), state=state, why=why)
 
 
 def _with_result(
@@ -595,13 +648,31 @@ def _print_not_read(element: Element) -> str | None:
     return f"Print{where} here was not read."
 
 
+# Why a part was not read, where it can be said in words that mean something to a
+# person who knows nothing of engines: by what the reason holds, and the sentence.
+_PLAIN = (
+    ("cut off", "The answer broke off before its end, so nothing of it was kept."),
+    ("table cannot be read", "Its table came back broken, so nothing of it was kept."),
+    ("did not answer", "No answer came in time, so nothing of it was read."),
+    ("ended before this", "The reading ended before it was read."),
+)
+
+
+def _why_not_read(what: str, message: str | None) -> str:
+    """Why the ``what`` was not read: in plain words, or as the reason says it."""
+    said = message or ""
+    for held, plain in _PLAIN:
+        if held in said:
+            return f"This {what} could not be read. {plain}"
+    return f"This {what} could not be read: {_said(message)}"
+
+
 def _not_read(page: int, element: Element) -> Found:
     what = "page" if _page_not_read(element) else "part"
     return Found(
         kind="failed",
         rule="not_read",
-        reason=_print_not_read(element)
-        or f"This {what} could not be read: {_said(element.error)}",
+        reason=_print_not_read(element) or _why_not_read(what, element.error),
         page=page,
         element=element.id,
     )
@@ -1118,6 +1189,7 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
         page=found.page,
         element=found.element,
         whole_document=True if found.whole_document else None,
+        much=True if check == UNSURE_CHECK and found.rule == _MUCH else None,
         block=found.block,
         rows=list(found.rows) or None,
         columns=list(found.columns) or None,

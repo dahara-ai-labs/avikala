@@ -15,6 +15,7 @@ from typing import Protocol
 from PIL import Image
 from pydantic import Field, field_validator
 
+from avikala.certainty import Certainty
 from avikala.pipeline._model import ConfigModel
 from avikala.pipeline.profiles import load_profile
 from avikala.result import ElementType, TextFormat
@@ -59,6 +60,10 @@ class RecognisedText:
 
     attempts: int
     """How often the request was sent."""
+
+    certainty: Certainty | None = None
+    """How probable the recogniser held what it wrote, if its profile asks and
+    the engine said."""
 
     def __post_init__(self) -> None:
         _check_attempts(self.attempts)
@@ -169,6 +174,11 @@ class RecognitionConfig(ConfigModel):
     read_pictures: bool = False
     """Whether to send the pictures the profile does not (``unread_labels``). It
     does nothing for a profile that sends them all."""
+
+    mark_unsure: bool = True
+    """Whether a part the recogniser was unsure of is marked, where its profile
+    asks the engine for token probabilities. ``False`` asks for none and runs no
+    such check, so that requests, result and Markdown are as without it."""
 
     @field_validator("profile")
     @classmethod

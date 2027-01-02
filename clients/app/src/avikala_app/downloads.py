@@ -29,8 +29,8 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from avikala.pipeline.figure_files import MANIFEST
-from avikala_app import files, taken_pictures
-from avikala_app.corrected import Entry
+from avikala_app import files, language, taken_pictures
+from avikala_app.corrected import WITH_THE_LANGUAGE, Entry
 from avikala_app.corrections import Corrections, RefusedError
 from avikala_app.processes import Answer, DocumentProcess, DocumentProcessError
 from avikala_app.shapes import (
@@ -39,6 +39,7 @@ from avikala_app.shapes import (
     CorrectionsFile,
     DownloadKind,
     Finding,
+    Gaps,
     LookedAt,
     Offer,
     RowAdded,
@@ -48,8 +49,8 @@ from avikala_app.sources import AsRead, Held, Source
 # How long the files of one document, and one check of its tables, may take.
 TIME_LIMIT = 120.0
 CHECK_TIME_LIMIT = 30.0
-# The most a file may be: more than the largest result that is kept.
-MAX_FILE = 320 * 1024**2
+# The most a file may be.
+MAX_FILE = files.MOST_BYTES
 # Of that, and of the time, what the pictures of one zip may take, which leaves
 # room for the rest of it: what goes past either is named in the zip and said.
 PICTURE_BYTES = MAX_FILE - 20 * 1024**2
@@ -70,6 +71,8 @@ MAX_STEM = 150
 
 _TYPES: Mapping[DownloadKind, str] = {
     "markdown": "text/markdown; charset=utf-8",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "html": "text/html; charset=utf-8",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "application/zip",
     "json": "application/json",
@@ -79,6 +82,8 @@ _TYPES: Mapping[DownloadKind, str] = {
 }
 _ENDINGS: Mapping[DownloadKind, str] = {
     "markdown": ".md",
+    "docx": ".docx",
+    "html": ".html",
     "xlsx": ".xlsx",
     "csv": " (CSV).zip",
     "json": ".json",
@@ -120,21 +125,20 @@ def stem_of(name: str) -> str:
     return held
 
 
+def _said_in_name(as_read: bool, partly: bool) -> str:
+    said = ((" (as read)", as_read), (" (partly read)", partly))
+    return "".join(words for words, holds in said if holds)
+
+
 def file_name(
     name: str, kind: DownloadKind, *, as_read: bool, partly: bool, unsaved: bool
 ) -> str:
     """What a file is called: the document's name, what a person should know of
     the file before opening it, and its kind."""
-    said = [
-        words
-        for words, holds in (
-            (" (as read)", as_read),
-            (" (partly read)", partly),
-            (" (saved changes only)", unsaved and kind == "corrections"),
-        )
-        if holds
-    ]
-    return f"{stem_of(name)}{''.join(said)}{_ENDINGS[kind]}"
+    said = _said_in_name(as_read, partly)
+    if unsaved and kind == "corrections":
+        said += " (saved changes only)"
+    return f"{stem_of(name)}{said}{_ENDINGS[kind]}"
 
 
 def disposition(name: str) -> str:
@@ -213,6 +217,10 @@ def sweep() -> None:
             shutil.rmtree(one.path, ignore_errors=True)
 
 
+def _partly(gaps: Gaps) -> bool:
+    return bool(gaps.parts or gaps.pages or gaps.in_part)
+
+
 class _RefusedError(Exception):
     def __init__(self, status: int, error: str) -> None:
         super().__init__(error)
@@ -282,6 +290,8 @@ class Downloads:
         cuts = asked.get("do") == "picture" or asked.get("kind") in (
             "pictures",
             "markdown_pictures",
+            "docx",
+            "html",
         )
         if pictures is None or not cuts:
             yield {}
@@ -339,9 +349,12 @@ class Downloads:
             ],
             "gaps": held.gaps.model_dump(mode="json", exclude_none=True),
             "unsaved": request.query_params.get("unsaved") == "1",
+            "paper": request.query_params.get("paper") == "1",
             "earlier": earlier,
             "unreadable": kept is None,
         }
+        if read.language is not None:
+            asked["language"] = read.language
         if held.document is not None:
             asked["pictures"] = {
                 **self._limits,
@@ -403,14 +416,36 @@ class Downloads:
     async def offer(self, request: Request) -> Response:
         wanted = await self._wanted(request)
         answer = await self._ask(self._files, wanted, do="offer")
-        found = Offer.model_validate(answer.data["offer"])
+        # A browser names a PDF by the window's title, which is given this.
+        partly = _partly(wanted.held.gaps)
+        paper = stem_of(wanted.held.name) + _said_in_name(False, partly)
+        # And of which moment it speaks, so that what goes on paper is of one.
+        found = Offer.model_validate(
+            {
+                **answer.data["offer"],
+                "paper": paper,
+                "result": wanted.read.result,
+                "revision": wanted.asked["revision"],
+                "language": wanted.read.language,
+            }
+        )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
 
     async def download(self, request: Request) -> Response:
         kind = request.path_params["kind"]
         if kind not in _TYPES:
             raise _RefusedError(404, "there is no such thing here")
+        source = self._sources.get(request.path_params["document"])
+        # A file is kept: it says what was found, not that it is being looked for.
+        if source:
+            await source.counted()
         wanted = await self._wanted(request)
+        for _ in range(2):
+            # Another language was named between the two.
+            if not (source and language.still_counting(wanted.asked["checks"])):
+                break
+            await source.counted()
+            wanted = await self._wanted(request)
         if kind in ("pictures", "markdown_pictures") and wanted.held.document is None:
             raise _RefusedError(404, "there is no such thing here")
         if kind == "corrections" and wanted.kept is None:
@@ -422,7 +457,7 @@ class Downloads:
             and wanted.changes
         )
         gaps = wanted.held.gaps
-        partly = bool(gaps.parts or gaps.pages or gaps.in_part)
+        partly = _partly(gaps)
 
         def named(as_kind: DownloadKind) -> str:
             return file_name(
@@ -536,8 +571,14 @@ class Downloads:
 
 def _gone(read: AsRead, entries: Sequence[Entry], found: Checked) -> frozenset[str]:
     """The answered marks that are no more: neither one of what was read that
-    still stands, nor one that the check gives now."""
-    answered = {one.finding for one in entries if isinstance(one, LookedAt)}
+    still stands, nor one that the check gives now. One that goes with a language
+    is not among them: it comes back where another is named."""
+    answered = {
+        one.finding
+        for one in entries
+        if isinstance(one, LookedAt)
+        and not one.finding.startswith(tuple(f"{one_}-" for one_ in WITH_THE_LANGUAGE))
+    }
     if not answered:
         return frozenset()
     replaced = {one.replaces for one in found.findings}

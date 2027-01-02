@@ -53,6 +53,9 @@ class Recording:
             return None
         return Page.model_validate_json(path.read_bytes(), strict=True)
 
+    async def counted(self) -> None:
+        return None
+
     async def as_read(self) -> AsRead | None:
         """Its own answers, whose files stand for a result's: the hash of the
         result is that of its pages' files, in order."""

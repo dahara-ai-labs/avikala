@@ -49,6 +49,16 @@ import { session } from "./session.js";
 
 // For how long why something was not done is seen.
 const SEEN_FOR = 5000;
+// Why nothing can go on paper, by what stands in the way of what is kept.
+const NOT_CURRENT = {
+  conflict:
+    "Another window saved changes here too, so nothing was printed. " +
+    "Say which to keep, then print.",
+  another: "It was read again in another window, so nothing was printed.",
+  deleted: "It was deleted in another window, so nothing was printed.",
+  silent: "The app does not answer, so nothing was printed.",
+};
+
 // So much of a text that was not kept is shown; all of it is there to be copied.
 const SHOWN = 200;
 
@@ -957,6 +967,13 @@ export function correcting({ send, key, id, host }) {
   }
 
   return {
+    /** Another language is named: the marks are others, and what was found again
+     * on the corrected figures is asked for anew. */
+    named() {
+      if (!kept) return;
+      again.forget();
+      changed();
+    },
     /** Fetch what is kept, once the document is read; or take up what was not
      * saved when the document was left. */
     load() {
@@ -976,7 +993,21 @@ export function correcting({ send, key, id, host }) {
     },
     /** Whether what is kept has been asked for, since the last reading. */
     loaded: () => kept !== undefined,
+    /** Whether what a person changed before is on the screen, where there is any. */
+    shown: () =>
+      kept !== undefined && !["loading", "unread"].includes(kept.state.status),
     check: () => void look(),
+    /** Bring the screen up to what the app keeps, which another window may have
+     * changed: why that cannot be done; empty where it is done.
+     * @returns {Promise<string>} */
+    async current() {
+      commit(true);
+      const found = (await kept?.renew()) ?? "same";
+      host.redraw();
+      return found === "same" || found === "renewed" ? "" : NOT_CURRENT[found];
+    },
+    /** Which reading and revision stand on the screen, where that is known. */
+    stamp: () => kept?.stamp(),
     reset,
     /** Keep what is typed and wait for what is on its way, and count what a new
      * reading would start without: what the app keeps and what only stands here.
@@ -1059,9 +1090,16 @@ export function correcting({ send, key, id, host }) {
     places: (read) => placeCounts(read, checkedNow()),
     /** The document with what still needs a look, what was answered, and what no
      * check has run on.
-     * @param {DocumentShape} document @param {Finding[]} findings */
-    document(document, findings) {
+     * @param {DocumentShape} read @param {Finding[]} findings */
+    document(read, findings) {
       const checked = checkedNow();
+      // Only what is still open says in the headline that much is unsure.
+      const answered = new Set(
+        entries().map((entry) => ("finding" in entry ? entry.finding : "")),
+      );
+      const unsure = read.unsure?.filter((mark) => !answered.has(mark.id));
+      const document =
+        unsure?.length === read.unsure?.length ? read : { ...read, unsure };
       const open = openCounts(document.findings, findings, checked);
       const since = changedAny(entries());
       const counted = JSON.stringify(open.counts) !== JSON.stringify(document.findings);
@@ -1083,6 +1121,8 @@ export function correcting({ send, key, id, host }) {
     editing: (element) => (editing?.element === element.id ? editing : undefined),
     /** Whether something is being typed. */
     typing: () => editing !== null,
+    /** Whether something is being typed, or is not on the disk yet. */
+    holding: () => editing !== null || !saved(),
     /** Whether something is being typed at this part. @param {number} page
      * @param {number} at */
     typingAt: (page, at) => editing?.page === page && editing.at === at,

@@ -8,6 +8,7 @@ import {
   places as counted,
   inWords,
   missedHead,
+  quietLine,
   unchecked,
   unjudgedWords,
   verdict,
@@ -82,14 +83,19 @@ function tally(desk) {
  */
 export function notChecked(checks, level = 3) {
   const missed = unchecked(checks);
-  if (!missed.length) return nothing;
-  return html`<div class="unchecked">
-    <h3 aria-level=${level}>Not everything was checked</h3>
-    <ul>${missed.map(
-      (check) => html`<li>${icon("none")}<span>${missedHead(check)}
-        <span dir="auto">${marked(cutText(check.why ?? "", 500).text)}</span></span></li>`,
-    )}</ul>
-  </div>`;
+  // Said quietly: no check has failed.
+  const quiet = checks.filter((check) => check.quiet);
+  return html`${
+    missed.length
+      ? html`<div class="unchecked">
+          <h3 aria-level=${level}>Not everything was checked</h3>
+          <ul>${missed.map(
+            (check) => html`<li>${icon("none")}<span>${missedHead(check)}
+              <span dir="auto">${marked(cutText(check.why ?? "", 500).text)}</span></span></li>`,
+          )}</ul>
+        </div>`
+      : nothing
+  }${quiet.map((check) => html`<p class="quiet small">${quietLine(check)}</p>`)}`;
 }
 
 /** A place in the list. @param {Desk} desk @param {Finding} finding

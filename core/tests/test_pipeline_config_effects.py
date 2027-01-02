@@ -89,6 +89,7 @@ CASES: dict[str, tuple[object, str]] = {
     "recognition.crop_margin": (5, "requests"),
     "recognition.max_tokens": (99, "requests"),
     "recognition.read_pictures": (True, "requests"),
+    "recognition.mark_unsure": (False, "requests"),
     "documents.max_document_bytes": (100, "outcome"),  # TWO_SIZES is larger.
     "documents.max_pages": (1, "outcome"),
     "documents.dpi": (100, "page_sizes"),
@@ -152,6 +153,11 @@ BASES: dict[str, tuple[dict[str, Any], dict[int, list[Region]]]] = {
     ),
     "layout.rescue": (BASE, _LOW),
     "layout.rescue_score": (BASE, _LOW),
+    # Only a profile that asks for token probabilities has anything to leave out.
+    "recognition.mark_unsure": (
+        BASE | {"recognition": {"profile": "paddleocr-vl-1.8"}},
+        REGIONS,
+    ),
     "recognition.read_pictures": (
         BASE | {"recognition": {"profile": "paddleocr-vl-1.8"}},
         {
@@ -182,7 +188,10 @@ REFUSED_BY_SINGLE_STAGE = [
 
 # Every other field, from the single-stage base.
 SINGLE_STAGE_CASES: dict[str, tuple[object, str]] = {
-    path: case for path, case in CASES.items() if path not in REFUSED_BY_SINGLE_STAGE
+    path: case
+    for path, case in CASES.items()
+    # No profile that reads a whole page asks for token probabilities.
+    if path not in (*REFUSED_BY_SINGLE_STAGE, "recognition.mark_unsure")
 } | {
     "shape": ("two-stage", "requests"),
     # The document's two pages are all there is to have in flight.

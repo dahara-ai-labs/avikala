@@ -12,7 +12,8 @@ The steps, one after another:
 ``{"elements": [...]}``        a page's parts, laid and read, as a result's;
                                with ``"read"``, only those of these IDs are read
 ``{"done": 1}``                page 1 is done
-``{"finish": true}``           the result, of what was told
+``{"finish": true}``           the result, of what was told, with the ``findings``
+                               and ``checks`` given beside it
 ``{"replay": "statement"}``    a sample recording, page by page
 ``{"gate": "/a/path"}``        wait until that file is there
 ``{"sleep": 0.5}``             wait
@@ -27,13 +28,14 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
 from avikala.local import engine as local_engine
 from avikala.pipeline.documents import open_document
 from avikala.pipeline.report import ParseReport, StageSeconds
-from avikala.result import Element, Page, Result
+from avikala.result import Check, Element, Finding, Page, Result
 from avikala_app import reading
 from avikala_app.processes import Say, telling
 
@@ -95,7 +97,11 @@ class Reading:
         self.read.append(made)
         self.tell(reading.ElementRead(element=made))
 
-    def finish(self) -> None:
+    def finish(
+        self,
+        findings: Sequence[dict[str, Any]] = (),
+        checks: Sequence[dict[str, Any]] = (),
+    ) -> None:
         elements = [
             one.model_copy(update={"reading_order": order})
             for order, one in enumerate(
@@ -103,10 +109,14 @@ class Reading:
             )
         ]
         result = Result(
-            schema_version="1.0.0",
+            schema_version="1.1.0" if findings or checks else "1.0.0",
             pages=tuple(self.pages),
             markdown="",
             elements=tuple(elements),
+            findings=tuple(
+                Finding.model_validate(one, strict=False) for one in findings
+            ),
+            checks=tuple(Check.model_validate(one, strict=False) for one in checks),
         )
         self.tell(reading.Finished(result=result, report=_report()))
 
@@ -255,7 +265,7 @@ def _do(step: dict[str, Any], into: Reading, parts: dict[int, int]) -> None:
         case {"done": int(page)}:
             into.tell(reading.PageRead(page=page))
         case {"finish": True}:
-            into.finish()
+            into.finish(step.get("findings", ()), step.get("checks", ()))
         case {"replay": str(sample)}:
             _replay(into, sample, step.get("gate"))
         case {"gate": str(path)}:

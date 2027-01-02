@@ -56,6 +56,30 @@ def _everything(folder: Path) -> list[str]:
     return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
 
 
+@pytest.mark.parametrize(
+    ("flags", "state"),
+    [((), "done"), (("--no-probabilities",), "could_not_run")],
+)
+def test_a_reading_says_whether_how_sure_the_reader_was_is_checked(
+    tmp_path: Path, flags: tuple[str, ...], state: str
+) -> None:
+    """With the reader that ships, which asks for it: an engine that gives none
+    is said to have given none, and nothing says it was read before."""
+    with (
+        standin_engine(*flags) as engine,
+        running(_engine(engine), folder=tmp_path, flags=_IN_TURN) as app,
+    ):
+        id_ = taken(app, text_pages(1))
+        found = read(app, id_)
+
+    [of_it] = [one for one in found["checks"] if one["id"] == "unsure_reading"]
+    assert of_it["state"] == state
+    assert "quiet" not in of_it
+    assert "again" not in of_it
+    if state == "could_not_run":
+        assert "no token probabilities" in of_it["why"]
+
+
 def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
     content = text_pages(2)
     folder = tmp_path / "kept"
@@ -91,6 +115,7 @@ def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
         ("tables", "done"),
         ("totals", "could_not_run"),
         ("lost_column", "done"),
+        ("unsure_reading", "done"),
     ]
     assert "sent_to" not in found
     statuses = [element["status"] for part in elements for element in part]
@@ -388,7 +413,9 @@ def test_stopping_sends_nothing_more_and_keeps_what_was_read() -> None:
         "reading": "could_not_run",
         "tables": "incomplete",
         "totals": "could_not_run",
+        "unsure_reading": "could_not_run",
     }
+    assert stopped["checks"][-1]["quiet"]  # Said, and no failure.
     assert f"{entry['pages_read']} of 3 pages" in stopped["checks"][0]["why"]
     assert any(element["blocks"] for element in first)
     assert sent_later == sent
@@ -603,7 +630,9 @@ def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
         "reading": "could_not_run",
         "tables": "incomplete",
         "totals": "could_not_run",
+        "unsure_reading": "could_not_run",
     }
+    assert found["checks"][-1]["quiet"]  # Said, and no failure.
     # What was on its way did not fail of its own: it was not read.
     parts = [element for part in pages for element in part]
     assert {element["status"] for element in parts} == {"succeeded", "waiting"}
@@ -895,6 +924,7 @@ def test_no_process_of_the_app_loads_pillow_s_fonts(
     assert {line.split()[1] for line in written if line.startswith("started")} == {
         "avikala_app.reading",
         "avikala_app.findings",
+        "avikala_app.language",
         "avikala_app.pictures",
     }
     assert [line for line in written if line.startswith("fonts")] == []

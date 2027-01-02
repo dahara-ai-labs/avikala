@@ -264,6 +264,13 @@ def test_a_document_has_the_finding_about_it_before_those_of_its_parts() -> None
     ]
 
 
+@pytest.mark.parametrize("language", ["konkani", "santali", "kokborok"])
+def test_a_document_all_in_latin_letters_is_not_marked_where_it_is_written_in_them(
+    language: str,
+) -> None:
+    assert not findings(language, element("a" * 2000, 0))
+
+
 def test_past_the_bound_the_check_says_that_it_does_not_list_all() -> None:
     parts = [element("क" * 30, order) for order in range(MAX_FINDINGS + 1)]
 

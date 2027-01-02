@@ -3,13 +3,17 @@
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
 (C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
 the tables of a result, ``details`` takes out what its document states,
-``tables`` writes the tables as an Excel file or CSV files, ``models fetch`` downloads
-the layout model's weights alone, and ``app`` opens the app of ``avikala-app``
-where that is installed (C309); where it is not, the help does not list it.
+``tables`` writes the tables as an Excel file or CSV files, ``export`` writes a
+result's document as an HTML file or a Word file, ``kind`` says what kind of
+document results are of, ``models fetch`` downloads the layout model's weights
+alone, and ``app`` opens the app of ``avikala-app`` where that is installed
+(C309); where it is not, the help does not list it.
 
 With ``--figures`` it also saves each figure as a picture (``figure_files``),
 which the Markdown file then links. The result and the Markdown are written
 before the pictures, so that nothing that goes wrong with one costs the parse.
+With ``--html`` and ``--docx`` it writes the document as such a file, with the
+pictures in it (``document_command``).
 
 ``parse`` is configured by flags and ``AVIKALA_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Given
@@ -18,9 +22,11 @@ when it is done. Its exit codes are 0 for a result with no failed element, 3 for
 one with some, or one of which a picture, their list or the links to them could
 not be saved, 1 for a failed parse or a command that could not run, 2 for a
 wrong command line or variable, and 130 if it was stopped with Ctrl-C.
-``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
-3 with findings, 1 if it could not be made and 2 for a wrong command line.
-``details``, ``tables`` and ``models fetch`` exit with 0, 1 or 2.
+``setup`` exits with 0, 1, 2 or 130. ``kind`` exits with 0 if each result got an
+answer, ``not known`` among them, and with 1, 2 or 130. ``check`` exits with 0
+if it found nothing, 3 with findings, 1 if it could not be made and 2 for a
+wrong command line. ``details``, ``tables``, ``export`` and ``models fetch``
+exit with 0, 1 or 2.
 """
 
 import argparse
@@ -35,7 +41,7 @@ import stat
 import sys
 import tempfile
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace
 from importlib.metadata import version
@@ -45,11 +51,13 @@ from typing import TYPE_CHECKING, NoReturn, TextIO
 import httpx
 from pydantic import ValidationError
 
+from avikala import document_kind
+from avikala.document_kind import DocumentKind
 from avikala.engine import EngineError, EngineTimeoutError
 from avikala.local import engine, setup
 from avikala.local.engine import Local, LocalEngineError
 from avikala.old_settings import old_settings_line
-from avikala.pipeline import export_command, models
+from avikala.pipeline import document_command, export_command, models
 from avikala.pipeline.config import Shape
 from avikala.pipeline.details import (
     PERSONAL_KINDS,
@@ -183,7 +191,7 @@ def _parser(local: Local) -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     _add_setup_arguments(command, local)
-    command.set_defaults(run=_setup)
+    command.set_defaults(run=_setup, parser=command)
 
     check = commands.add_parser(
         "check",
@@ -265,6 +273,46 @@ def _parser(local: Local) -> argparse.ArgumentParser:
     tables.add_argument("result", type=Path, help="a result, as parse writes it")
     export_command.add_arguments(tables)
     tables.set_defaults(run=_tables, parser=tables)
+
+    export = commands.add_parser(
+        "export",
+        help="write a result as an HTML file or a Word file",
+        description="Write the document of a result as one HTML file, a Word file "
+        "or both. A figure's picture is not in a result, so it has its line alone; "
+        "parse, which reads the document, puts the pictures in.",
+        epilog="Exit status: 0 written, 1 it could not be written, 2 a wrong "
+        "command line.",
+        allow_abbrev=False,
+    )
+    export.add_argument("result", type=Path, help="a result, as parse writes it")
+    document_command.add_arguments(export)
+    export.set_defaults(run=_export, parser=export)
+    kind = commands.add_parser(
+        "kind",
+        help="say what kind of document results are of",
+        description="Ask a small model on this computer what kind of document "
+        "each result is of, from the start of its Markdown: an invoice, a bank "
+        "statement, a legal text, a letter, a form, a certificate, a report, a "
+        "scientific paper, slides, a manual, or other. It says not known where "
+        "it is not sure. The answer helps to sort documents and proves nothing. "
+        "`avikala setup --kind` fetches the model.",
+        epilog="Exit status: 0 each result got an answer, not known among them, 1 "
+        "they could not be asked about, 2 a wrong command line, 130 stopped.",
+        allow_abbrev=False,
+    )
+    # Kept as typed, so that an answer names its file as the caller does.
+    kind.add_argument(
+        "results",
+        nargs="+",
+        metavar="RESULT.json",
+        help="results, as parse writes them",
+    )
+    kind.add_argument(
+        "--json",
+        action="store_true",
+        help="write the answers as a JSON list, not a line each",
+    )
+    kind.set_defaults(run=_kind)
     # For the help alone: `main` hands the command's arguments to the app, which
     # reads them itself. An installation without the app, which runs from a
     # checkout, does not list it.
@@ -294,7 +342,14 @@ def _parser(local: Local) -> argparse.ArgumentParser:
 
 
 def _add_setup_arguments(command: argparse.ArgumentParser, local: Local) -> None:
-    command.add_argument(
+    what = command.add_mutually_exclusive_group()
+    what.add_argument(
+        "--kind",
+        action="store_true",
+        help="fetch instead what kind needs: the engine and the model that says "
+        "what kind a document is (about 3 GB)",
+    )
+    what.add_argument(
         "--profile",
         choices=sorted(local.pins.recognisers),
         default=engine.DEFAULT_PROFILE,
@@ -352,6 +407,7 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         "is 3 if a picture or their list cannot be saved",
     )
     export_command.add_arguments(parse)
+    document_command.add_arguments(parse)
     # Of the document, as the files are: no variable stands for it.
     parse.add_argument(
         "--language",
@@ -392,16 +448,82 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     return 0
 
 
-def _saved_result(path: Path) -> Result | None:
-    """The result in the file at ``path``, or ``None`` with what is wrong said."""
+def _saved_result(path: Path, named: str = "") -> Result | None:
+    """The result in the file at ``path``, or ``None`` with what is wrong said,
+    after ``named``."""
     try:
         return Result.model_validate_json(path.read_bytes())
     except OSError as error:
-        _say(f"avikala: the result cannot be read: {error.strerror or 'an error'}")
+        why = error.strerror or "an error"
+        _say(f"avikala: {named}the result cannot be read: {why}")
     except ValidationError:
         # Its message would quote the file, which holds a document's text.
-        _say("avikala: the file is not a result of result.v1")
+        _say(f"avikala: {named}the file is not a result of result.v1")
     return None
+
+
+class _UnreadableError(Exception):
+    """A result file that cannot be read, which has been said."""
+
+
+def _kind(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    given: list[str] = arguments.results
+    names = [_shown(each) for each in given]
+    answers: list[DocumentKind] = []
+
+    def results() -> Iterator[Result]:
+        for each, name in zip(given, names, strict=True):
+            if (result := _saved_result(Path(each), f"{name}: ")) is None:
+                raise _UnreadableError
+            yield result
+
+    def starting() -> None:
+        _say(
+            "avikala: starting the local engine with Kev-4B; it takes "
+            f"{document_kind.ENGINE_MEMORY} of memory"
+        )
+
+    def told(answer: DocumentKind) -> None:
+        answers.append(answer)
+        if arguments.json:
+            return
+        said = answer.document_kind.replace("_", " ")
+        if answer.probability is not None:
+            # Cut, not rounded: one under the limit is not shown as the limit.
+            said += f" ({int(answer.probability * 100 + 1e-9) / 100:.2f})"
+        print(f"{names[len(answers) - 1]}: {said}", flush=True)
+
+    def write_list() -> None:
+        listed = [
+            {"file": each} | answer.model_dump(mode="json")
+            for each, answer in zip(given, answers, strict=False)
+        ]
+        written = json.dumps(listed, indent=2, ensure_ascii=False) + "\n"
+        _write_json(written.encode("utf-8", "replace"), None)
+
+    try:
+        # Every file is read before the engine is started.
+        document_kind.document_kinds(
+            results(), local=arguments.local, starting=starting, told=told
+        )
+        if arguments.json:
+            write_list()
+    except _UnreadableError:
+        return 1
+    except LocalEngineError as error:
+        if arguments.json and answers:
+            write_list()
+        _say(f"avikala: {error}")
+        if answers:
+            _say(f"avikala: {len(answers)} of {len(given)} results got an answer")
+        return 1
+    except OSError as error:
+        _say(f"avikala: {error}")
+        return 1
+    except KeyboardInterrupt:
+        _say("avikala: stopped")
+        return 130
+    return 0
 
 
 def _tables(
@@ -418,6 +540,25 @@ def _tables(
     try:
         export_command.write(arguments, result, _say)
     except (ExportError, OSError) as error:
+        _say(f"avikala: {error}")
+        return 1
+    return 0
+
+
+def _export(
+    arguments: argparse.Namespace, transport: httpx.BaseTransport | None
+) -> int:
+    parser: argparse.ArgumentParser = arguments.parser
+    if arguments.html is None and arguments.docx is None:
+        parser.error("give --html FILE.html, --docx FILE.docx or both")
+    document_command.check_arguments(arguments, parser)
+    if (result := _saved_result(arguments.result)) is None:
+        return 1
+    try:
+        document_command.write(
+            document_command.asked(arguments), result, title=arguments.result.stem
+        )
+    except ExportError as error:
         _say(f"avikala: {error}")
         return 1
     return 0
@@ -582,6 +723,11 @@ def _write_json(written: bytes, output: Path | None) -> None:
 
 
 def _setup(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    if arguments.kind:
+        if arguments.models_dir is not None:
+            parser: argparse.ArgumentParser = arguments.parser
+            parser.error("--models-dir is the layout model's, which --kind leaves out")
+        return setup.run_kind(arguments.local, yes=arguments.yes)
     return setup.run(
         arguments.local,
         arguments.profile,
@@ -702,6 +848,7 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     if why := export_command.cannot_write(arguments, arguments.parser):
         _say(f"avikala: {why}")
         return 1
+    document_command.check_arguments(arguments, arguments.parser)
     language: Language | None = arguments.language
     if language is not None and (note := not_usable_note(language)):
         _say(f"avikala: {note}")
@@ -726,8 +873,18 @@ def _check_outputs(arguments: argparse.Namespace, options: Options) -> bool:
     ):
         error("--output and --markdown name the same file")
     written = (("--output", arguments.output), ("--markdown", arguments.markdown))
+    documents = (("--html", arguments.html), ("--docx", arguments.docx))
     tables, folder = arguments.tables, arguments.tables_csv
-    # The tables are written last, over whatever stands where they go.
+    # The tables and the HTML and Word files are written last, over whatever
+    # stands where they go.
+    for flag, path in documents:
+        for other, taken in written:
+            if path is not None and taken is not None and _name_one_file(taken, path):
+                error(f"{other} and {flag} name the same file")
+        if path is None or folder is None:
+            continue
+        if export_command.is_in_the_way(path, folder):
+            error(f"{flag}: it is the folder of --tables-csv, or a file in it")
     for flag, path in written:
         if path is None:
             continue
@@ -750,7 +907,7 @@ def _check_outputs(arguments: argparse.Namespace, options: Options) -> bool:
         arguments.parser.error(
             "--figures: a single-stage pipeline detects no layout, and so no figure"
         )
-    for flag, path in (*written, ("--tables", tables)):
+    for flag, path in (*written, ("--tables", tables), *documents):
         if path is not None and is_in_the_way(path, arguments.figures):
             arguments.parser.error(
                 f"{flag}: it is the folder of --figures, or a file that "
@@ -967,8 +1124,28 @@ def _write(
         if arguments.markdown is not None:
             arguments.markdown.write_bytes(result.markdown.encode())
         complete = _save_figures(arguments, options, document, result)
-    # Last, so that tables that cannot be written leave the result.
-    export_command.write(arguments, result, _say)
+    # Last, so that files that cannot be written leave the result.
+    failures: list[str] = []
+    try:
+        export_command.write(arguments, result, _say)
+    except (ExportError, OSError) as error:
+        failures.append(str(error))
+    if isinstance(document, bytes):
+        language: Language | None = arguments.language
+        try:
+            complete &= document_command.write_with_pictures(
+                document_command.asked(arguments),
+                result,
+                document,
+                _say,
+                title=arguments.file.stem,
+                language=None if language is None else language.codes[0],
+                config=options.config.documents,
+            )
+        except ExportError as error:
+            failures.append(str(error))
+    if failures:
+        raise ExportError("; ".join(failures))
     return complete
 
 

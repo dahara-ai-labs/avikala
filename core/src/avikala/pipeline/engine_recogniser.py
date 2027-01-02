@@ -1,5 +1,7 @@
 """The **recogniser** an **engine** serves, read through a recogniser profile."""
 
+from contextvars import ContextVar
+from dataclasses import dataclass
 from io import BytesIO
 from typing import Protocol
 
@@ -17,6 +19,34 @@ from avikala.pipeline.recognition import (
     RegionRef,
 )
 from avikala.result import ElementType, TextFormat
+
+# What asks an engine for the probability of each token. One other token's is
+# asked for with it, and not looked at: llama.cpp answers 0 of them with nothing
+# at all, and no number with 20 of them (read at b13681).
+_ASK_PROBABILITIES = {"logprobs": True, "top_logprobs": 1}
+# A refusal can be a passing fault of the engine, so it takes this many in one
+# document to leave the question out of its later requests.
+_REFUSALS_TAKEN = 2
+
+
+@dataclass
+class Asking:
+    """What one document's requests have learned of asking for probabilities."""
+
+    refusals: int = 0
+    """The requests the engine refused with the question and answered, at once,
+    without it."""
+
+    @property
+    def refused(self) -> bool:
+        """Whether the engine is taken to refuse the question, which the
+        document's later requests then leave out."""
+        return self.refusals >= _REFUSALS_TAKEN
+
+
+ASKING: ContextVar[Asking | None] = ContextVar("avikala_asking", default=None)
+"""Of the document that is being read, set by the pipeline for each. With none
+set, each request asks."""
 
 
 def _padded(image: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -80,17 +110,26 @@ class EngineRecogniser:
         element_type: ElementType,
         ref: RegionRef,
     ) -> Recognition:
-        """``payload`` read as ``kind``; see ``Recogniser.recognise``."""
+        """``payload`` read as ``kind``; see ``Recogniser.recognise``.
+
+        An engine that will not give token probabilities fails nothing by that
+        (``EngineClient.complete``'s ``optional``).
+        """
+        asking = ASKING.get()
+        ask = self._profile.token_probabilities and not (asking and asking.refused)
         try:
             completion = await self._client.complete(
                 payload,
                 media_type=f"image/{self._profile.image_format}",
                 prompt=getattr(self._profile.prompts, kind.value),
                 sampling=self._sampling,
+                optional=_ASK_PROBABILITIES if ask else None,
             )
         except EngineError as error:
             # Its message quotes neither the request nor the engine's answer.
             return RecognitionFailure(message=str(error), attempts=error.attempts)
+        if completion.refused and asking:
+            asking.refusals += 1
         if completion.cut_off:
             return RecognitionFailure(
                 message="the token limit cut off the recogniser's answer",
@@ -115,5 +154,8 @@ class EngineRecogniser:
             table_format=TextFormat(asked_for),
         )
         return RecognisedText(
-            text=text, text_format=text_format, attempts=completion.attempts
+            text=text,
+            text_format=text_format,
+            attempts=completion.attempts,
+            certainty=completion.certainty,
         )

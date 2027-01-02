@@ -1,4 +1,6 @@
-# Tables to Excel and CSV
+# Export to Excel, CSV, HTML and Word
+
+The tables of a result as a spreadsheet, below, or [the whole document as an HTML file or a Word file](#the-whole-document-as-html-or-word).
 
 The tables of a result go into a spreadsheet with merged cells kept, and beside them a list of where each table is and what the [check](table-check.md) found in it. It is made from a finished result, so it needs no engine.
 
@@ -117,3 +119,57 @@ Both take a `Result`, or a list of `SheetTable`s of the caller's own, and:
 | `notes` | What the caller says of the whole file, such as that a page was not read: at the top of the first sheet, or in `notes.csv`. |
 
 A finding counts rows as the tables are written, added ones among them, and its `status`, where any finding has one, is written in a column of its own. `ExportError` is raised for what cannot be written. `block` on a `SheetTable`, a finding and a correction tells apart several tables of one element.
+
+## The whole document as HTML or Word
+
+```sh
+avikala parse document.pdf --output result.json --html document.html --docx document.docx
+avikala export result.json --html document.html --docx document.docx
+```
+
+`parse` reads the document, so it puts the pictures of its figures into the files. A result holds no pictures, so a file made by `export` has each figure's line and no picture. Neither needs a further package.
+
+**Both say what the Markdown says**, in its order: the headings, lists, tables, captions, footnotes and code, and what was [not read or is in doubt](pipeline.md#figures-in-the-markdown). These lines are written for a person: they name a page, never an element's ID, which stays in the Markdown, as in "The picture above was not read." and "This part of page 2 was not read." A part that failed, which the Markdown says in a comment only, is said in words. Running headers are written once and page numbers are left out, as there. A quiet line names each page where it begins. `--page-breaks` also starts each page of the document on a new page, in print for HTML.
+
+A sign is never taken for a mark of layout where it may belong to what was read. A line such as `- 5,000`, `+ 12 %` or `* Excluding tax` keeps its first sign: a dash before a word is read as a bullet, a star or a plus only where the item beside it has one too. Runs of stars and underscores, as of a hidden number or a line to write on, stay as printed. The Markdown writes `- - 5,000` for such a list item, which a Markdown renderer shows as a list in a list, without the minus sign; these two files keep it.
+
+| | HTML | Word |
+|---|---|---|
+| The file | One file, which needs no connection. It has no script and no link, and its content security policy lets it load nothing. | A `.docx` with no field, no macro and no relation to anything outside it. |
+| Tables | Merged cells, header cells, the caption. On paper a row is not cut in two, and the heading rows are printed again on each page. On a narrow screen no word or figure is broken: the table scrolls in a frame of its own, with a shade at an edge where there is more. | Merged cells, the caption, heading rows repeated on each page. Columns are as wide as what is in them, and a table of four columns or more is as wide as the text. A table of more than 63 columns, which Word does not open, is given as lines of text, each value in its column. |
+| Figures | A number stands to the right and a word to the left, each cell for itself. A column's heading stands to the right where more than half of what is filled below it are numbers. A number is read as for [Excel](#numbers), in the digits of any script. | The same. |
+| Right-to-left tables | A table most of whose words are read from the right is mirrored: column 1 is at the right. | The same. |
+| Pictures | Inside the file, each with a description, at least 240 pixels wide on a phone where the picture has them. | The same, without the least width. |
+| Footnotes | After their page's text, with their markers, as in the Markdown. | The same, not as footnotes of Word's: where on the page a note was referred to is not known. |
+| Fonts | Those of the reader's browser. Each block takes its direction from its first letter. | Arial, which every Word and every Mac has. Each run in a script such as Devanagari, Bengali or Arabic names a font for it, and the font table names a Mac's font where Windows's is not there. No font is in the file. |
+
+A table is set in smaller type from eight columns on.
+
+**Formulas.** Math between dollars in text loses them where it is surely math, so an amount of money keeps its own. What is as simple as `$L_0$`, `$10^3$` or a Greek letter is set as text with real subscripts and superscripts. A fraction, root, sum, accent or bracket of a fair size is set as MathML in HTML. **A Word file keeps those as LaTeX:** Word's own maths is dropped without a trace by Quick Look and TextEdit, and could not be tried in Word. Only a short list of LaTeX is read: a formula with anything else in it is shown as its LaTeX, as it was read, in both. LaTeX stands in a fixed-width face, and one line in the file says so. Nothing is guessed.
+
+**What was tried, and what was not.** The HTML was looked at in one browser, Chromium, on a light screen, a dark one, a narrow one and printed to PDF, with Hindi, Bengali, Arabic and Urdu text. The Word files were opened by `python-docx` and by macOS's own `textutil` and Quick Look; **none was opened in Microsoft Word or LibreOffice.** So the fonts have not been seen as Word shows them, and Quick Look does not mirror a right-to-left table.
+
+**Safety and limits.** The text of a document is untrusted: it is escaped, never markup, and nothing of it becomes a link or an address that is followed. A character that is not seen or that reorders the text is written by its number, as in the Markdown. A document of more than 100,000 elements or 20 million characters is refused. Tables are laid out up to 250,000 cells together, counted as rows times columns, and past that, or past the limits of one table above, a table is given as its lines of text.
+
+From Python:
+
+```python
+from avikala.pipeline.export_docx import to_docx
+from avikala.pipeline.export_html import to_html
+
+page = to_html(result)  # bytes
+word = to_docx(result, pictures={"p1-3": png_bytes}, title="Report", language="hi")
+```
+
+Both take a `Result`, or its elements, and:
+
+| Argument | |
+|---|---|
+| `findings`, `checks` | Those of the result where none are given; they say which parts the file names as in doubt. |
+| `pictures` | A mapping from an element's ID to a PNG or JPEG. Each shown figure is asked for once, as it is written. |
+| `notes`, `after` | Plain text to say at the top of the file, and under an element, by its ID. |
+| `title`, `language` | The file's title, and a language tag such as `hi`. |
+| `page_breaks`, `page_labels` | Each page of the document on a new page (off), and the line that names it (on). |
+| `max_bytes` | The most the file may have. |
+
+`ExportError` is raised for more than a file takes, `ValueError` for a picture or a language that cannot be taken, and `refusal(result)` says beforehand, without reading a table, why a file cannot be made.

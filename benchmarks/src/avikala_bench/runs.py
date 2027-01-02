@@ -277,8 +277,11 @@ def pipeline_configuration(
     environ: Mapping[str, str],
 ) -> tuple[PipelineConfig, float | None]:
     """The pipeline's configuration as ``avikala parse`` reads it, except that a
-    document may be larger than the contract's limit (C117), and how long to
-    wait for the engine."""
+    document may be larger than the contract's limit (C117) and no part is marked
+    as unsure, and how long to wait for the engine.
+
+    No token probabilities are asked for, so that requests and Markdown are those
+    of the pipeline as it was measured, and no mark is scored as text."""
     try:
         options = read_options(environ)
     except SettingsError as error:
@@ -286,9 +289,11 @@ def pipeline_configuration(
     documents = options.config.documents.model_copy(
         update={"max_document_bytes": pages.BENCHMARK_DOCUMENT_BYTES}
     )
-    return options.config.model_copy(update={"documents": documents}), (
-        options.wait_ready
+    recognition = options.config.recognition.model_copy(update={"mark_unsure": False})
+    config = options.config.model_copy(
+        update={"documents": documents, "recognition": recognition}
     )
+    return config, options.wait_ready
 
 
 def engine_of(path: Path, model: str) -> Engine:

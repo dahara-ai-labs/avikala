@@ -2,18 +2,27 @@
 
 import asyncio
 import hashlib
+import inspect
 import logging
 import math
 import threading
-from collections.abc import AsyncGenerator, Generator, Iterable
+from collections.abc import (
+    AsyncGenerator,
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+)
 from typing import Literal, get_args
 
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 
+from avikala.pipeline.details import PERSONAL_KINDS, DateOrder, Details
 from avikala.pipeline.markdown import has_figure_line
 from avikala.result import CheckState, ElementStatus, ElementType, Result
 from langchain_avikala import _server, _sources
+from langchain_avikala._details import Stated
 from langchain_avikala._errors import (
     DocumentNotReadError,
     LoaderSetupError,
@@ -28,8 +37,12 @@ from langchain_avikala._ways import Here, Through, Way
 
 _log = logging.getLogger("langchain_avikala")
 
-# The pieces of one document, and whether no later one needs the engine.
-type _Step = tuple[list[Document], bool]
+# What `on_details` is told of one document: its source, the SHA-256 of its bytes
+# and its details.
+type _Told = tuple[str, str, Details]
+# The pieces of one document, whether no later one needs the engine, and what
+# `on_details` is to be told before them.
+type _Step = tuple[list[Document], bool, _Told | None]
 
 
 class AvikalaLoader(BaseLoader):
@@ -82,6 +95,31 @@ class AvikalaLoader(BaseLoader):
     overlap, which take turns. An iterator from ``lazy_load`` that is kept and
     not finished keeps the engine: close it, for example with
     ``contextlib.closing``.
+
+    Each piece says in its metadata what stands in it, counted without a search:
+    words, tables, pictures, headings and so on.
+
+    With ``dates=True`` it also says how many dates it and its document state,
+    and from when to when. **It is off by default**: a date can be somebody's
+    birth date where nothing near it says so, and then stands in the metadata.
+    It suits invoices, contracts, letters and minutes, not identity papers,
+    certificates, or forms and lists about people.
+
+    ``on_details`` is called once for each document that was read, with or
+    without ``dates``, before its first piece is given, with the source, the
+    SHA-256 of the document's bytes and its
+    ``avikala.pipeline.details.Details``. That list holds as plain dates also the
+    birth dates that nothing marks as such. It runs in the thread that runs the
+    load, under ``aload`` in the event loop's, so it must be quick, and it is no
+    coroutine or generator function. What it raises ends the load. It is not
+    called for a document that was not read, or whose details could not be taken
+    out. ``personal`` names the kinds of value known to be personal that the list
+    is to hold, such as ``("email",)``; the pieces are the same with it or
+    without.
+
+    ``date_order``, for ``dates`` and for the list, says how a date such as
+    03/04/2026 is read, ``"dmy"`` for the day first or ``"mdy"``; without it both
+    readings are given, unless another date of the document shows the order.
     """
 
     def __init__(
@@ -93,6 +131,10 @@ class AvikalaLoader(BaseLoader):
         auth: Auth | None = None,
         on_error: Literal["raise", "mark"] = "raise",
         timeout: float | None = None,
+        dates: bool = False,
+        date_order: DateOrder | None = None,
+        personal: Collection[str] = (),
+        on_details: Callable[[str, str, Details], object] | None = None,
     ) -> None:
         if mode not in get_args(Mode):
             raise ValueError(f'mode is "document", "page" or "element", not {mode!r}')
@@ -102,6 +144,37 @@ class AvikalaLoader(BaseLoader):
             raise ValueError(f"timeout is a number of seconds above 0, not {timeout!r}")
         if server is None and auth is not None:
             raise ValueError("auth is for a server: give server= too, or leave it out")
+        # Not what is only true or false in an `if`: "no" would switch it on.
+        if not isinstance(dates, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ValueError(f"dates is True or False, not {dates!r}")
+        if date_order is not None and date_order not in get_args(DateOrder):
+            raise ValueError(f'date_order is "dmy" or "mdy", not {date_order!r}')
+        # A str is a collection too, of its letters. What is named is not
+        # quoted: a value may have been given where its kind was meant.
+        named = None if isinstance(personal, str) else tuple(personal)
+        if named is None or not set(named) <= set(PERSONAL_KINDS):
+            raise ValueError(
+                f"personal names kinds, each one of {', '.join(PERSONAL_KINDS)}, "
+                'as in ("email",)'
+            )
+        if on_details is not None and not _runs_when_called(on_details):
+            raise TypeError(
+                "on_details is a function of the source, the document's SHA-256 and "
+                "its details, and no coroutine or generator function"
+            )
+        if named and on_details is None:
+            raise ValueError(
+                "personal is for on_details: give on_details= too, or leave it out"
+            )
+        if date_order is not None and not dates and on_details is None:
+            raise ValueError(
+                "date_order is for dates=True or on_details: give one of them too, "
+                "or leave it out"
+            )
+        self._dates = dates
+        self._date_order: DateOrder | None = date_order
+        self._personal = named
+        self._on_details = on_details
         self._server = None if server is None else _server.address(server, auth)
         self._sources = _sources.as_sources(sources)
         self._mode: Mode = mode
@@ -112,12 +185,13 @@ class AvikalaLoader(BaseLoader):
         """The pieces, document by document: each document is read whole before
         its first piece is given."""
         way = self._way()
-        load = _Load(self._sources, self._mode, self._mark, way)
+        load = self._load(way)
         try:
             while (step := way.wait(load.next())) is not None:
-                found, finished = step
+                found, finished, told = step
                 if finished:  # Its pieces are in hand, and nothing is left.
                     way.release()
+                self._tell(told)
                 yield from found
         finally:
             way.release()
@@ -125,12 +199,13 @@ class AvikalaLoader(BaseLoader):
     async def alazy_load(self) -> AsyncGenerator[Document]:
         """``lazy_load`` for an event loop. Cancelling it stops the reading."""
         way = self._way()
-        load = _Load(self._sources, self._mode, self._mark, way)
+        load = self._load(way)
         try:
             while (step := await way.run(load.next())) is not None:
-                found, finished = step
+                found, finished, told = step
                 if finished:
                     await way.arelease()
+                self._tell(told)
                 for piece in found:
                     yield piece
         finally:
@@ -141,18 +216,66 @@ class AvikalaLoader(BaseLoader):
             return Here(self._timeout)
         return Through(*self._server, self._timeout)
 
+    def _load(self, way: Way) -> "_Load":
+        personal = None if self._on_details is None else self._personal
+        return _Load(
+            self._sources,
+            self._mode,
+            self._mark,
+            way,
+            dates=self._dates,
+            date_order=self._date_order,
+            personal=personal,
+        )
+
+    def _tell(self, told: _Told | None) -> None:
+        """Call ``on_details`` here, in the caller's thread: what it raises is
+        the caller's own error, and no document's."""
+        if told is not None and self._on_details is not None:
+            self._on_details(*told)
+
+
+# A call of one of these gives something to wait for or to step through, and runs
+# nothing of it.
+_NOT_RUN_BY_A_CALL = (
+    inspect.iscoroutinefunction,
+    inspect.isgeneratorfunction,
+    inspect.isasyncgenfunction,
+)
+
+
+def _runs_when_called(given: object) -> bool:
+    if not callable(given):
+        return False
+    # An object's own `__call__` may be such a function.
+    called = (given, type(given).__call__)
+    return not any(is_one(each) for each in called for is_one in _NOT_RUN_BY_A_CALL)
+
 
 class _Load:
     """The one loop over the documents (C407): one at a time, in the order
     given. Each step of it is one document."""
 
     def __init__(
-        self, sources: tuple[Source, ...], mode: Mode, mark: bool, way: Way
+        self,
+        sources: tuple[Source, ...],
+        mode: Mode,
+        mark: bool,
+        way: Way,
+        *,
+        dates: bool,
+        date_order: DateOrder | None,
+        personal: tuple[str, ...] | None,
     ) -> None:
         self._sources = sources
         self._mode: Mode = mode
         self._mark = mark
         self._way = way
+        self._dates = dates
+        self._date_order: DateOrder | None = date_order
+        # The personal values of the list for `on_details`; `None` with none to
+        # make, as there is no `on_details`.
+        self._personal = personal
         # Why each document cannot be taken, once they have been looked at.
         self._refused: list[NotRead | None] | None = None
         self._next = 0
@@ -204,9 +327,21 @@ class _Load:
         finished = all(why is not None for why in refused[index + 1 :])
         if not isinstance(outcome, NotRead):
             assert sha is not None  # noqa: S101 - what was read has its hash
-            found = pieces(outcome, source=source.name, sha=sha, mode=self._mode)
+            stated = Stated(
+                outcome,
+                source=source.name,
+                dates=self._dates,
+                date_order=self._date_order,
+            )
+            found = pieces(
+                outcome, source=source.name, sha=sha, mode=self._mode, stated=stated
+            )
+            told = None
+            if self._personal is not None:
+                details = stated.listed(self._personal)
+                told = None if details is None else (source.name, sha, details)
             _say(source.name, outcome)
-            return found, finished
+            return found, finished, told
         # A fault of the reader may be of the program's end, and no later
         # document could be read.
         _check_the_program_goes_on()
@@ -220,8 +355,9 @@ class _Load:
             mode=self._mode,
             code=outcome.code,
             reason=outcome.reason,
+            dates=self._dates,
         )
-        return [piece], finished
+        return [piece], finished, None
 
 
 def _stopped(

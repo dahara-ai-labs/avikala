@@ -55,6 +55,8 @@ export function pictureStore({
   const holders = new Map();
   let onTheWay = 0;
   let closed = false;
+  // No more than so many are held, but while the document goes to paper.
+  let most = limit;
 
   /** @param {Entry} entry */
   const thumbOnly = (entry) => [...entry.holders.values()].every((use) => use.thumb);
@@ -131,7 +133,7 @@ export function pictureStore({
     while (!closed && onTheWay < atOnce) {
       const entry = next();
       if (!entry) return;
-      if ([...entries.values()].filter(held).length >= limit) {
+      if ([...entries.values()].filter(held).length >= most) {
         if (thumbOnly(entry) || !makeRoom(entry)) return;
       }
       fetchOne(entry);
@@ -216,6 +218,13 @@ export function pictureStore({
 
     /** What is on the screen has changed: ask again for what is now nearest. */
     reorder: pump,
+
+    /** For paper every picture is there at once: hold past the limit, or no
+     * longer. @param {boolean} all */
+    keepAll(all) {
+      most = all ? Number.POSITIVE_INFINITY : limit;
+      pump();
+    },
 
     /** `holder` shows nothing any more. @param {object} holder */
     release(holder) {

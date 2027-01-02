@@ -59,7 +59,7 @@ With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pict
 
 ### Languages
 
-With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and a part of 20 letters or more that is mostly in another script is marked. A shorter part is not, nor one that holds as much English as of the other script. No accuracy by language has been published yet, for these or any other.
+With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and a part of 20 letters or more that is mostly in another script is marked. A shorter part is not, nor one that holds as much English as of the other script. No accuracy by language has been published yet, for these or any other. How well Kokborok is read has not been measured at all.
 
 ### Naming the language of a document
 
@@ -67,7 +67,7 @@ With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, K
 avikala parse my.pdf --language gujarati --markdown my.md --output my.json
 ```
 
-`--language` takes the English name, the language's own name or its ISO 639 code. A program that uses the library gives it to `Pipeline.parse(data, language="gu")`, and the MCP tool's [local mode](mcp.md) takes it as an argument. The HTTP interface takes none yet.
+`--language` takes the English name, the language's own name or its ISO 639 code. A program that uses the library gives it to `Pipeline.parse(data, language="gu")`, and the MCP tool's [local mode](mcp.md) takes it as an argument. The HTTP interface takes none yet. In [the app](app.md#naming-the-language-of-a-document) it can be named for a document before or after it is read, as the check needs only what was read.
 
 It changes nothing of the reading: no other recogniser is chosen, and no element, outcome or exit code of the parse changes. [`avikala check`](table-check.md), run on the saved result, lists these doubts with its own and exits with 3 for them. Afterwards, the letters of each part are counted by script, without a model, with markup taken out:
 
@@ -87,11 +87,11 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 
 **What it cannot see.** It tells scripts apart and nothing else:
 
-- **A wrong reading in the right script** is not marked. No finding is no proof that a part was read well.
+- **A wrong reading in the right script** is not marked by this check. No finding is no proof that a part was read well.
 - **Languages that share a script** cannot be told apart: Hindi, Marathi, Nepali, Sanskrit and the others written in Devanagari; Bengali and Assamese; the languages written in the Arabic script.
 - **Short parts** of fewer than 20 letters are not judged.
 - **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
-- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
+- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Kokborok, Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
 - **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show page numbers, nor a [header or footer that repeats](#running-headers-and-footers), so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
 - **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali or Devanagari letters, is marked.
@@ -110,6 +110,7 @@ The languages that can be named, with the scripts taken as theirs (Latin letters
 | Hindi | हिन्दी, हिंदी | `hi`, `hin` | Devanagari |
 | Kannada \* | ಕನ್ನಡ | `kn`, `kan` | Kannada |
 | Kashmiri | کٲشُر, कॉशुर | `ks`, `kas` | Arabic, Devanagari |
+| Kokborok | Kok Borok, Tripuri, Tiprakok, ককবরক | `trp` | Bengali, Latin |
 | Konkani | कोंकणी | `kok` | Devanagari, Kannada, Malayalam, Latin |
 | Maithili | मैथिली | `mai` | Devanagari |
 | Malayalam | മലയാളം | `ml`, `mal` | Malayalam |
@@ -136,6 +137,7 @@ The languages that can be named, with the scripts taken as theirs (Latin letters
 | PaddleOCR-VL-1.8 in GGUF form, the default | 1.82 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
 | `--profile glm-ocr` instead: GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/avikala/mac-engine` |
 | `--profile qwen3.5-4b` instead: Qwen 3.5 4B in GGUF form | 9.10 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
+| `--kind` instead: Kev-4B in GGUF form, for [the kind of a document](#the-kind-of-a-document), with the engine | 3.03 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
 
 It ends by saying where the files are and the command that removes them.
 
@@ -212,7 +214,7 @@ Flags and `AVIKALA_*` variables, and nothing else. A flag wins over its variable
 | `--overall-timeout` | `AVIKALA_OVERALL_TIMEOUT` | 300 | Seconds one recognition request may take, its retries and redirects included. |
 | `--report` | `AVIKALA_REPORT` | off | `1`, `true`, `yes` or `on`, or `0`, `false`, `no` or `off`. |
 
-`--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)), `--tables` and `--tables-csv` ([the tables as files](export.md)) and the document itself have no variable. Two of them that would write one thing over another, as `--output`, `--markdown` or `--tables` naming the same file, however spelled, are refused before the parse.
+`--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)), `--tables` and `--tables-csv` ([the tables as files](export.md)), `--html`, `--docx` and `--page-breaks` ([the whole document](export.md#the-whole-document-as-html-or-word)) and the document itself have no variable. Two of them that would write one thing over another, as `--output`, `--markdown` or `--tables` naming the same file, however spelled, are refused before the parse.
 
 - **Headers can be secrets**, such as the credentials of an authenticating proxy, so prefer the variable, which holds one header a line and keeps them off the command line. If any `--engine-header` is given, the variable is not read. A value is never quoted in an error, and the report masks every one. A header with nothing after its colon is a usage error, and a document that cannot be read is reported without its path, because a value left out of the quotes can be read as the document. An argument the command does not recognise can be a header that was mistyped or not quoted, so it is named by its flag alone, or not at all.
 - **A single-stage pipeline** detects no layout and crops nothing, so it refuses `--models-dir`. `AVIKALA_MODELS_DIR` can stay set: a single-stage parse does not read it.
@@ -329,7 +331,7 @@ The tokens reach the client with no request field and no engine flag, so the req
 | Exit code | Outcome | What is written |
 |---|---|---|
 | 0 | `succeeded`: no element failed. A blank document is one, with no elements. | The result. |
-| 3 | `partial`: at least one element failed and at least one that was sent was read. Or, with `--figures`, a picture, `figures.json` or the Markdown file's links could not be saved. | The result, in which a failed element has `status` `failed`, a message and no text. |
+| 3 | `partial`: at least one element failed and at least one that was sent was read. Or, with `--figures`, a picture, `figures.json` or the Markdown file's links could not be saved; or, with `--html` or `--docx`, a picture could not be put into the file. | The result, in which a failed element has `status` `failed`, a message and no text. |
 | 1 | `failed`: the document was refused, or an element failed and nothing that was sent was read. | The code and a message on standard error, and no result. |
 | 1 | The parse could not be made: the file could not be read or written, the weights are missing, the engine was not ready in time, or the local engine could not be started or stopped during the parse. | A message on standard error, and no result. |
 | 130 | Stopped with Ctrl-C. | No result. With `--figures`, a stop while the pictures are saved leaves the result and the Markdown, which are written first. |
@@ -468,6 +470,31 @@ It names the table, not the column, as it cannot tell which one is missing.
 
 The code is [`table_columns.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
 
+## A reading the recogniser was unsure of
+
+With the default recogniser, a part that the reader itself was unsure of is marked ([#311](https://github.com/dahara-ai-labs/avikala/issues/311)). **It misses badly read print more often than not, single wrong letters, a wrong figure in a table, and most bad English handwriting. A part without a mark is not proven right.**
+
+**Where it was confirmed.** With the local engine: llama.cpp with the weights `avikala setup` fetches. With another engine, such as vLLM on the [Modal target](modal.md) or one of your own, or with other weights, the numbers can differ: the check runs there too, and has not been confirmed there. The `glm-ocr` and `qwen3.5-4b` profiles ask for nothing and list no such check. There is no flag to turn it off; in the library, `RecognitionConfig(mark_unsure=False)` does, and the [benchmarks](benchmarks.md) run so.
+
+A recogniser profile with `token_probabilities` asks the engine for the probability of each token it writes (`logprobs`, with `top_logprobs: 1`, the fewest that llama.cpp gives any for). Of each answer a few numbers are kept and no token: how many entries, the mean of their probabilities and of their logarithms, the lowest, and how many are under one half. Every entry counts, spaces, markup and the token that ends the answer among them. The element's `confidence` is not filled.
+
+A part is unsure where the mean probability of its tokens is too low. Figures, pictures and formulas are not judged; a part cut off at the token limit is a failed element. A part that the check of the named language has marked has no second mark.
+
+The check is `unsure_reading`, beside the result and never in an element:
+
+| `rule` | Where | `reason` |
+|---|---|---|
+| `unsure_part` | An element | The reader was not sure of this part. Compare it with the page. |
+| `several_unsure` | A page | The reader was not sure of 11 parts of this page, and only the first 10 are marked. Compare the whole page with what was read. |
+| `mostly_unsure` | A page | The reader was not sure of much of this page. Compare what was read with the page. |
+| `mostly_unsure` | The document | The reader was not sure of much of this document. Compare what was read with the document. |
+
+Each is `doubtful`. A page has one finding and none for its parts where most of its text, by characters, was read unsurely, in at least 3 parts. With more than 10 unsure parts and not most of its text, the first 10 are marked as single parts are, and one finding for the page says how many there are. The document has one and nothing else where most of its text, and of most of its pages, was read unsurely. In the Markdown a part has a line under it (`[Print p1-2 on page 1: may be read wrongly]`, `Table` for a table), a footnote or side text says it in its marker, a page has a line above it (`[Page 1: much of its text may be read wrongly]` or `[Page 1: several of its parts may be read wrongly]`) and the document at its top (`[Text of the whole document: much of it may be read wrongly]`).
+
+Where the check is not listed, or `could_not_run`, nothing is known of the reading: that is not the same as `done` with no finding. It is `could_not_run` where no probabilities came, and `incomplete` where they came for some parts alone, or past 1,000 findings. An engine that gives none, or gives them in another form, fails no parse. One that refuses the question, by 400, 403, 404, 422, 500 or 501, is sent the request once more without it, within the same `--overall-timeout` and the same four attempts; if that fails too, the part fails. Where that has been answered at once twice in one document, the engine is taken to refuse: the rest of the document is not asked, and the check says that it refused.
+
+The code is [`certainty.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/certainty.py) and [`unsure_check.py`](https://github.com/dahara-ai-labs/avikala/blob/main/core/src/avikala/pipeline/unsure_check.py).
+
 ## Figures in the Markdown
 
 A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it. So has a picture of a page's header or footer (`header_image`, `footer_image`): a logo, but also a seal or a signature at the foot of a page. Its line says [where it stands, and nothing of its lettering](#pictures-of-headers-and-footers).
@@ -551,7 +578,7 @@ A page is read by first finding its regions.
 - **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID, the page and, where the marker says something of the note, what:
 
 ```text
-^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread))?\](?: |$)
+^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread|may be read wrongly))?\](?: |$)
 ```
 
 - **A note is one paragraph on one line.** The lines it was read in are joined with a space, so that none of them can turn the marker into a heading or start a list, a quote or a table: a `---`, `##`, `1.`, `-` or `>` that was printed stays text. The element's `text` keeps its lines. A note that is a table, a formula or code stands after its marker, a blank line between.
@@ -603,6 +630,62 @@ Path("result.md").write_text(to_markdown(result.elements, links), encoding="utf-
 ```
 
 `save_figures` takes the parse's `DocumentConfig` if it was not the default. A caller with less room or less time can hold it to `max_bytes` together and to `max_seconds`, as the app does for its downloads: once the time is up no page is drawn and no picture cut, and what either limit leaves out is in `not_saved` with why. The command takes no such limits. The job API, stored jobs, and limits on size and age there are not covered: the pictures are of the library and the command only.
+
+## The kind of a document
+
+`avikala kind` says what kind of **document** each result is of, to help sort them:
+
+```sh
+avikala setup --kind
+avikala kind invoice.json letter.json
+```
+
+```text
+invoice.json: invoice (0.97)
+letter.json: not known (0.41)
+```
+
+A parse that fails leaves an earlier result file where it is, so look that the file you name is of this reading.
+
+It asks Kev-4B, a small **decision model**, which `setup --kind` downloads: 3.03 GB (Apache-2.0), and the engine if it is not there. Nothing of it is fetched, started or asked unless you ask for it. It runs where [the local engine does](#where-it-runs), with 8 GB of memory or more, and takes several gigabytes of memory while it runs. However many results you name, the engine is started once. The text stays on your computer: it goes to that engine alone.
+
+It does not run beside another engine that Avikala started: while a document is being read, while the app keeps the engine it has read with, or while another `avikala kind` runs, `kind` says that another engine is running and ends; and while `kind` runs, `parse` says the same. An engine you started yourself, and gave with `--engine-url`, is not counted.
+
+| Kind | What it covers |
+|---|---|
+| `invoice` | an invoice, a bill, a cash memo or a payment receipt |
+| `statement` | a statement of a bank or card account, with movements and balances |
+| `legal` | a contract, agreement, deed, insurance policy, affidavit, law, regulation or court order |
+| `letter` | a letter or a notice, such as a circular, a memo or a public notice |
+| `form` | a form, blank or filled in |
+| `certificate` | a certificate or an identity paper |
+| `report` | a report of findings or of a period's work |
+| `paper` | a scientific article |
+| `slides` | a presentation slide |
+| `manual` | instructions for use, a user guide or a handbook of procedures |
+| `other` | anything else, such as a quotation, a payslip, an exam paper or a newspaper |
+| `not_known` | the model was not sure enough |
+
+It answers from the first page's text: the first 3,000 characters of the result's Markdown, which can end part way down a page or reach into the next. A kind is given from a probability of 0.60; below that the answer is not known. A result of which hardly any text was read, fewer than ten letters, is not asked about: it is not known, with no probability. It is a help for sorting and no proof: a kind can be wrong, and a document's text can be written to sway its own label, though no other.
+
+The model was made for English and also answers for Hindi and Bengali text; try it on your own papers first.
+
+It often answers `not_known`: a filter for one kind should look at those too.
+
+`--json` writes a list with, for each file, `file` (its name as you gave it), `document_kind` (always there, `not_known` included), the `probability` of the likeliest kind (`null` where the model gave none), `by` (`model`) and a `version`, which changes when the model, the engine's build or settings, the question or the limit does, so that an answer you kept can be told from one of today. If the engine fails part way, the list holds the answers there are, and the exit status is 1.
+
+In Python:
+
+```python
+from pathlib import Path
+
+from avikala.document_kind import document_kinds
+from avikala.result import Result
+
+results = [Result.model_validate_json(Path("invoice.json").read_bytes())]
+for answer in document_kinds(results):
+    print(answer.document_kind, answer.probability)
+```
 
 ## The parse report
 
@@ -719,7 +802,7 @@ The same tables and findings are written to a spreadsheet by [`avikala tables`](
 
 ## What the Markdown is safe against
 
-Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page numbers and [repeated headers and footers](#running-headers-and-footers) are left out, and those that are written are escaped as the body is; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
+Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. In a list item, a sign at the start of a line that a renderer would take for its own, as of `- 5,000`, `+ 12 %`, `1999. A year` or `> 40`, has a backslash before it, so that it is shown. In other text that did not come as Markdown, `>` and a heading's `#` at the start of a line have one, and `-`, `+` and `*` where a figure or a currency follows: `- item` stays an item. Inside math nothing is added. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page numbers and [repeated headers and footers](#running-headers-and-footers) are left out, and those that are written are escaped as the body is; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
 
 **What is not seen is written so that it shows.** Some characters are not seen where text is shown, or change the order in which the text around them is shown, while a program still reads them: control characters other than the tab and the ends of lines, format characters such as those of no width and of the direction of text, and tags. The `markdown` writes each by its number, as `⟨U+202E⟩`, wherever it stands, code and math included. A character reference to one is shown as it is printed: `&rlm;` is written `&amp;rlm;`, or, in math, `& rlm;`; in a code block a reference is shown as written anyway. Between backticks in a paragraph a renderer decodes no reference, so what is shown there is `&amp;rlm;`. In a table that a recogniser answers as HTML, a reference is read as its character before the Markdown is written, so `&rlm;` there comes as `⟨U+200F⟩`. The joiners U+200C and U+200D, which words of Hindi, Bengali and many other languages are written with, stay, as do the signs of Arabic writing that are format characters, the tags that write the flags of England, Scotland and Wales, and U+180E between two Mongolian letters. The marks of direction (U+200E, U+200F, U+061C) are written by number too, in text written from right to left as well. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `unseen_characters_shown`.
 

@@ -127,12 +127,22 @@ export const closeMenu = {
  * @param {string | undefined} options.notice
  * @param {string | undefined} options.doing
  * @param {unknown} options.narrow What is in it on a narrow screen alone.
+ * @param {import("../types.js").NamedLanguage | undefined} [options.named] Its
+ *   language, where it can be named.
+ * @param {() => void} options.name Name it.
  */
-export const aboutDocument = ({ document, acts, notice, doing, narrow }) =>
-  html`<div class=${document ? "about" : "about narrow-place"}>
+export const aboutDocument = ({ document, acts, notice, doing, narrow, named, name }) =>
+  html`<div class=${document || named ? "about" : "about narrow-place"}>
     <button class="button plain icon" type="button" aria-label="More" title="More"
       popovertarget="about-document">${icon("more")}<span class="word">More</span></button>
     <div id="about-document" class="menu" popover @click=${closeMenu}>
+      ${
+        named
+          ? html`<button class="button plain" type="button" @click=${name}>
+              Language: ${named.name ?? (named.several ? "several" : "not named")}
+            </button>`
+          : nothing
+      }
       ${
         document
           ? html`<button class="button plain" type="button"

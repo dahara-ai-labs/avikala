@@ -19,7 +19,13 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open
-from browser.test_app_browser_reading import STATEMENT, dock_heading, drop, home
+from browser.test_app_browser_reading import (
+    STATEMENT,
+    dock_heading,
+    drop,
+    home,
+    pictures_drawn,
+)
 from browser.viewer_support import in_menu
 from engine_support import standin_engine
 from webapp_support import running
@@ -85,6 +91,7 @@ def test_a_document_is_read_watched_stopped_and_deleted(
             page.get_by_role("heading", name="Drop a document here.")
         ).to_be_visible()
         expect(page.get_by_role("region", name="Your documents")).to_have_count(0)
+        pictures_drawn(page)
 
     assert [one.name for one in folder.iterdir() if not one.name.startswith(".")] == []
     elsewhere = [

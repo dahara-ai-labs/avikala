@@ -5,7 +5,7 @@
 
 [project]
 name = "langchain-avikala"
-version = "0.8.1"
+version = "0.9.0"
 description = "A LangChain document loader that reads PDF, PNG and JPEG documents with Avikala: by page or element, each piece says which page it is from, and it marks what it knows it did not read."
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,7 +28,7 @@ classifiers = [
 ]
 requires-python = "==3.12.*"
 dependencies = [
-    "avikala==0.8.1",
+    "avikala==0.9.0",
     # For reading through a server; `avikala` brings it too.
     "httpx>=0.29.0,<1",
     # The version it is tested with, up to the next that may break it.

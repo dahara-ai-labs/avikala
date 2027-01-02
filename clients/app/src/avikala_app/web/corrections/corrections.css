@@ -91,14 +91,17 @@
     cursor: default;
   }
 
-  caption[aria-current="true"] {
-    outline: 2px solid var(--selected);
-    outline-offset: 2px;
-  }
+  /* Of what is chosen or pointed at: on the screen alone, never on paper. */
+  @media screen {
+    caption[aria-current="true"] {
+      outline: 2px solid var(--selected);
+      outline-offset: 2px;
+    }
 
-  .block[aria-current="true"] {
-    outline: 2px solid var(--selected);
-    outline-offset: 2px;
+    .block[aria-current="true"] {
+      outline: 2px solid var(--selected);
+      outline-offset: 2px;
+    }
   }
 
   tr.added > td {

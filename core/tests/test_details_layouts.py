@@ -171,6 +171,20 @@ def test_a_page_read_whole_is_counted_by_its_marks() -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        '<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>',
+        '<template>\n  <div v-if="ok">{{ name }}</div>\n</template>',
+        "SELECT ONE FROM THE LIST BELOW",
+    ],
+)
+def test_what_only_looks_like_html_or_sql_has_no_name(text: str) -> None:
+    counts = count_contents(result_of([("code", text)]))
+
+    assert counts.code_language is None
+
+
+@pytest.mark.parametrize(
     "rows",
     [
         ("12/03/1990|Date of Birth",),

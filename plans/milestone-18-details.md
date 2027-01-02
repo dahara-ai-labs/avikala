@@ -13,11 +13,11 @@ Today a result, and the LangChain metadata made of it, say where a piece of text
 
 ## Tasks
 
-| Task | Issue | Needs |
-|---|---|---|
-| 18.1 Take out what a document states: dates, numbers with a check digit, script, counts | #373 | `main` |
-| 18.2 LangChain: metadata to filter by, from the details of a document | #374 | 18.1 |
-| 18.3 Count what is on a page | #387 | 18.1 |
+| Task | Issue | Needs | Status |
+|---|---|---|---|
+| 18.1 Take out what a document states: dates, numbers with a check digit, script, counts | #373 | `main` | Done |
+| 18.2 LangChain: metadata to filter by, from the details of a document | #374 | 18.1 | Done |
+| 18.3 Count what is on a page, and name the language of code | #387 | 18.1 | Done |
 
 ## Settled choices
 
@@ -32,6 +32,7 @@ Today a result, and the LangChain metadata made of it, say where a piece of text
 | C447 | Month names and labels are one data file. A language is claimed in the documentation only after a reader of it has confirmed its words. Marathi, Nepali and Assamese are not offered. |
 | C448 | Not taken out: names, postal addresses, telephone numbers, amounts, every label and value of a page. |
 | C449 | What is on a page is counted from the result by `count_contents`, which searches nothing, so that whoever leaves the dates out still has the counts. The shares are of whole pages, from the exact union of the elements' boxes. A count that would be wrong, such as of words in a script without spaces, is left out. |
+| C450 | The language of code is told by rules of our own over a fixed list, with no model and no dependency; where two languages would read the code alike, or none is certain, no name is given. |
 | C451 | Both functions take rows of a table, so that a piece of a long table carries the figures of its rows alone. |
 
 ## 18.1 The details in core
@@ -48,18 +49,18 @@ Needs 18.1.
 
 **Accept when**
 - Released metadata keys keep their names and meaning; values are flat and never empty.
-- Each piece and each document gets the counts of `count_contents` and, apart from them, the facts of `summarise_dates`; the whole list goes to a function of the caller's.
+- Each piece and each document gets the counts of `count_contents`. The facts of `summarise_dates` are apart from them, and only where the caller switches them on (`dates=True`), as a date can be somebody's birth date. The whole list goes to a function of the caller's, with or without the switch.
 - Values known to be personal are off unless asked for.
 - The piece of a document that was not read stays in sight of the filters that are recommended.
 - The filters are documented for the common stores and run in tests for those that need no server.
 
-## 18.3 Counts
+## 18.3 Counts and the language of code
 
 Needs 18.1.
 
 **Accept when**
 - Each figure is defined in one sentence in the docs; a result of any 1.x version works; 500 pages take no noticeable time.
-- The language of code is a step of its own: it goes in only when it has passed on fresh samples with bars fixed beforehand, a wrong name weighing more than "not known".
+- The language of code is judged on fresh samples with bars fixed beforehand, a wrong name weighing more than "not known".
 
 ## Out of scope
 

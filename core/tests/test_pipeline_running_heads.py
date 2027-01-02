@@ -239,7 +239,9 @@ def test_where_in_doubt_a_line_is_written(first: str, second: str) -> None:
 def test_only_the_pages_own_number_does_not_count(first: str, second: str) -> None:
     elements = [footer(first), footer(second, page=2)]
 
-    assert blocks(elements) == [first]
+    # A dash before a figure has a backslash, so that it is shown (#390).
+    written = f"\\{first}" if first.startswith("- ") else first
+    assert blocks(elements) == [written]
 
 
 def test_page_numbers_stay_left_out() -> None:

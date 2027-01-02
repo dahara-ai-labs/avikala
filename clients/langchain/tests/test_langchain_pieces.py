@@ -229,6 +229,17 @@ def test_the_metadata_of_an_element_is_as_the_breakdown_says() -> None:
         ("findings", 0),
         ("not_judged", 0),
         ("checks", "unknown"),
+        ("words", 1),
+        ("characters", 1),
+        ("tables", 1),
+        ("pictures", 0),
+        ("charts", 0),
+        ("headings", 0),
+        ("formulas", 0),
+        ("code_blocks", 0),
+        ("pictures_not_read", 0),
+        ("page_empty_percent", 73),
+        ("page_pictures_percent", 27),
     ]
     assert table.page_content == "<table><tr><td>1</td></tr></table>\n"
 
@@ -609,7 +620,38 @@ def test_a_finding_about_a_page_is_found_in_each_mode() -> None:
     assert elements[-1].page_content == (
         "[Page 2: see the remarks on the page as a whole]"
     )
-    assert elements[1].metadata["findings"] == 0
+    # Each part of the page carries it, so that none passes for undoubted.
+    assert elements[0].metadata["findings"] == 0
+    assert elements[1].metadata["findings"] == 1
+    assert elements[1].metadata["remarks"] == "page 2: About page two."
+    assert elements[1].page_content == "Two.\n"
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [("doubtful", "findings"), ("could_not_be_judged", "not_judged")],
+)
+def test_a_part_of_a_doubted_page_counts_the_page_s_finding_beside_its_own(
+    kind: str, key: str
+) -> None:
+    result = result_of(
+        [element(1, 1, "paragraph", "One."), element(1, 2, "paragraph", "Two.")],
+        findings=[
+            finding(1, 1, kind=kind, reason="About the part."),
+            finding(1, kind=kind, reason="About the page."),
+        ],
+    )
+
+    first, second, page = of(result, "element")
+
+    assert [p.metadata[key] for p in (first, second, page)] == [2, 1, 1]
+    assert first.metadata["remarks"] == (
+        "page 1: About the page.\npage 1, p1-1: About the part."
+    )
+    assert second.metadata["remarks"] == "page 1: About the page."
+    (by_page,) = of(result, "page")
+    (whole,) = of(result, "document")
+    assert by_page.metadata[key] == whole.metadata[key] == 2
 
 
 def lines_about_doubts(text: str) -> list[str]:

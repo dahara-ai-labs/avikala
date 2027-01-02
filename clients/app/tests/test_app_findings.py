@@ -18,6 +18,7 @@ from avikala.pipeline.table_grid import Table
 from avikala.result import Result
 from avikala_app import findings
 from avikala_app.shapes import (
+    Check,
     Document,
     Element,
     Finding,
@@ -28,6 +29,23 @@ from avikala_app.shapes import (
 from findings_support import answered, opened_document, opened_page
 from opened_support import element, files, plain_pages
 from webapp_support import running
+
+# What the reader that ships asks and a result made before it does not hold: said
+# quietly, after every check, and no check that failed.
+_NOT_ASKED = {
+    "id": "unsure_reading",
+    "name": "Parts the reader was not sure of",
+    "state": "could_not_run",
+    "quiet": True,
+}
+
+
+def _asked(document: Document) -> list[Check]:
+    """The checks that were asked of the result, the last entry being that how
+    sure the reader was is not known."""
+    *asked, last = document.checks
+    assert last.model_dump(exclude_none=True) == _NOT_ASKED
+    return asked
 
 
 def test_a_part_that_was_not_read_is_a_finding(tmp_path: Path) -> None:
@@ -49,8 +67,8 @@ def test_a_part_that_was_not_read_is_a_finding(tmp_path: Path) -> None:
         "kind": "failed",
         "page": 1,
         "element": "p1-2",
-        "reason": "This part could not be read: the token limit cut off the "
-        "recogniser's answer.",
+        "reason": "This part could not be read. The answer broke off before its "
+        "end, so nothing of it was kept.",
     }
     assert finding.id.startswith("reading-")
     assert document.findings.failed == 1
@@ -102,10 +120,89 @@ def test_a_total_that_does_not_add_up_is_marked_at_its_cell(tmp_path: Path) -> N
     ]
     assert document.findings.does_not_add_up == 1
     name = "Shape of tables and their stated totals (1 is marked)"
-    assert [check.model_dump(exclude_none=True) for check in document.checks] == [
+    assert [check.model_dump(exclude_none=True) for check in _asked(document)] == [
         {"id": "reading", "name": "Every part found was read", "state": "done"},
         {"id": "tables", "name": name, "state": "done"},
     ]
+
+
+_HEADS = ("Item", "Amount")
+
+
+def _over_pages(
+    *tables: tuple[tuple[str, str], list[str]],
+    total_of_first: str | None = None,
+    total_of_last: str,
+) -> list[dict[str, Any]]:
+    """A table on each page, of these figures under these headings, with a total
+    stated under the last and, where given, under the first."""
+    made: list[dict[str, Any]] = []
+    for number, (heads, figures) in enumerate(tables, 1):
+        rows: list[tuple[str, str]] = list(zip(("Pens", "Paper"), figures, strict=True))
+        if number == 1 and total_of_first is not None:
+            rows.append(("Total", total_of_first))
+        if number == len(tables):
+            rows.append(("Total", total_of_last))
+        table = _table(heads, *rows)
+        made.append({**table, "id": f"p{number}-1", "page": number})
+        made[-1]["reading_order"] = number
+    return made
+
+
+@pytest.mark.parametrize(
+    ("elements", "found", "expected"),
+    [
+        pytest.param(
+            _over_pages(
+                (_HEADS, ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                (_HEADS, ["60", "70"]),
+                total_of_last="220",
+            ),
+            "220",
+            "130",
+            id="a total over pages that forgot the first",
+        ),
+        pytest.param(
+            _over_pages(
+                (_HEADS, ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                total_of_first="30",
+                total_of_last="120",
+            ),
+            "120",
+            "90",
+            id="a second account that holds the first too",
+        ),
+        pytest.param(
+            _over_pages(
+                (("Name", "Qty"), ["10", "20"]),
+                (_HEADS, ["40", "50"]),
+                total_of_first="30",
+                total_of_last="120",
+            ),
+            "120",
+            "90",
+            id="the same under other headings",
+        ),
+    ],
+)
+def test_a_wrong_total_after_a_page_is_marked(
+    tmp_path: Path, elements: list[dict[str, Any]], found: str, expected: str
+) -> None:
+    """However the tables of neighbouring pages may come to be judged together."""
+    last = len(elements)
+    opened = files(tmp_path, plain_pages(last), elements)
+    with running(opened=opened) as app:
+        document = opened_document(app)
+        [mark] = opened_page(app, last).findings
+
+    assert (mark.kind, mark.found, mark.expected) == (
+        "does_not_add_up",
+        found,
+        expected,
+    )
+    assert document.findings.does_not_add_up == 1
 
 
 def test_a_total_that_holds_is_no_finding(tmp_path: Path) -> None:
@@ -113,7 +210,7 @@ def test_a_total_that_holds_is_no_finding(tmp_path: Path) -> None:
 
     assert page.findings == []
     assert document.findings.does_not_add_up == 0
-    assert [check.state for check in document.checks] == ["done", "done"]
+    assert [check.state for check in _asked(document)] == ["done", "done"]
 
 
 def test_a_total_over_the_columns_is_marked_at_its_cell(tmp_path: Path) -> None:
@@ -160,7 +257,7 @@ def test_a_total_that_cannot_be_judged_says_why(tmp_path: Path) -> None:
         }
     ]
     assert document.findings.could_not_be_judged == 1
-    assert [check.state for check in document.checks] == ["done", "done"]
+    assert [check.state for check in _asked(document)] == ["done", "done"]
 
 
 @pytest.mark.parametrize(
@@ -225,7 +322,7 @@ def test_a_new_check_is_added_by_registering_one_function(tmp_path: Path) -> Non
         [1],
     )
     assert document.findings.doubtful == 1
-    assert [check.id for check in document.checks] == [
+    assert [check.id for check in _asked(document)] == [
         "reading",
         "tables",
         "totals",  # The table states none that is recognised.
@@ -319,22 +416,28 @@ def test_more_findings_than_are_listed_are_said_to_be(tmp_path: Path) -> None:
         document = opened_document(app)
 
     assert document.findings.doubtful == 5_000
-    assert document.checks[-1].state == "incomplete"
-    assert document.checks[-1].why == (
+    assert _asked(document)[-1].state == "incomplete"
+    assert _asked(document)[-1].why == (
         "It gave more than 5,000 findings, and only the first 5,000 are listed."
     )
 
 
 @pytest.mark.parametrize(
-    "message",
+    ("message", "said"),
     [
-        "the engine did not answer in time.",
+        (
+            "the engine did not answer in time.",
+            ". No answer came in time, so nothing of it was read.",
+        ),
         # The pipeline's two messages where an inked part or page came back empty.
-        "layout detection found no region on this page, which has ink on it",
+        (
+            "layout detection found no region on this page, which has ink on it",
+            ": layout detection found no region on this page, which has ink on it.",
+        ),
     ],
 )
 def test_a_whole_page_that_failed_is_a_finding_for_the_page(
-    tmp_path: Path, message: str
+    tmp_path: Path, message: str, said: str
 ) -> None:
     whole = element(
         1,
@@ -350,7 +453,7 @@ def test_a_whole_page_that_failed_is_a_finding_for_the_page(
     assert page.elements[0].whole_page is None
     (finding,) = page.findings
     assert finding.element == "p1-1"
-    assert finding.reason == f"This page could not be read: {message.rstrip('.')}."
+    assert finding.reason == f"This page could not be read{said}"
     assert document.findings.failed == 1
     # It was not read whole: it was not read, and so not checked.
     (tables,) = [one for one in document.checks if one.id == "tables"]
@@ -406,7 +509,7 @@ def test_pages_read_whole_are_named(tmp_path: Path) -> None:
     with running(opened=files(tmp_path, plain_pages(3), elements)) as app:
         document = opened_document(app)
 
-    assert document.checks[-1].why == (
+    assert _asked(document)[-1].why == (
         "Pages 2 and 3 were read whole, and this check does not look into such text."
     )
 
@@ -439,7 +542,7 @@ def test_a_failed_table_is_one_finding_and_is_not_checked(tmp_path: Path) -> Non
     document, page = _findings(tmp_path, failed)
 
     assert [(one.check, one.kind) for one in page.findings] == [("reading", "failed")]
-    assert document.checks[-1].why == (
+    assert _asked(document)[-1].why == (
         "1 table could not be read, so it was not checked."
     )
 
@@ -621,6 +724,33 @@ def test_the_check_process_answers_one_check_of_one_result(tmp_path: Path) -> No
     assert findings.handle(request) == ({"changed": True}, b"")
 
 
+@pytest.mark.parametrize(
+    ("message", "plain"),
+    [
+        (
+            "the engine did not answer in time: ReadTimeout",
+            "No answer came in time, so nothing of it was read.",
+        ),
+        (
+            "the recogniser's table cannot be read: a row is short",
+            "Its table came back broken, so nothing of it was kept.",
+        ),
+        (
+            "not read: the reading ended before this part was read",
+            "The reading ended before it was read.",
+        ),
+    ],
+)
+def test_why_a_part_was_not_read_is_said_in_plain_words(
+    tmp_path: Path, message: str, plain: str
+) -> None:
+    _, page = _findings(
+        tmp_path, element(1, status="failed", error={"message": message})
+    )
+
+    assert page.findings[0].reason == f"This part could not be read. {plain}"
+
+
 def test_a_long_error_message_is_not_quoted_whole(tmp_path: Path) -> None:
     message = "no\n  answer " + "x" * 1_000
 
@@ -795,7 +925,7 @@ def test_a_table_shown_as_it_was_read_is_checked_and_marked_as_a_whole(
     )
     assert (finding.rows, finding.columns) == (None, None)
     assert finding.found == "46.50"
-    assert [one.state for one in document.checks] == ["done", "done"]
+    assert [one.state for one in _asked(document)] == ["done", "done"]
 
 
 def test_a_table_in_a_part_of_another_type_is_checked(tmp_path: Path) -> None:
@@ -814,7 +944,7 @@ def test_a_table_in_a_part_of_another_type_is_checked(tmp_path: Path) -> None:
 
     (finding,) = page.findings
     assert (finding.kind, finding.block, finding.rows) == ("does_not_add_up", 2, [4])
-    assert document.checks[-1].state == "done"
+    assert _asked(document)[-1].state == "done"
 
 
 def test_a_table_past_what_is_drawn_is_checked_whole(tmp_path: Path) -> None:
@@ -839,7 +969,7 @@ def test_every_part_that_was_not_read_is_listed_however_many(tmp_path: Path) -> 
     document, page = _findings(tmp_path, *elements)
 
     assert document.findings.failed == len(page.findings) == 6_000
-    assert [one.state for one in document.checks] == ["done", "done"]
+    assert [one.state for one in _asked(document)] == ["done", "done"]
     assert len({one.id for one in page.findings}) == 6_000
 
 
@@ -854,7 +984,7 @@ def test_a_page_read_whole_that_is_one_table_is_not_checked_either(
     document, page = _findings(tmp_path, whole)
 
     assert page.findings == []
-    assert document.checks[-1].why == (
+    assert _asked(document)[-1].why == (
         "The page was read whole, and this check does not look into such text."
     )
 
@@ -1115,7 +1245,7 @@ _SUMS = {
 
 def _said_of_tables(document: Document) -> list[dict[str, Any]]:
     """The checks but that of what was read."""
-    return [one.model_dump(exclude_none=True) for one in document.checks[1:]]
+    return [one.model_dump(exclude_none=True) for one in _asked(document)[1:]]
 
 
 @pytest.mark.parametrize(
@@ -1249,7 +1379,7 @@ def test_the_details_of_an_invoice_are_not_said_to_be_left_unsummed(
 ) -> None:
     document = _beside_a_summed_table(tmp_path, rows)
 
-    assert [one.id for one in document.checks] == ["reading", "tables"]
+    assert [one.id for one in _asked(document)] == ["reading", "tables"]
 
 
 @pytest.mark.parametrize(
@@ -1286,7 +1416,7 @@ def test_a_table_of_amounts_with_no_total_is_said_to_be_left_unsummed(
     rows = [("a", amounts[0]), ("b", amounts[1])]
     document = _beside_a_summed_table(tmp_path, rows)
 
-    assert [one.id for one in document.checks] == ["reading", "tables", "totals"]
+    assert [one.id for one in _asked(document)] == ["reading", "tables", "totals"]
 
 
 _CODES = ("8471.30", "9983.11")
@@ -1430,6 +1560,6 @@ def test_one_amount_that_spans_two_rows_counts_once(tmp_path: Path) -> None:
     summed = _table(*_GOODS, ("Total", "36.50"))
     other |= {"id": "p1-9", "reading_order": 1009}
 
-    checks = [one.id for one in _findings(tmp_path, other, summed)[0].checks]
+    checks = [one.id for one in _asked(_findings(tmp_path, other, summed)[0])]
 
     assert checks == ["reading", "tables"]

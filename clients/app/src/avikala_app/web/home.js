@@ -24,6 +24,8 @@ import {
   unanswered,
 } from "./corrections/held.js";
 import { failureNotes, onFailure } from "./downloads/failed.js";
+import { chooseLanguage, languageLine } from "./language/language.js";
+import { lineOf } from "./language/model.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
@@ -105,8 +107,10 @@ function kinds({ findings, corrected, state }) {
  * @param {typeof fetch} options.send
  * @param {(files: File[]) => void} options.give
  * @param {Taking} options.given What is being given, as the page opens.
+ * @param {ReturnType<typeof import("./language/chosen.js").chosenLanguage>}
+ *   options.language The one chosen where documents are given.
  */
-export function openHome({ container, key, send, give, given }) {
+export function openHome({ container, key, send, give, given, language }) {
   /** @type {Screen} */
   let screen = { status: null, remote: null, cover: null };
   /** @type {Listed[]} */
@@ -116,6 +120,8 @@ export function openHome({ container, key, send, give, given }) {
   let intake = given;
   let copied = false;
   let closed = false;
+  // What was asked of this page goes with it.
+  const leaving = new AbortController();
   // Whether the app did not answer when the documents were last asked for.
   let silent = false;
   // Also what came while another page was shown.
@@ -151,6 +157,21 @@ export function openHome({ container, key, send, give, given }) {
   const choose = () =>
     /** @type {HTMLInputElement} */ (container.querySelector("#file")).click();
 
+  async function chooseTheirs() {
+    if (!(await language.load()) || closed) return;
+    const { languages, last } = language;
+    const chosen = await chooseLanguage({
+      languages,
+      current: last ?? {},
+      last: last?.language,
+      signal: leaving.signal,
+      text: "Which language are your documents in? Parts that come back in other letters are then marked. It does not change how well they are read.",
+    });
+    if (!chosen) return;
+    await language.pick(chosen);
+    draw();
+  }
+
   /** @param {string} words */
   const chooseButton = (words) =>
     html`<button class="button main" type="button" @click=${choose}>${words}</button>`;
@@ -160,7 +181,12 @@ export function openHome({ container, key, send, give, given }) {
     return html`<main class=${chooses ? "cover takes" : "cover"}>
       ${heading(title)}
       ${lead ? html`<p class="lead">${lead}</p>` : nothing}
-      ${chooses ? html`<div class="how">${chooseButton("Choose a file")}<p>${note}</p></div>` : nothing}
+      ${
+        chooses
+          ? html`<div class="how">${chooseButton("Choose a file")}<p>${note}</p>
+            ${languageLine(lineOf(language.last, language.languages), chooseTheirs)}</div>`
+          : nothing
+      }
       ${
         command
           ? html`<div class="how">
@@ -535,7 +561,10 @@ export function openHome({ container, key, send, give, given }) {
     // The list does not wait for checks that are still at work: it is asked for
     // again until they have said what they found.
     const unsettled = documents.some(
-      (one) => live(one.state) || one.checks.some((check) => check.why === NOT_YET),
+      (one) =>
+        live(one.state) ||
+        one.caution?.counting ||
+        one.checks.some((check) => check.why === NOT_YET),
     );
     if (unsettled) again = setTimeout(list, AGAIN);
   }
@@ -556,6 +585,8 @@ export function openHome({ container, key, send, give, given }) {
   addEventListener("resize", pictures);
   list();
   focusOnce();
+  // The names of the languages, for the line beside the button.
+  if (key) language.load().then(draw);
 
   return {
     /** @param {Screen} next */
@@ -576,6 +607,7 @@ export function openHome({ container, key, send, give, given }) {
     },
     close() {
       closed = true;
+      leaving.abort();
       unheard();
       unwatch();
       clearTimeout(again);

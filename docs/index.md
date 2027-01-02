@@ -9,8 +9,9 @@ The [repository](https://github.com/dahara-ai-labs/avikala) holds the code, the 
 | To | Read |
 |---|---|
 | Parse a document from the command line | [The pipeline and `avikala parse`](pipeline.md) |
-| Put the tables into a spreadsheet | [Tables to Excel and CSV](export.md) |
+| Put the tables into a spreadsheet, or take the document as HTML or Word | [Export](export.md) |
 | Take out dates and numbers with a check digit (a date can be somebody's birth date where nothing near says so) | [Details of a document](details.md) |
+| Say what kind of document a result is of, to sort documents | [The kind of a document](pipeline.md#the-kind-of-a-document) |
 | Follow the Kubernetes target | [The Kubernetes target](kubernetes.md), [the API](api.md), [the worker](worker.md) and [the job store](job-store.md) |
 | Run engines on Modal | [Running on Modal](modal.md) |
 | Let an agent parse a local file | [The MCP tool](mcp.md) |

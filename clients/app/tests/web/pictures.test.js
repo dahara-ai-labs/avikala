@@ -264,3 +264,22 @@ test("with no room, a page nearer the screen takes the place of a farther one", 
   await pictures.arrive();
   assert.equal(pictures.asked.length, asked);
 });
+
+test("for paper every picture is held, and the limit holds again after", async () => {
+  const pictures = store();
+  const held = Array.from({ length: 6 }, holder);
+  pictures.keepAll(true);
+  for (const [at, one] of held.entries())
+    pictures.show(one, { page: at + 1, width: 800 }, one.on);
+  await pictures.arrive();
+
+  assert.equal(pictures.made.size, 6);
+  pictures.keepAll(false);
+  for (const one of held) pictures.release(one);
+  assert.equal(pictures.made.size, 0);
+  const after = Array.from({ length: 6 }, holder);
+  for (const [at, one] of after.entries())
+    pictures.show(one, { page: at + 1, width: 800 }, one.on);
+  await pictures.arrive();
+  assert.equal(pictures.made.size, 3);
+});

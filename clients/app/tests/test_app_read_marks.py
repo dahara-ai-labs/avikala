@@ -103,8 +103,8 @@ def test_nothing_is_said_to_be_checked_while_it_is_read_and_then_it_is_marked(
     assert refused == 404
     assert ended["state"] == "finished"
     ids = [one["id"] for one in ended["checks"]]
-    # The last is the pipeline's own, from the result of the reading.
-    assert ids == ["reading", "tables", "totals", "lost_column"]
+    # The last two are the pipeline's own, from the result of the reading.
+    assert ids == ["reading", "tables", "totals", "lost_column", "unsure_reading"]
     assert ended["checks"][0]["state"] == "done"
     # The stand-in cuts off the first text it is asked for.
     [failed] = [one for one in found if one["kind"] == "failed"]
@@ -140,12 +140,14 @@ def test_of_a_reading_that_was_stopped_nothing_says_that_no_problem_was_found(
 
     assert stopped["state"] == "stopped"
     ids = [one["id"] for one in stopped["checks"]]
-    assert ids == ["reading", "tables", "totals"]
+    assert ids == ["reading", "tables", "totals", "unsure_reading"]
+    assert stopped["checks"][-1]["quiet"]
     # What was read was checked, so the check of tables ran in part.
     assert [one["state"] for one in stopped["checks"]] == [
         "could_not_run",
         "incomplete",
         "could_not_run",  # No stated total in what was read.
+        "could_not_run",  # How sure the reader was is not known.
     ]
     assert "did not finish" in stopped["checks"][0]["why"]
     assert stopped["checks"][0]["name"] == "Every part found was read"
@@ -425,7 +427,12 @@ def test_the_list_does_not_wait_for_checks_that_are_at_work(
     assert [(one["state"], one["why"]) for one in first["checks"]] == [
         ("could_not_run", "Not checked yet.")
     ]
-    assert {one["state"] for one in later["checks"]} == {"done"}
+    asked = [one for one in later["checks"] if not one.get("quiet")]
+    assert {one["state"] for one in asked} == {"done"}
+    # The scripted reader does not say how sure it was.
+    assert [one["id"] for one in later["checks"] if one.get("quiet")] == [
+        "unsure_reading"
+    ]
 
 
 def test_a_document_deleted_on_its_way_to_be_checked_is_answered(

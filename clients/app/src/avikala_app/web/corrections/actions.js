@@ -58,6 +58,12 @@ function actions(desk) {
       : nothing
   }
   ${right ? button(right, at.right, hint(desk, "A")) : nothing}
+  ${
+    // A mark for letters may be of the language, not of what was read.
+    desk.current?.check === "language_script" && desk.nameLanguage
+      ? button("Change the language", desk.nameLanguage)
+      : nothing
+  }
   <span class="lesser">${lesser(desk)}</span>`;
 }
 

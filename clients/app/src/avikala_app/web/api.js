@@ -128,11 +128,13 @@ const HALF = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\ud
  * @param {File} file
  * @param {string[]} [unsaved] The IDs of the documents of which the page holds a
  *   change that is not saved, which the app does not know of.
+ * @param {import("./language/chosen.js").Said} [named] Its language, as it was
+ *   chosen where documents are given.
  * @returns {Promise<{ kind: "ok", id: string, held?: import("./types.js").HeldBack }
  *   | { kind: "refused", error: import("./types.js").DocumentError }
  *   | { kind: "no_key" | "gone" }>}
  */
-export async function upload(key, send, file, unsaved = []) {
+export async function upload(key, send, file, unsaved = [], named = undefined) {
   if (!key) return { kind: "no_key" };
   const name = [...file.name.replace(HALF, "\ufffd")].slice(0, NAME).join("");
   const sent = asking(key);
@@ -145,6 +147,8 @@ export async function upload(key, send, file, unsaved = []) {
         "Content-Type": "application/octet-stream",
         "X-Document-Name": encodeURIComponent(name),
         ...(unsaved.length ? { "X-Document-Unsaved": unsaved.join(",") } : {}),
+        ...(named ? { "X-Document-Language": named.language } : {}),
+        ...(named?.remembered ? { "X-Document-Language-Remembered": "1" } : {}),
       },
       body: file,
     });
@@ -159,20 +163,32 @@ export async function upload(key, send, file, unsaved = []) {
 }
 
 /**
- * Ask the app to change something: stop a reading, read again, delete.
+ * Ask the app to change something: stop a reading, read again, delete, name a
+ * language.
  *
  * @param {string | null} key
  * @param {typeof fetch} send
- * @param {"POST" | "DELETE"} method
+ * @param {"POST" | "PUT" | "DELETE"} method
  * @param {string} path
+ * @param {unknown} [body]
  * @returns {Promise<{ kind: "ok" | "no_key" | "missing" | "elsewhere" | "stale" | "gone" }
  *   | { kind: "failed", message: string }>} `stale`: what it was asked from does not
  *   stand any more.
  */
-export async function act(key, send, method, path) {
+export async function act(key, send, method, path, body = undefined) {
   if (!key) return { kind: "no_key" };
   try {
-    const answer = await send(path, { ...asking(key), method });
+    const sent = asking(key);
+    const answer = await send(path, {
+      ...sent,
+      method,
+      ...(body === undefined
+        ? {}
+        : {
+            headers: { ...sent.headers, "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+    });
     if (answer.ok) return { kind: "ok" };
     if (answer.status === 401) return { kind: "no_key" };
     if (answer.status === 404) return { kind: "missing" };

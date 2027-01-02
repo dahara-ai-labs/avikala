@@ -16,6 +16,7 @@ from typing import Literal
 
 from langchain_core.documents import Document
 
+from avikala.pipeline.details import count_contents
 from avikala.pipeline.figure_lines import (
     END_OF_LETTERING,
     LETTERING_FOLLOWS,
@@ -38,6 +39,7 @@ from avikala.result import (
     Page,
     Result,
 )
+from langchain_avikala._details import DATES_NOT_READ, Counting, Stated
 
 Mode = Literal["document", "page", "element"]
 
@@ -106,10 +108,14 @@ def _checks(checks: Sequence[Check]) -> str:
     return "unknown"
 
 
-def pieces(result: Result, *, source: str, sha: str, mode: Mode) -> list[Document]:
+def pieces(
+    result: Result, *, source: str, sha: str, mode: Mode, stated: Stated | None = None
+) -> list[Document]:
     """The pieces of ``result``, the result of the document ``source`` whose
-    bytes have the SHA-256 ``sha``, in the given mode."""
-    reading = _Reading(result, source=source, sha=sha, mode=mode)
+    bytes have the SHA-256 ``sha``, in the given mode. ``stated`` says what
+    stands in it, and by default nothing of its dates."""
+    stated = stated or Stated(result, source=source)
+    reading = _Reading(result, source=source, sha=sha, mode=mode, stated=stated)
     if mode == "document":
         return [reading.whole()]
     found: list[Document] = []
@@ -119,11 +125,15 @@ def pieces(result: Result, *, source: str, sha: str, mode: Mode) -> list[Documen
             (element for element in result.elements if element.page == page.number),
             key=lambda element: element.reading_order,
         )
+        # The page's elements alone, made once for each page and not for each
+        # piece: what is counted of one then takes no longer in a long document.
+        on_page = reading.with_alone(elements)
         if mode == "page":
-            found.append(reading.page(page, elements))
+            found.append(reading.page(page, on_page, elements))
             continue
         found += [
-            reading.element(page, element, sections[element.id]) for element in elements
+            reading.element(page, on_page, element, sections[element.id])
+            for element in elements
         ]
         if reading.has_a_piece_of_its_own(page) or not elements:
             found.append(reading.page_itself(page, elements))
@@ -131,10 +141,18 @@ def pieces(result: Result, *, source: str, sha: str, mode: Mode) -> list[Documen
 
 
 def not_read(
-    *, source: str, sha: str | None, mode: Mode, code: str, reason: str
+    *,
+    source: str,
+    sha: str | None,
+    mode: Mode,
+    code: str,
+    reason: str,
+    dates: bool = False,
 ) -> Document:
     """The piece that stands for a document that was not read. It has no counts,
-    which would read as nothing found."""
+    which would read as nothing found. With ``dates`` it says that no date was
+    read and that its range of dates is open, so that a filter by date can keep
+    it in sight."""
     metadata: Metadata = {"source": source}
     if sha is not None:
         metadata["document_sha256"] = sha
@@ -144,6 +162,8 @@ def not_read(
         "error": code,
         "remarks": _one_line(reason),
     }
+    if dates:
+        metadata |= DATES_NOT_READ
     return Document(
         page_content=f"[This document was not read: {code}]",
         metadata=metadata,
@@ -170,6 +190,7 @@ class _Reading:
     source: str
     sha: str
     mode: Mode
+    stated: Stated
 
     def whole(self) -> Document:
         text = self.result.markdown
@@ -177,8 +198,15 @@ class _Reading:
         note = _left_out("", self.result.elements, empty=empty)
         if empty:
             text = "[This document has nothing in its Markdown]"
+        counting = partial(count_contents, self.result)
         return self._piece(
-            None, text, self.result.elements, self.result.findings, {}, note
+            None,
+            text,
+            self.result.elements,
+            self.result.findings,
+            counting,
+            {},
+            note,
         )
 
     def on(self, page: Page) -> list[Finding]:
@@ -191,7 +219,9 @@ class _Reading:
             if (1 if _of_the_whole_document(f) else f.page) == page.number
         ]
 
-    def page(self, page: Page, elements: Sequence[Element]) -> Document:
+    def page(
+        self, page: Page, on_page: Result, elements: Sequence[Element]
+    ) -> Document:
         findings = self.on(page)
         text = self._written(elements, findings)
         empty = not to_markdown(elements).strip()
@@ -199,9 +229,16 @@ class _Reading:
         if empty:
             # A line about the whole document can stand on a page with nothing.
             text = "\n".join(filter(None, (text, _empty_page(page))))
-        return self._piece(page.number, text, elements, findings, _size(page), note)
+        counting = partial(count_contents, on_page, page=page.number)
+        return self._piece(
+            page.number, text, elements, findings, counting, _size(page), note
+        )
 
-    def element(self, page: Page, element: Element, section: str | None) -> Document:
+    def element(
+        self, page: Page, on_page: Result, element: Element, section: str | None
+    ) -> Document:
+        """The piece of ``element``, which is in ``on_page`` with the others of
+        ``page``."""
         box = dict(
             zip(
                 ("x0", "y0", "x1", "y1"),
@@ -220,11 +257,21 @@ class _Reading:
         where["reading_order"] = element.reading_order
         if section is not None:
             where["section"] = section
-        findings = [f for f in self.result.findings if f.element == element.id]
+        own = [f for f in self.result.findings if f.element == element.id]
         text = _element_text(
-            element, partial(self._written, findings=findings), self._written
+            element, partial(self._written, findings=own), self._written
         )
-        return self._piece(element.id, text, [element], findings, where | box)
+        # What is said of the page is said of each of its parts. The line that
+        # the Markdown has of it stands once, in the piece of the page itself.
+        of_the_page = [
+            f
+            for f in self.result.findings
+            if f.page == page.number and f.element is None
+        ]
+        counting = partial(count_contents, on_page, [element])
+        return self._piece(
+            element.id, text, [element], [*of_the_page, *own], counting, where | box
+        )
 
     def has_a_piece_of_its_own(self, page: Page) -> bool:
         """Whether element mode needs a piece for ``page`` itself, besides those
@@ -246,7 +293,19 @@ class _Reading:
                 f"[Page {page.number}: see the remarks on the page as a whole]"
             )
         where = _size(page) | {"type": "page"}
-        return self._piece(page.number, text, [], findings, where)
+        # It holds none of the page's elements, which have pieces of their own,
+        # and a page with none is counted as page mode counts it.
+        nothing = self.with_alone(())
+        counting = (
+            partial(count_contents, nothing, ())
+            if elements
+            else partial(count_contents, nothing, page=page.number)
+        )
+        return self._piece(page.number, text, [], findings, counting, where)
+
+    def with_alone(self, elements: Sequence[Element]) -> Result:
+        """The result with these elements alone."""
+        return self.result.model_copy(update={"elements": tuple(elements)})
 
     def _written(
         self, elements: Sequence[Element], findings: Sequence[Finding] = ()
@@ -261,6 +320,7 @@ class _Reading:
         text: str,
         elements: Sequence[Element],
         findings: Sequence[Finding],
+        counting: Counting,
         where: Metadata,
         note: str | None = None,
     ) -> Document:
@@ -327,6 +387,9 @@ class _Reading:
             of_the_document, note, lines, by_element=self.mode == "element"
         ):
             metadata["remarks"] = remarks
+        # After the released keys, whose order stays as it was.
+        held = None if place is None else elements
+        metadata |= self.stated.metadata(held, counting)
         return Document(
             page_content=text,
             metadata=metadata,

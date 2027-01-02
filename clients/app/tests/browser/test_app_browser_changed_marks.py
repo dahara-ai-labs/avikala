@@ -66,9 +66,12 @@ def _saved(page: Page) -> None:
 
 
 def _take(page: Page, name: str) -> bytes:
-    row = page.locator(f'dialog.take li[data-format="{name}"]')
+    # The CSV is the second button of the row of the tables.
+    of = "xlsx" if name == "csv" else name
+    button = '[data-kind-of="csv"]' if name == "csv" else ".button.main"
+    row = page.locator(f'dialog.take li[data-format="{of}"]')
     with page.expect_download() as got:
-        row.locator(".button.main").click()
+        row.locator(button).click()
     return Path(got.value.path()).read_bytes()
 
 

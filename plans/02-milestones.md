@@ -197,6 +197,8 @@ Terms in **bold** are defined in `GLOSSARY.md`. "Ref. week" is the reference cou
 
 **Exit evidence.** A judgement on documents made by somebody who has not seen the rules, with bars fixed beforehand; a kind that gives false values is dropped.
 
+**So far** (2027-01-02): tasks 18.1 to 18.3 are done; [the breakdown](milestone-18-details.md) lists them. The kind of a document is there as a command; that the LangChain loader gives it by itself ([#396](https://github.com/dahara-ai-labs/avikala/issues/396)) is open, and so is reading QR codes and barcodes ([#380](https://github.com/dahara-ai-labs/avikala/issues/380)).
+
 ---
 
 ## Optional work
