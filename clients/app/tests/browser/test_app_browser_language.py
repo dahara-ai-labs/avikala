@@ -294,7 +294,10 @@ def test_an_answer_that_cannot_be_saved_holds_the_language_back(
         id_ = a_read(app, *ONE_HINDI)
         page = open_document(tab, app, id_)
         change(page).click()
-        choose_by_keys(page, "bn")
+        # The page comes anew with the marks of the language: an answer is given to
+        # what is there then.
+        with page.expect_response(re.compile(r"/pages/1$")):
+            choose_by_keys(page, "bn")
         expect(page.locator(".dock h2")).to_have_text("One place needs a look")
 
         def refused(route: Route) -> None:
@@ -305,6 +308,7 @@ def test_an_answer_that_cannot_be_saved_holds_the_language_back(
 
         page.route(re.compile(r"/corrections$"), refused)
         page.keyboard.press("j")
+        expect(page.locator(".dock h2")).to_have_text("Doubtful")
         page.keyboard.press("a")
         expect(page.get_by_role("alert")).to_contain_text("there is no room left")
         from_the_menu(page, "Language: Bengali")

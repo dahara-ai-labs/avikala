@@ -183,7 +183,7 @@ def test_a_part_on_a_page_not_yet_filled_is_brought_into_view(
     assert_chosen(page, 25, 3)
     expect(page.locator(".dock h2")).to_have_text("Not read")
     expect(page.locator(".dock .reason")).to_contain_text(
-        "the engine did not answer in time"
+        "could not be read. No answer came in time, so nothing of it was read."
     )
     expect(page.locator(".dock .peek img").first).to_be_visible()
 
