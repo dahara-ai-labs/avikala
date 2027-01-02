@@ -969,6 +969,48 @@ def _said(
     return _Said(top, done, typed)
 
 
+# The checks whose lines are said of what was read.
+_OF_WHAT_WAS_READ = (LANGUAGE_CHECK, UNSURE_CHECK)
+
+
+def _still_lined(
+    taken: Taken, done: Sequence[corrected.Standing], *, as_read: bool
+) -> tuple[Result, Sequence[corrected.Standing]]:
+    """The result whose findings core's writers are given, and of what was
+    answered that which is said by their lines. A line of the check of the letters,
+    or of an unsure reading, is said of what was read: once a person changed the
+    part, or answered that it is right as read, it is not said, as on the screen.
+    As read, it is."""
+    if as_read:
+        return taken.result, done
+
+    def about(finding: Finding) -> tuple[str, str | None, int | None]:
+        if finding.whole_document:
+            return finding.check, None, None
+        return finding.check, finding.element, None if finding.element else finding.page
+
+    of_read = [
+        one
+        for one in _as_written(taken, as_read=False)
+        if one.finding.check in _OF_WHAT_WAS_READ
+    ]
+    gone = {about(one.finding) for one in of_read if one.state != "open"}
+    gone -= {about(one.finding) for one in of_read if one.state == "open"}
+    if not gone:
+        return taken.result, done
+    findings = tuple(
+        one
+        for one in taken.result.findings
+        if (one.check, one.element, None if one.element else one.page) not in gone
+    )
+    # What was answered of a line that is gone, and stood under no part, is not
+    # said by itself: the top of the file lists it.
+    kept = [
+        one for one in done if one.finding.element or about(one.finding) not in gone
+    ]
+    return taken.result.model_copy(update={"findings": findings}), kept
+
+
 def markdown(
     taken: Taken,
     *,
@@ -989,7 +1031,8 @@ def markdown(
         named=lambda finding: _at(finding, by_id),
         pictures=said_of_pictures,
     )
-    body = _body(elements, taken.result, said.done, said.typed, links)
+    result, done = _still_lined(taken, said.done, as_read=as_read)
+    body = _body(elements, result, done, said.typed, links)
     head = [f"> {_paragraph(line)}" for line in said.top]
     text = "\n>\n".join(head) + "\n\n" + body + "\n"
     return text.encode("utf-8", errors="replace")
@@ -1009,15 +1052,15 @@ def _left_out(made: taken_pictures.Cut) -> str | None:
     return f"{made.saved:,} of {made.of:,} pictures are in this file. Not in it: {why}."
 
 
-def _under(said: _Said) -> dict[str, list[str]]:
+def _under(done: Sequence[corrected.Standing], typed: Set[str]) -> dict[str, list[str]]:
     """What the Word file and the web page say under each element. Core writes
     its own line for each finding: what was answered of it stands under that of a
     part, and under that of a document in Latin letters. Of an unsure page or
     document the list at the top says it."""
-    after: dict[str, list[str]] = {key: [_TYPED] for key in said.typed}
+    after: dict[str, list[str]] = {key: [_TYPED] for key in typed}
     placed = [
         one
-        for one in said.done
+        for one in done
         if one.finding.element
         or (one.finding.whole_document and one.finding.check == LANGUAGE_CHECK)
     ]
@@ -1046,12 +1089,13 @@ def document(
     said = _said(
         taken, elements, as_read=as_read, named=places.of, pictures=of_pictures
     )
-    after = _under(said)
+    result, done = _still_lined(taken, said.done, as_read=as_read)
+    after = _under(done, said.typed)
     write = export_docx.to_docx if kind == "docx" else export_html.to_html
     content = write(
         elements,
-        findings=taken.result.findings,
-        checks=taken.result.checks,
+        findings=result.findings,
+        checks=result.checks,
         pictures=None if cut is None else cut.pictures,
         notes=said.top,
         after=after,
