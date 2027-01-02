@@ -13,11 +13,11 @@ Today a result, and the LangChain metadata made of it, say where a piece of text
 
 ## Tasks
 
-| Task | Issue | Needs |
-|---|---|---|
-| 18.1 Take out what a document states: dates, numbers with a check digit, script, counts | #373 | `main` |
-| 18.2 LangChain: metadata to filter by, from the details of a document | #374 | 18.1 |
-| 18.3 Count what is on a page, and name the language of code | #387 | 18.1 |
+| Task | Issue | Needs | Status |
+|---|---|---|---|
+| 18.1 Take out what a document states: dates, numbers with a check digit, script, counts | #373 | `main` | Done |
+| 18.2 LangChain: metadata to filter by, from the details of a document | #374 | 18.1 | Done |
+| 18.3 Count what is on a page, and name the language of code | #387 | 18.1 | Done |
 
 ## Settled choices
 

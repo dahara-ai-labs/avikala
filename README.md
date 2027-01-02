@@ -36,7 +36,7 @@
 
 <sub>The app reading a made-up invoice on an Apple M6; the reading is played back faster than it ran. The invoice's own total is wrong, so the mark is right. [How this was recorded](docs/assets/README.md).</sub>
 
-> **Version 0.8.1 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it. Version 0.8.0 is on GitHub alone: it was not published to PyPI.
+> **Version 0.9.0 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it.
 
 ---
 
@@ -99,7 +99,7 @@ It cannot notice everything. A word read wrongly looks like a word read rightly,
 | You want to | Take | You need | Download |
 |---|---|---|---|
 | Drop in a document and look | [**(a)** the app](#a--the-app) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
-| Turn files into Markdown, JSON, Excel | [**(b)** the command](#b--the-command) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
+| Turn files into Markdown, JSON, Excel, Word or a web page | [**(b)** the command](#b--the-command) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
 | Let an AI assistant read your files | [**(c)** the MCP tool](#c--an-ai-assistant-by-mcp) | The same, and a client that speaks MCP | the same files |
 | Use your documents in a LangChain application | [**(d)** the LangChain loader](#d--langchain) | Python 3.12, and an Apple-silicon Mac or your own server | the same files on a Mac; none with a server |
 | Read documents from your own code | [**(e)** Python](#e--python) | Python 3.12 | the same files |
@@ -147,7 +147,7 @@ Your browser opens. Drop a PDF, PNG or JPEG on the page, or choose one. You can 
 No document at hand? Five made-up samples are on the start page. They need no `avikala setup`.
 
 - **What it keeps.** The documents you drop in, and what was read, stay in a folder of yours until you delete them there or in the app. With `avikala app --forget` everything is removed when the app stops.
-- **Putting it right, and taking it away.** What was read can be [corrected where it is read](docs/app.md#corrections), where a table you change is added up again, and a document downloaded as Excel, CSV, Markdown or JSON, with your corrections or as read.
+- **Putting it right, and taking it away.** What was read can be [corrected where it is read](docs/app.md#corrections), where a table you change is added up again, and a document downloaded as Word, a web page, Excel, CSV, Markdown or JSON, with your corrections or as read, or [printed to PDF](docs/app.md#printing-and-pdf).
 - **Who can open it.** Only this computer, with a key made at each start. [What leaves your computer](docs/app.md#what-leaves-your-computer): nothing, unless you name an engine on another computer and allow it with `--remote-engine`.
 
 [Everything about the app](docs/app.md).
@@ -185,6 +185,7 @@ From a result you have, without reading again:
 avikala tables my.json --tables my.xlsx    # the tables, as Excel
 avikala export my.json --docx my.docx      # the document, as Word (or --html)
 avikala check my.json                      # what does not add up, and what is in doubt
+avikala details my.json                    # its dates, numbers with a check digit and counts
 ```
 
 A number becomes a number in Excel only where its column proves it; anything doubtful stays text, as it was read. [What the workbook holds](docs/export.md). The files are checked by tests, and a sample was opened in Excel 16 on a Mac without a warning.
@@ -367,16 +368,17 @@ You get `202` and the job's ID; `/v1/jobs/{id}` tells its status and `/v1/jobs/{
 | | |
 |---|---|
 | **A reader of its own beyond the Mac** | The local reader runs on Apple-silicon Macs only. Elsewhere you name an engine. |
-| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` a part of 20 letters or more that is mostly in another script is marked (a shorter one, or one with as much English in it, is not), and without it nothing is. The language check does not mark a wrong reading in the right script. The app, a server and the LangChain loader take no language yet. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
+| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` a part of 20 letters or more that is mostly in another script is marked (a shorter one, or one with as much English in it, is not), and without it nothing is. The language check does not mark a wrong reading in the right script. In the app you can name it too, also after a document was read; a server and the LangChain loader take none yet. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
 | **Headers and footers** | One that repeats is left out of the Markdown only where the same text is read again at the same height, so it can stand on every page, as one like `Annual report \| 3` does. A document of one page keeps all of its own. |
 | **Columns and sidebars** | The order of the text can be wrong on pages with columns, sidebars or side headings, and no mark says so. The order has not been measured ([#247](https://github.com/dahara-ai-labs/avikala/issues/247)). |
-| **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table. A later page without headings is read with those of the page before [where it is seen to go on](docs/pipeline.md#a-table-that-goes-on-over-the-page). Where that does not happen, it can lose amounts, or have them under the wrong heading, without a mark ([#252](https://github.com/dahara-ai-labs/avikala/issues/252)). |
+| **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table, and a right one at the end can be marked as wrong. A later page without headings is read with those of the page before [where it is seen to go on](docs/pipeline.md#a-table-that-goes-on-over-the-page). Where that does not happen, it can lose amounts, or have them under the wrong heading, without a mark ([#252](https://github.com/dahara-ai-labs/avikala/issues/252)). |
 | **Sideways and tilted scans** | A page scanned sideways or at a slant is read as it lies, without a mark, and a value in a tilted table can land in the row above or below. A rotation that the PDF itself states is applied ([#246](https://github.com/dahara-ai-labs/avikala/issues/246)). |
-| **Pictures and charts** | The default reader does not read what they show. Each is named in the Markdown, and `--figures` saves it. [The lettering in them](docs/pipeline.md#pictures-a-recogniser-is-not-sent) can be asked for with `--read-pictures on`. Words under a stamp, a seal or a watermark can be lost ([#248](https://github.com/dahara-ai-labs/avikala/issues/248)). |
+| **Pictures and charts** | The default reader does not read what they show. Each is named in the Markdown, the app shows it, and `--figures` saves it. [The lettering in them](docs/pipeline.md#pictures-a-recogniser-is-not-sent) can be asked for with `--read-pictures on`. Words under a stamp, a seal or a watermark can be lost ([#248](https://github.com/dahara-ai-labs/avikala/issues/248)). |
 | **Handwriting, photographs of pages** | Handwriting is often read badly, in Indian scripts above all; a part the reader was unsure of is marked. Nothing has been published on how well they are read, and [our own test pages](docs/failure-set.md) cover neither. |
 | **Columns of a table** | The reader can leave a whole column out of a wide table. A check of the table's picture finds many such cases and says that the table may have lost a column; it does not find all of them, and can say so of a whole table. Two columns read as one are mostly not marked. In a dense table a description can slip to the line beside its own while every figure is right. [More](docs/pipeline.md#a-table-that-may-have-lost-a-column) |
 | **Marks of an unsure part** | The default reader marks a part that it was itself unsure of. It misses badly read print more often than not, single wrong letters, a wrong figure in a table, and most bad English handwriting. A part without a mark is not proven right. With an engine other than the local one [it has not been confirmed](docs/pipeline.md#a-reading-the-recogniser-was-unsure-of). |
 | **Wrong words** | A single misread word or digit is mostly not marked, unless it breaks a table's sum. The reader can also correct a typing error that is on the page, without saying so. [What the table check finds](docs/table-check.md) is only a part of the faults. |
+| **Dates and other details** | What is listed is what the document says, not that it is true. **A date can be somebody's birth date** where nothing near it says so, so the LangChain loader gives no dates unless you ask for them. [More](docs/details.md#for-which-papers) |
 | **Sums in Indian languages** | A stated total is recognised by its word in a few languages, not yet in any Indian one (`कुल`, `মোট`), nor where its figures are in native digits. The sum of such a table is not checked. |
 | **Many identical lines** | On such a page the reader can repeat itself until it is cut off. The part is marked as failed and its text is missing ([#242](https://github.com/dahara-ai-labs/avikala/issues/242)). |
 | **Headings of tables** | The default reader does not say which row is a table's heading. In Excel a heading is shown only where the values prove one. |
@@ -459,7 +461,7 @@ Avikala began as an independent re-implementation, from scratch, of the system t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/defects-dark.svg">
-  <img alt="Figure 5, the reference's defect register: 32 defects in 5 categories, reliability (R1 to R10), autoscaling (A1 to A5), performance (P1 to P6), security (S1 to S6) and process (Q1 to Q5), each tile showing the milestones that fix it. As of 2026-12-30: 24 fixed, 2 partly fixed, 3 in a current milestone, 1 planned, 2 not scheduled. 30 of 32 are assigned to a milestone; P6 and Q4 have none yet. Marked inferred in the register: R9, A1, A2, A4, P4 and P5." src="docs/assets/defects-light.svg" width="100%">
+  <img alt="Figure 5, the reference's defect register: 32 defects in 5 categories, reliability (R1 to R10), autoscaling (A1 to A5), performance (P1 to P6), security (S1 to S6) and process (Q1 to Q5), each tile showing the milestones that fix it. As of 2027-01-02: 24 fixed, 2 partly fixed, 3 in a current milestone, 1 planned, 2 not scheduled. 30 of 32 are assigned to a milestone; P6 and Q4 have none yet. Marked inferred in the register: R9, A1, A2, A4, P4 and P5." src="docs/assets/defects-light.svg" width="100%">
 </picture>
 
 <!-- gen:defects -->
@@ -513,12 +515,12 @@ The aim is the lowest measured cost per accurately read page among open self-hos
 ## 09 · Status
 
 > <!-- gen:status -->
-> **Where it stands, 2026-12-30.** Milestones 1 to 4, 7 to 9 and 16 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`, `v0.8.1`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), milestone 15, Decisions (track A), and milestone 18, Details (track A), are current.
+> **Where it stands, 2027-01-02.** Milestones 1 to 4, 7 to 9 and 16 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`, `v0.8.1`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), milestone 15, Decisions (track A), and milestone 18, Details (track A), are current.
 > <!-- /gen:status -->
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/milestones-dark.svg">
-  <img alt="Figure 7, status by milestone as of 2026-12-30: 8 of 17 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16 then 18; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: done (v0.8.1); 18 Details: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
+  <img alt="Figure 7, status by milestone as of 2027-01-02: 8 of 17 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16 then 18; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: done (v0.8.1); 18 Details: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
 </picture>
 
 The app, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/dahara-ai-labs/avikala/milestones) are the live record.
@@ -587,8 +589,8 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 | Use the app | [The app](docs/app.md) |
 | Use the command, its options and exit codes | [The pipeline](docs/pipeline.md) |
 | Take a document as HTML or Word, or its tables to Excel or CSV, and check their sums | [Export](docs/export.md), [checking tables](docs/table-check.md) |
-| List the dates and the numbers with a check digit that a result states; a date can be somebody's birth date where nothing near it says so | [Details of a document](docs/details.md) (`avikala details`, from the next release) |
-| Say what kind of document a result is of, to sort documents: an answer helps to sort and proves nothing | [The kind of a document](docs/pipeline.md#the-kind-of-a-document) (`avikala kind`, from the next release) |
+| List the dates and the numbers with a check digit that a result states; a date can be somebody's birth date where nothing near it says so | [Details of a document](docs/details.md) (`avikala details`) |
+| Say what kind of document a result is of, to sort documents: an answer helps to sort and proves nothing | [The kind of a document](docs/pipeline.md#the-kind-of-a-document) (`avikala kind`) |
 | Connect an assistant | [The MCP tool](docs/mcp.md) |
 | Use it from LangChain | [The LangChain loader](docs/langchain.md) |
 | Run the service | [Kubernetes](docs/kubernetes.md), [API](docs/api.md), [worker](docs/worker.md), [job store](docs/job-store.md), [Modal](docs/modal.md) |
