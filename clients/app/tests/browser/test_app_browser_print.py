@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import Locator, Page, expect
 
-from browser.conftest import Open
+from browser.conftest import Open, Tab
 from browser.viewer_support import open_document
 from findings_support import added, change, kept, put
 from marks_support import finding, paragraph, recording
@@ -32,6 +32,9 @@ _FIGURES = {
     "plain": "7007.77",
 }
 _ROWS = dict(zip(_FIGURES, range(2, 9), strict=True))
+_ADDED_STYLE = (
+    "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline'"
+)
 
 
 @pytest.mark.parametrize("rest", ["", "&view=one"])
@@ -156,7 +159,23 @@ _WORDS = """(cell) => {
 }"""
 
 
-def _unreadable(page: Page, cells: dict[str, Locator]) -> list[str]:
+def _shot(tab: Tab, clip: Any) -> bytes:
+    """A screenshot, without the one complaint that taking it makes: to take one,
+    Playwright's WebKit adds a style to the page, which the policy refuses."""
+    errors, violations = len(tab.errors), len(tab.violations())
+    data = tab.page.screenshot(clip=clip)
+    tab.errors[errors:] = [
+        one for one in tab.errors[errors:] if not one.startswith(_ADDED_STYLE)
+    ]
+    tab.page.evaluate(
+        "(from) => window.__violations.splice(from, Infinity, ...window.__violations"
+        ".slice(from).filter((one) => !one.startsWith('style-src')))",
+        violations,
+    )
+    return data
+
+
+def _unreadable(tab: Tab, cells: dict[str, Locator]) -> list[str]:
     """Those of ``cells`` whose figure cannot be told from what is behind it."""
     lost: list[str] = []
     for kind, cell in cells.items():
@@ -169,7 +188,7 @@ def _unreadable(page: Page, cells: dict[str, Locator]) -> list[str]:
         assert words, (kind, cell.inner_html())
         for word in words:
             del word["text"]
-            low, high = _grey(page.screenshot(clip=word))
+            low, high = _grey(_shot(tab, word))
             if high - low < _CLEAR:
                 lost.append(f"{kind} ({low} to {high})")
     return lost
@@ -205,8 +224,8 @@ def test_every_figure_can_be_read_on_paper_whatever_is_chosen(
 
         def on_paper(state: str) -> None:
             page.emulate_media(media="print", color_scheme=theme)
-            lost.extend(f"{state}: {one}" for one in _unreadable(page, cells))
-            lost.extend(f"{state}: {one}" for one in _changed_paragraph(page))
+            lost.extend(f"{state}: {one}" for one in _unreadable(tab, cells))
+            lost.extend(f"{state}: {one}" for one in _changed_paragraph(tab))
             if browser_name == "chromium":
                 lost.extend(f"{state}: {one}" for one in _in_the_pdf(page))
             page.emulate_media(media="screen", color_scheme=theme)
@@ -226,12 +245,12 @@ def test_every_figure_can_be_read_on_paper_whatever_is_chosen(
     assert tab.errors == []
 
 
-def _changed_paragraph(page: Page) -> list[str]:
-    block = page.locator(".read").get_by_text("Words a person put.").first
+def _changed_paragraph(tab: Tab) -> list[str]:
+    block = tab.page.locator(".read").get_by_text("Words a person put.").first
     block.scroll_into_view_if_needed()
     box = block.bounding_box()
     assert box is not None
-    low, high = _grey(page.screenshot(clip=box))
+    low, high = _grey(_shot(tab, box))
     return [] if high - low >= _CLEAR else [f"the changed paragraph ({low} to {high})"]
 
 
@@ -346,7 +365,7 @@ def test_a_held_first_column_can_be_read_on_paper_whatever_is_chosen(
                 assert words, figure
                 for word in words:
                     del word["text"]
-                    low, high = _grey(page.screenshot(clip=word))
+                    low, high = _grey(_shot(tab, word))
                     if high - low < _CLEAR:
                         lost.append(f"{state}: {figure} ({low} to {high})")
             page.emulate_media(media="screen")
@@ -417,10 +436,15 @@ def test_a_total_changed_and_then_marked_can_be_read_on_paper(
             expect(page.locator(".saving")).to_have_text("Saved")
             # It keeps the field of a change, and the panel says that it fails.
             expect(totals[at]).to_have_attribute("data-kind", "corrected")
-            expect(page.locator(".dock")).to_contain_text("add up to")
+            expect(page.locator(".dock")).to_contain_text(
+                "something in its table still needs a look"
+            )
         choose(1)
         page.keyboard.press("a")
-        expect(page.locator(".dock")).to_contain_text("Left as read")
+        # The next mark is at hand once one is answered: back to the one answered.
+        choose(0)
+        choose(1)
+        expect(page.locator(".dock h2").first).to_have_text("Left as read")
         expect(page.locator(".saving")).to_have_text("Saved")
         cells = {"changed and marked": totals[0], "changed and left": totals[1]}
         for at in (0, 1):
@@ -429,7 +453,7 @@ def test_a_total_changed_and_then_marked_can_be_read_on_paper(
             for pressed in ("the row", "the cell"):
                 page.emulate_media(media="print", color_scheme=theme)
                 state = f"{pressed} of table {at + 1} chosen"
-                lost.extend(f"{state}: {one}" for one in _unreadable(page, cells))
+                lost.extend(f"{state}: {one}" for one in _unreadable(tab, cells))
                 page.emulate_media(media="screen", color_scheme=theme)
                 page.keyboard.press("ArrowRight")
     assert lost == [], browser_name
