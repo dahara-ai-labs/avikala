@@ -38,6 +38,24 @@ class Recogniser:
 
 
 @dataclass(frozen=True)
+class DecisionModel:
+    """The GGUF file of the model that answers a typed question, fetched only
+    where it is asked for (``avikala setup --kind``)."""
+
+    served_as: str
+    directory: str
+    revision: str
+    """The commit of the GGUF repository, which the URL names."""
+
+    weights: PinnedFile
+
+    licence: str = ""
+
+    memory_gib: int = 0
+    """The least memory a computer must have for the engine to be started."""
+
+
+@dataclass(frozen=True)
 class Pins:
     """What the local engine is made of."""
 
@@ -54,12 +72,16 @@ class Pins:
 
     engine_licence: str = "MIT"
 
+    decider: DecisionModel | None = None
+    """The model that says what kind a document is."""
+
 
 ENGINE_BUILD = "b13681"
 
 _GLM_REVISION = "65a42de1148dbed2297e922b5dbc7d9b70c36578"
 _PADDLEOCR_VL_REVISION = "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2"
 _QWEN_REVISION = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
+_KEV_REVISION = "f4624b6bb7072f1bab726a622c1cad3f96030b9e"
 
 
 def _weight(
@@ -144,4 +166,18 @@ PINS = Pins(
             memory_gib=24,
         ),
     },
+    decider=DecisionModel(
+        served_as="jaredpalmer/kev-4b",
+        directory="Kev-4B-GGUF",
+        revision=_KEV_REVISION,
+        weights=_weight(
+            "ggml-org/Kev-4B-GGUF",
+            _KEV_REVISION,
+            "Kev-4B-Q4_K_M.gguf",
+            3_033_489_824,
+            "33ae6b18926502b2209a1bf7d3b61a350d65938441515c686bb87d226a19eff9",
+        ),
+        licence="Apache-2.0",
+        memory_gib=8,
+    ),
 )

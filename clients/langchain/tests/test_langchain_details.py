@@ -154,6 +154,25 @@ def test_each_piece_says_what_stands_in_it_as_the_pipeline_counts_it(
     ]
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_a_piece_names_the_language_of_its_code_where_it_is_certain(
+    mode: Mode,
+) -> None:
+    program = (
+        "def add(a, b):\n    return a + b\n\n"
+        'if __name__ == "__main__":\n    print(add(1, 2))'
+    )
+
+    (named,) = of(result_of([element(1, 1, "code", program)]), mode)
+    (nameless,) = of(result_of([element(1, 1, "code", "x = 1")]), mode)
+
+    assert named.metadata["code_language"] == "Python"
+    assert named.metadata["code_languages"] == "Python"
+    assert "code_language" not in nameless.metadata
+    assert "code_languages" not in nameless.metadata
+    assert named.metadata["code_blocks"] == nameless.metadata["code_blocks"] == 1
+
+
 def test_the_counts_are_the_figures_that_the_page_says_they_are() -> None:
     first, second, third = of(mixed(), "page", dates=False)
 

@@ -1,6 +1,6 @@
 # The Modal target keeps jobs in a Modal Dict
 
-The Modal **target** keeps each **job**'s record, **document** and result in a Modal Dict, a named one for each **session**, and enforces their expiry itself. This is choice C174 of the [milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md). How a job is delivered is a separate question: by Modal's function calls ([ADR 0001](0001-two-targets-one-contract.md)).
+The Modal **target** keeps each **job**'s record, **document** and result in a Modal Dict, a named one for each **session**, and enforces their expiry itself. This is choice C174 of the [milestone 6 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-06-modal-target.md). How a job is delivered is a separate question: by Modal's function calls ([ADR 0001](0001-two-targets-one-contract.md)).
 
 A job's record, document and result are read by key and have to disappear on time. A document is up to 10 MiB, and a result up to 16 MiB.
 

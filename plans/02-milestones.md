@@ -187,7 +187,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. "Ref. week" is the reference cou
 
 **Exit evidence.** From the built package, in an empty environment, a document is loaded in each mode; every failed element and **finding** is counted in the metadata and named by a piece in element mode, every unfinished check is named, and a vector store keeps all of it as it is; a second load adds nothing; the example names its page; no engine is left running however a load ends.
 
-**Complete** (2026-12-30), released as `v0.8.1`; `v0.8.0` was tagged and not published to PyPI. The package's tests are the evidence, with `just packages` on the built wheel and one load with the real engine, recorded in [pull request #364](https://github.com/daharalabs/avikala/pull/364).
+**Complete** (2026-12-30), released as `v0.8.1`; `v0.8.0` was tagged and not published to PyPI. The package's tests are the evidence, with `just packages` on the built wheel and one load with the real engine, recorded in [pull request #364](https://github.com/dahara-ai-labs/avikala/pull/364).
 
 ## 18. Details
 
@@ -196,6 +196,8 @@ Terms in **bold** are defined in `GLOSSARY.md`. "Ref. week" is the reference cou
 **Scope.** Dates, numbers that carry a check digit, web and e-mail addresses, the script of each part and counts, taken out of a finished result with their places and how sure each is; a command; flat facts for filtering; the same as metadata of the LangChain loader. Values known to be personal, such as a labelled birth date, are left out unless asked for; a date can be somebody's birth date where nothing near says so. No model. The number does not give the order: milestone 18 comes before milestone 13.
 
 **Exit evidence.** A judgement on documents made by somebody who has not seen the rules, with bars fixed beforehand; a kind that gives false values is dropped.
+
+**So far** (2027-01-02): tasks 18.1 to 18.3 are done; [the breakdown](milestone-18-details.md) lists them. The kind of a document is there as a command; that the LangChain loader gives it by itself ([#396](https://github.com/dahara-ai-labs/avikala/issues/396)) is open, and so is reading QR codes and barcodes ([#380](https://github.com/dahara-ai-labs/avikala/issues/380)).
 
 ---
 

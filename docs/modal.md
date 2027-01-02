@@ -1,6 +1,6 @@
 # Running on Modal
 
-Real GPUs are only on [Modal](https://modal.com), which bills by the second. What runs on or talks to Modal is in [`targets/modal/`](https://github.com/daharalabs/avikala/tree/main/targets/modal/) (`avikala_modal`), a package of its own with the only dependency on the `modal` client ([milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md), C51).
+Real GPUs are only on [Modal](https://modal.com), which bills by the second. What runs on or talks to Modal is in [`targets/modal/`](https://github.com/dahara-ai-labs/avikala/tree/main/targets/modal/) (`avikala_modal`), a package of its own with the only dependency on the `modal` client ([milestone 4 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-04-inference-on-modal.md), C51).
 
 So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the download of the weights](#the-weights), [the engines' definitions](#the-engines), [the Modal target's app](#the-modal-target) and [its sessions](#sessions-of-the-modal-target). The commands that spend are `just modal-weights`, `just modal-target`, `just modal-engine`, `just modal-session` and `just modal-cold-start` ([running an engine](#running-an-engine)).
 
@@ -44,7 +44,7 @@ For each function of the app, the price a second of its GPU, its CPU **limit** a
 | One physical CPU core | 0.00001314 |
 | One GiB of memory | 0.000002223 |
 
-These are the guard's prices of 2026-12-27, for preemptible functions with no region pinned: the GPU's from <https://modal.com/pricing>, and the core's and the gibibyte's from `modal billing rates` ($0.04730 and $0.00800 an hour), taken up to the next figure a second. The table the guard uses is in [`budget.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py). `just modal-spend` prints it beside the rates Modal returns, where the plan offers them. With the `billing` reader, the guard reads `rates()` before every session and refuses if Modal's rate for a resource the ceiling prices (a core, a GiB, the GPU) is above the table's, or cannot be read. Rates it does not price are not looked at. With the `ledger` reader, which is for a plan that offers no billing read, nothing is compared.
+These are the guard's prices of 2026-12-27, for preemptible functions with no region pinned: the GPU's from <https://modal.com/pricing>, and the core's and the gibibyte's from `modal billing rates` ($0.04730 and $0.00800 an hour), taken up to the next figure a second. The table the guard uses is in [`budget.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py). `just modal-spend` prints it beside the rates Modal returns, where the plan offers them. With the `billing` reader, the guard reads `rates()` before every session and refuses if Modal's rate for a resource the ceiling prices (a core, a GiB, the GPU) is above the table's, or cannot be read. Rates it does not price are not looked at. With the `ledger` reader, which is for a plan that offers no billing read, nothing is compared.
 
 For example, one L4 container limited to 4 cores and 24 GiB costs at most $1.13 in an hour ($1.1228832, rounded up to the cent as the guard rounds).
 
@@ -100,7 +100,7 @@ An empty variable counts as not set. A setting of the guard's that is set under 
 - **Sessions of another machine.** Each machine has its own ledger. With the `billing` reader they show once Modal's figure holds them; with the `ledger` reader only through the outside-spend figure.
 - **Costs outside the functions' containers**, such as building an image, storing a Volume or sending data out, are not in a ceiling. The `billing` reader counts them once Modal has metered them.
 - **Dearer placements.** Pinning a region, or asking not to be preempted, costs more than the table says, and the guard cannot see either.
-- **What an app is really built with.** The launcher checks that the resources it is given name exactly the app's functions; their values must come from the same place the app is built from. For an engine's app, `engine_resources` in [`budget.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py) takes them from its specification.
+- **What an app is really built with.** The launcher checks that the resources it is given name exactly the app's functions; their values must come from the same place the app is built from. For an engine's app, `engine_resources` in [`budget.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py) takes them from its specification.
 - **Billing later than 24 hours.** A session that Modal's figure does not hold a day after it ended is counted by neither.
 - **The ceiling of a task.** The guard holds the month only. How many sessions a task may run is what the owner approves.
 
@@ -108,7 +108,7 @@ An empty variable counts as not set. A setting of the guard's that is set under 
 
 `just modal-weights` downloads every **recogniser**'s files from the Hugging Face Hub onto the Volume `avikala-weights` (Volumes v2), in one session of at most 15 minutes through the launcher and [the guard](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
 
-What it downloads is the list `MANIFESTS` in [`weights.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/weights.py): now GLM-OCR (8 files, 2,657,427,420 bytes), Qwen 3.5 4B (11 files, 9,342,816,694 bytes) and PaddleOCR-VL-1.8 (11 files, 1,930,277,466 bytes), each at one commit. Another recogniser is a `Manifest` there, with its repository, its commit and each file's name, size and SHA-256, added to that list, and an entry in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE). The session limit and the function's timeout cover every entry together.
+What it downloads is the list `MANIFESTS` in [`weights.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/weights.py): now GLM-OCR (8 files, 2,657,427,420 bytes), Qwen 3.5 4B (11 files, 9,342,816,694 bytes) and PaddleOCR-VL-1.8 (11 files, 1,930,277,466 bytes), each at one commit. Another recogniser is a `Manifest` there, with its repository, its commit and each file's name, size and SHA-256, added to that list, and an entry in [`NOTICE`](https://github.com/dahara-ai-labs/avikala/blob/main/NOTICE). The session limit and the function's timeout cover every entry together.
 
 Each file comes from `resolve/<commit>/` with the certificate verified, and a redirect is followed only to another https address. It is written under a temporary name, renamed once its size and SHA-256 match, and committed to the Volume. A file already there is hashed again, never trusted: it is kept if it matches and replaced if not. The marker, `.manifest-sha256`, is removed before anything changes and written last. A run that fails keeps what it had checked, so the next one downloads only the rest.
 
@@ -116,7 +116,7 @@ The function has no GPU: 2 cores and 4 GiB, limited to 2 cores and 8 GiB, one co
 
 ### What it costs
 
-A session's ceiling is **$0.04**: 900 s of the function at its limits, at [the guard's prices](#the-ceiling-of-a-session). The [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md) plans two sessions, one that downloads and one that confirms, at **$0.06**, with a ceiling of **$0.12** for those and one retry. These are planned figures, not measured ones. Building the image is outside the ceiling, and the breakdown read Modal's storage as free under 1 TiB.
+A session's ceiling is **$0.04**: 900 s of the function at its limits, at [the guard's prices](#the-ceiling-of-a-session). The [milestone 4 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-04-inference-on-modal.md) plans two sessions, one that downloads and one that confirms, at **$0.06**, with a ceiling of **$0.12** for those and one retry. These are planned figures, not measured ones. Building the image is outside the ceiling, and the breakdown read Modal's storage as free under 1 TiB.
 
 ### Running it
 
@@ -173,7 +173,7 @@ The command exits with 0 only once the function has answered and the app list sh
 
 ## The engines
 
-Four **engines** are defined, each in an app of its own, `avikala-<engine>`. All four have run on Modal: [vLLM with GLM-OCR](#what-vllm-with-glm-ocr-did-on-modal), [vLLM with Qwen 3.5 4B](#what-vllm-with-qwen-35-4b-did-on-modal), [SGLang with GLM-OCR](#what-sglang-with-glm-ocr-did-on-modal) and [vLLM with PaddleOCR-VL-1.8](#what-vllm-with-paddleocr-vl-18-did-on-modal). The values are in [`engines.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/apps/engine.py) builds the apps from them.
+Four **engines** are defined, each in an app of its own, `avikala-<engine>`. All four have run on Modal: [vLLM with GLM-OCR](#what-vllm-with-glm-ocr-did-on-modal), [vLLM with Qwen 3.5 4B](#what-vllm-with-qwen-35-4b-did-on-modal), [SGLang with GLM-OCR](#what-sglang-with-glm-ocr-did-on-modal) and [vLLM with PaddleOCR-VL-1.8](#what-vllm-with-paddleocr-vl-18-did-on-modal). The values are in [`engines.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/engines.py), and [`apps/engine.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/apps/engine.py) builds the apps from them.
 
 | Engine | Software | **Recogniser** | Context length, tokens |
 | --- | --- | --- | --- |
@@ -192,15 +192,15 @@ Each engine has one function on one `L4`, requesting 4 cores and 16 GiB and limi
 
 ### The image
 
-Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE) has the digests and what each carries). On top of it go the environment's variables, an empty entrypoint and, for vLLM, a `python` link to the image's `python3`, which Modal needs. No package is installed or changed. That holds with Modal's image builder of 2025.06 and later only, as older builders install the client's packages into an image, so building an engine's app sets `MODAL_IMAGE_BUILDER_VERSION` to `2026.10`. It stays set for the whole process, as Modal reads it when it builds an image, so any other image that process builds gets that builder too.
+Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://github.com/dahara-ai-labs/avikala/blob/main/NOTICE) has the digests and what each carries). On top of it go the environment's variables, an empty entrypoint and, for vLLM, a `python` link to the image's `python3`, which Modal needs. No package is installed or changed. That holds with Modal's image builder of 2025.06 and later only, as older builders install the client's packages into an image, so building an engine's app sets `MODAL_IMAGE_BUILDER_VERSION` to `2026.10`. It stays set for the whole process, as Modal reads it when it builds an image, so any other image that process builds gets that builder too.
 
 ### Inside the container
 
-A wrapper, [`timeline.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `avikala-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
+A wrapper, [`timeline.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `avikala-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
 
 ## Cold starts and spend
 
-The three engines of milestone 4, and vLLM with PaddleOCR-VL-1.8 ([issue #244](https://github.com/daharalabs/avikala/issues/244)), each on one `L4` with the client on an Apple M6 with macOS 27.3.1, on 2026-12-27 (UTC). The `L4` was requested in each; for all three starts of PaddleOCR-VL-1.8 and one of Qwen's, the GPU was not read in the container. Each start began with no container running. In seconds after the request was sent:
+The three engines of milestone 4, and vLLM with PaddleOCR-VL-1.8 ([issue #244](https://github.com/dahara-ai-labs/avikala/issues/244)), each on one `L4` with the client on an Apple M6 with macOS 27.3.1, on 2026-12-27 (UTC). The `L4` was requested in each; for all three starts of PaddleOCR-VL-1.8 and one of Qwen's, the GPU was not read in the container. Each start began with no container running. In seconds after the request was sent:
 
 | Engine and recogniser | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|---|
@@ -217,9 +217,9 @@ The three engines of milestone 4, and vLLM with PaddleOCR-VL-1.8 ([issue #244](h
 | | filled | 6.6 | 51.9 | 100.6 | 101.2 |
 | | filled | 5.8 | 52.2 | 92.1 | 92.4 |
 
-The files are in [`results/cold-start/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start), with each run's image digest, GPU, engine version and command. They were run as `just modal-session <engine>`: vLLM with GLM-OCR at `577970f` with `--only unauthorised,cold-starts --limit 20`, Qwen at `3185b18` and SGLang at `577970f` with `--limit 60`, and PaddleOCR-VL-1.8 at `febcb41` with `--limit 60`, [a merge that was never pushed](#what-vllm-with-paddleocr-vl-18-did-on-modal). SGLang's first token comes before its `engine_ready`, [as it answers during its warm-up](#what-sglang-with-glm-ocr-did-on-modal).
+The files are in [`results/cold-start/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/cold-start), with each run's image digest, GPU, engine version and command. They were run as `just modal-session <engine>`: vLLM with GLM-OCR at `577970f` with `--only unauthorised,cold-starts --limit 20`, Qwen at `3185b18` and SGLang at `577970f` with `--limit 60`, and PaddleOCR-VL-1.8 at `febcb41` with `--limit 60`, [a merge that was never pushed](#what-vllm-with-paddleocr-vl-18-did-on-modal). SGLang's first token comes before its `engine_ready`, [as it answers during its warm-up](#what-sglang-with-glm-ocr-did-on-modal).
 
-**What the milestone spent**, by `modal billing report -r h` for each app alone, read at 22:36 UTC on 2026-12-27; billing may still settle. The plan's figures are those of the [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md#what-it-costs):
+**What the milestone spent**, by `modal billing report -r h` for each app alone, read at 22:36 UTC on 2026-12-27; billing may still settle. The plan's figures are those of the [milestone 4 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-04-inference-on-modal.md#what-it-costs):
 
 | Task | Spent | Planned | Ceiling |
 |---|---|---|---|
@@ -233,7 +233,7 @@ The session of PaddleOCR-VL-1.8 is not part of the milestone: it cost $0.29 more
 
 ## What vLLM with GLM-OCR did on Modal
 
-From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`; the cold starts were measured again at `577970f`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-glm-ocr).
+From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/dahara-ai-labs/avikala/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`; the cold starts were measured again at `577970f`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/smoke/vllm-glm-ocr).
 
 That Markdown is what came back, not checked against the pages: the session looks at the exit status and at the result's schema. Of the 12 identical lines of the scanned page 9 came back, in both shapes, and single-stage left out the title of the text fixture.
 
@@ -241,7 +241,7 @@ That Markdown is what came back, not checked against the pages: the session look
 
 **Without credentials** a request was answered 401 and no container started. With the app still served, no container ran 108 s after the last request.
 
-**Cold starts.** Three from zero, at `577970f`, run as `just modal-session vllm-glm-ocr --only unauthorised,cold-starts --limit 20`, the client on macOS 27.3.1; their files, of kind `engine`, are in [`results/cold-start/slm-ocr-vllm-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-vllm-glm-ocr). In seconds after the request was sent:
+**Cold starts.** Three from zero, at `577970f`, run as `just modal-session vllm-glm-ocr --only unauthorised,cold-starts --limit 20`, the client on macOS 27.3.1; their files, of kind `engine`, are in [`results/cold-start/slm-ocr-vllm-glm-ocr/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/cold-start/slm-ocr-vllm-glm-ocr). In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -251,7 +251,7 @@ That Markdown is what came back, not checked against the pages: the session look
 
 The session at `3185b18`, about an hour earlier, measured the same three and took 166.1 s with the cache empty, then 121.7 s and 118.2 s with it filled, to the first token. Those starts have no file: the writer refused the command they recorded.
 
-**The processor's pixel limit counts two frames.** A 3,024 × 3,024 image sent as it is had 6,096 prompt tokens, and the text prompt alone 10, so the image had about 6,084: the reading `frames × height × width` of [the context-length check](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md) holds, not `height × width` (11,664).
+**The processor's pixel limit counts two frames.** A 3,024 × 3,024 image sent as it is had 6,096 prompt tokens, and the text prompt alone 10, so the image had about 6,084: the reading `frames × height × width` of [the context-length check](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-04-inference-on-modal.md) holds, not `height × width` (11,664).
 
 **The profile's largest image does not fit the encoder cache.** vLLM sizes it for a square image, 6,084 tokens, and refuses 6,144 with a 400: "… contains a(n) image item with 6144 embedding tokens, which exceeds the pre-allocated encoder cache size 6084 …"; its start-up log says "Raising encoder_cache_size from 2048 to 6084 tokens so one image item fits." A 2,184 × 2,184 image was answered and a 2,688 × 1,792 one refused. The region or page is then `failed`, not silent. It takes an image above 6,084 × 28 × 28 pixels, about 4.77 megapixels, to meet this. No change is made yet. `--encoder-cache-size` alone would not do: by vLLM's [source at v0.36.0](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/core/encoder_cache_manager.py#L525-L541), the budget for one step of the encoder would stay at 6,084, and the larger image would be let in and never scheduled. The choices are a smaller largest image for this profile in the client, which holds on any vLLM with default flags, or `--max-num-batched-tokens` of 6,144 or more on the engine.
 
@@ -264,15 +264,15 @@ The session at `3185b18`, about an hour earlier, measured the same three and too
 
 No request was answered with `finish_reason: "abort"`. A stop of the container does reach vLLM: its log shows the engine core receiving SIGINT, then aborting three requests in flight, but Modal answers them itself. Each connection stayed open.
 
-What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails ([issue #314](https://github.com/daharalabs/avikala/issues/314)).
+What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails ([issue #314](https://github.com/dahara-ai-labs/avikala/issues/314)).
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.58 for the three sessions of 2026-12-27 (UTC), of which the first ended at the cold starts on a 401 and the third measured the cold starts alone; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24 for two sessions; the ceilings of the three add to $2.34.
 
 ## What vLLM with Qwen 3.5 4B did on Modal
 
-From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `Qwen/Qwen3.5-4B` at `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `3185b18`, run as `just modal-session vllm-qwen3.5-4b --limit 60`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-qwen3.5-4b/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-qwen3.5-4b): the six parses exited 0 with valid results, the scanned page came back with all 12 of its lines in both shapes, and the text fixtures with every word.
+From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `Qwen/Qwen3.5-4B` at `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `3185b18`, run as `just modal-session vllm-qwen3.5-4b --limit 60`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-qwen3.5-4b/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/smoke/vllm-qwen3.5-4b): the six parses exited 0 with valid results, the scanned page came back with all 12 of its lines in both shapes, and the text fixtures with every word.
 
-**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-qwen3.5-4b/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-vllm-qwen3.5-4b). In seconds after the request was sent:
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-qwen3.5-4b/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/cold-start/slm-ocr-vllm-qwen3.5-4b). In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -303,13 +303,13 @@ In the second, the engine's log shows vLLM answering the three with a 500 and Mo
 
 ## What SGLang with GLM-OCR did on Modal
 
-From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.1` at the digest in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE), `zai-org/GLM-OCR` at the same revision as on vLLM, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `577970f`, run as `just modal-session sglang-glm-ocr --limit 60`.
+From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.1` at the digest in [`NOTICE`](https://github.com/dahara-ai-labs/avikala/blob/main/NOTICE), `zai-org/GLM-OCR` at the same revision as on vLLM, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `577970f`, run as `just modal-session sglang-glm-ocr --limit 60`.
 
-**The same fixtures from both engines.** The Markdown is in [`results/smoke/sglang-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/sglang-glm-ocr), beside vLLM's in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-glm-ocr); the six parses exited 0 with valid results, and no request was refused for its length (C59). The differences are listed, not judged: of the six files only `text-page-pdf.single-stage.md` differs, by two blank lines and by the formula's `\left(x_i - \mu\right)`, which SGLang's gives as `(x_i - \mu)`. The other five are the same byte for byte, with 9 of the scanned page's 12 lines in both shapes ([issue #317](https://github.com/daharalabs/avikala/issues/317)), and, as on vLLM, single-stage left out the title of the text fixture.
+**The same fixtures from both engines.** The Markdown is in [`results/smoke/sglang-glm-ocr/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/smoke/sglang-glm-ocr), beside vLLM's in [`results/smoke/vllm-glm-ocr/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/smoke/vllm-glm-ocr); the six parses exited 0 with valid results, and no request was refused for its length (C59). The differences are listed, not judged: of the six files only `text-page-pdf.single-stage.md` differs, by two blank lines and by the formula's `\left(x_i - \mu\right)`, which SGLang's gives as `(x_i - \mu)`. The other five are the same byte for byte, with 9 of the scanned page's 12 lines in both shapes ([issue #317](https://github.com/dahara-ai-labs/avikala/issues/317)), and, as on vLLM, single-stage left out the title of the text fixture.
 
 **SGLang answers before it says it is ready.** It listens, and takes requests, while its warm-up runs, and [`/health` answers 503](https://github.com/sgl-project/sglang/blob/v1.0.1/python/sglang/srt/entrypoints/http_server.py#L799-L800) until the warm-up has ended. In each cold start the engine's log shows the client's request answered before the warm-up's own, so the first token came before `engine_ready`. The client's readiness check asks `/health`, so it waits for the warm-up. The health checks did not keep the container up: none ran 79 s after the last request.
 
-**Cold starts.** Their files are in [`results/cold-start/slm-ocr-sglang-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-sglang-glm-ocr). The session's writer refused them, as the format then held `engine_ready` before the first token; they were written afterwards from the points and facts that the session saved, none of them changed, and only each file's identifier is new. In seconds after the request was sent:
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-sglang-glm-ocr/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/cold-start/slm-ocr-sglang-glm-ocr). The session's writer refused them, as the format then held `engine_ready` before the first token; they were written afterwards from the points and facts that the session saved, none of them changed, and only each file's identifier is new. In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -330,17 +330,17 @@ From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.
 | SIGTERM to SGLang's process | finished, 200, 32 to 36 s after | 200, 8.6 s after the stop, from the same engine, still draining |
 | `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 8.7 s after | 200, 181 s after the stop, through one 303 |
 
-On SIGTERM SGLang drains, as [read from its source](kubernetes.md#scaling-on-the-engines-queue). The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/avikala/issues/314)).
+On SIGTERM SGLang drains, as [read from its source](kubernetes.md#scaling-on-the-engines-queue). The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/dahara-ai-labs/avikala/issues/314)).
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.50 for the session; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24.
 
 ## What vLLM with PaddleOCR-VL-1.8 did on Modal
 
-From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `PaddlePaddle/PaddleOCR-VL-1.8` at `7ce6ff8e4aac449e61f6086641912161b09216ae`, one `L4`, the client on an Apple M6 with macOS 27.3.1, run as `just modal-session vllm-paddleocr-vl-1.8 --limit 60`. It ran at commit `febcb41`, a merge made on the machine that ran it and never pushed, of `ebce522` ([#307](https://github.com/daharalabs/avikala/pull/307)) and `df207b0` ([#306](https://github.com/daharalabs/avikala/pull/306)). The Markdown it returned for the fixtures is in [`results/smoke/vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-paddleocr-vl-1.8). The engine started with no flag for remote code. In two-stage the fixtures' table came back as HTML, so the [OTSL tokens](pipeline.md#tables-in-otsl) arrive with no field of a request. In single-stage, which this profile is not meant for, it came back as lines of spaced text, not as a table.
+From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `PaddlePaddle/PaddleOCR-VL-1.8` at `7ce6ff8e4aac449e61f6086641912161b09216ae`, one `L4`, the client on an Apple M6 with macOS 27.3.1, run as `just modal-session vllm-paddleocr-vl-1.8 --limit 60`. It ran at commit `febcb41`, a merge made on the machine that ran it and never pushed, of `ebce522` ([#307](https://github.com/dahara-ai-labs/avikala/pull/307)) and `df207b0` ([#306](https://github.com/dahara-ai-labs/avikala/pull/306)). The Markdown it returned for the fixtures is in [`results/smoke/vllm-paddleocr-vl-1.8/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/smoke/vllm-paddleocr-vl-1.8). The engine started with no flag for remote code. In two-stage the fixtures' table came back as HTML, so the [OTSL tokens](pipeline.md#tables-in-otsl) arrive with no field of a request. In single-stage, which this profile is not meant for, it came back as lines of spaced text, not as a table.
 
-**The fixtures.** Four of the six parses exited 0 with valid results, the text fixtures with every word, as PDF and as PNG, in both shapes. Both parses of the scanned page, whose 12 lines are the same, failed: the answer did not end within the 4,096-token limit. A cut-off answer is not kept, so what it held was not seen; a line repeated without end is the likely reason. In two-stage the heading was read and the paragraph was marked `failed` (exit 3); in single-stage the page was (exit 1). Nothing of the 12 lines is kept, and nothing is silent. The profile sends temperature 0 and the token limit and no repetition penalty, and the model's `generation_config.json` sets none. [Issue #242](https://github.com/daharalabs/avikala/issues/242#issuecomment-8130206699) proposes what to keep of such an answer.
+**The fixtures.** Four of the six parses exited 0 with valid results, the text fixtures with every word, as PDF and as PNG, in both shapes. Both parses of the scanned page, whose 12 lines are the same, failed: the answer did not end within the 4,096-token limit. A cut-off answer is not kept, so what it held was not seen; a line repeated without end is the likely reason. In two-stage the heading was read and the paragraph was marked `failed` (exit 3); in single-stage the page was (exit 1). Nothing of the 12 lines is kept, and nothing is silent. The profile sends temperature 0 and the token limit and no repetition penalty, and the model's `generation_config.json` sets none. [Issue #242](https://github.com/dahara-ai-labs/avikala/issues/242#issuecomment-8130206699) proposes what to keep of such an answer.
 
-**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8). In seconds after the request was sent:
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8). In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -363,13 +363,13 @@ A request without credentials was answered 401 and started no container, and non
 | SIGTERM to vLLM's process | 500, "The server had an error while processing your request.", 6.0 s after | 200, 91 s after the stop, with no 303 |
 | `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 8.3 s after | the same 500, 8.3 s after |
 
-The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/avikala/issues/314)).
+The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/dahara-ai-labs/avikala/issues/314)).
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.29 for the session, read that day; billing can lag. The session ran under a ceiling of $1.12.
 
 ## The Modal target
 
-The Modal **target** serves the [contract](contract.md) with one Modal app, `avikala-target`, built by [`apps/target.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md), C172). `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time ([what it did there](#what-the-modal-target-did-on-modal)), and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
+The Modal **target** serves the [contract](contract.md) with one Modal app, `avikala-target`, built by [`apps/target.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-06-modal-target.md), C172). `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time ([what it did there](#what-the-modal-target-did-on-modal)), and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
 
 | Function | What it does | Endpoint | CPU cores, memory | Containers | Dollars a second |
 | --- | --- | --- | --- | --- | --- |
@@ -379,7 +379,7 @@ The Modal **target** serves the [contract](contract.md) with one Modal app, `avi
 | `serve`, the simulator | The [simulator](simulator.md), in the engine's place, for runs that need no recognition | Web, proxy authentication | 1, 1 GiB | 1 | 0.000015363 |
 | `sweep` | Every hour while deployed, deletes expired jobs; past the session's deadline, stops the app | None | 0.25, 256 to 512 MiB | 1 | 0.000004397 |
 
-Dollars a second are at the function's limits, over all the containers it may have, at [the guard's prices](#the-ceiling-of-a-session). The app costs at most **$0.000492169 a second** with the real engine and **$0.00019562** with the simulator; the guard takes its figures from what the app is built from ([`target_resources`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py)). `max_containers` is set on every function, none is kept warm, and each scales down 60 s after its last input.
+Dollars a second are at the function's limits, over all the containers it may have, at [the guard's prices](#the-ceiling-of-a-session). The app costs at most **$0.000492169 a second** with the real engine and **$0.00019562** with the simulator; the guard takes its figures from what the app is built from ([`target_resources`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py)). `max_containers` is set on every function, none is kept warm, and each scales down 60 s after its last input.
 
 `api` also sweeps expired jobs when a container starts. `parse` reaches the engine at its web URL, through Modal's proxy. It sends the proxy token's headers from the Modal Secret `avikala-engine-proxy`, which holds `AVIKALA_ENGINE_HEADERS`; no other function is given it.
 
@@ -422,7 +422,7 @@ The breakdown's sessions run with a budget of $30 (C184), the workspace's monthl
 
 #### What is uploaded
 
-`just modal-target` runs from an export of the checked-out commit ([`scripts/modal_target.py`](https://github.com/daharalabs/avikala/blob/main/scripts/modal_target.py)), made with `git archive` in a temporary directory: the launcher loads its packages from it, the wheels of the images are built from it, and the source Modal mounts, the requirements and the simulator's settings are read from it. So nothing that Git does not track at that commit is uploaded: no ignored file, such as a `.env` or an API key, no untracked file, and no uncommitted change. `scripts/modal_target.py` itself runs from the checkout, with `scripts/` on Python's import path, so an ephemeral session can run an uncommitted change to the script, or an untracked module beside it; a deployed session's check for a clean tree covers both. An ephemeral session names what is not committed, and so not in it. The command refuses to run from anything but such an export. The layout model's weights come from the local copy, each file checked against its SHA-256.
+`just modal-target` runs from an export of the checked-out commit ([`scripts/modal_target.py`](https://github.com/dahara-ai-labs/avikala/blob/main/scripts/modal_target.py)), made with `git archive` in a temporary directory: the launcher loads its packages from it, the wheels of the images are built from it, and the source Modal mounts, the requirements and the simulator's settings are read from it. So nothing that Git does not track at that commit is uploaded: no ignored file, such as a `.env` or an API key, no untracked file, and no uncommitted change. `scripts/modal_target.py` itself runs from the checkout, with `scripts/` on Python's import path, so an ephemeral session can run an uncommitted change to the script, or an untracked module beside it; a deployed session's check for a clean tree covers both. An ephemeral session names what is not committed, and so not in it. The command refuses to run from anything but such an export. The layout model's weights come from the local copy, each file checked against its SHA-256.
 
 #### What is checked first
 
@@ -467,10 +467,10 @@ A stop, a Dict's deletion and the read of the app list are each tried four times
 
 ### The images
 
-Two images, the project's own, built by Modal and published nowhere ([ADR 0005](adr/0005-licence-and-terms-constraints.md), amendment of 2026-12-26), both on the worker's base, `python:3.12-slim-trixie`, with the variables that turn telemetry off ([`target/images.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/target/images.py); [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE) has what each carries):
+Two images, the project's own, built by Modal and published nowhere ([ADR 0005](adr/0005-licence-and-terms-constraints.md), amendment of 2026-12-26), both on the worker's base, `python:3.12-slim-trixie`, with the variables that turn telemetry off ([`target/images.py`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/src/avikala_modal/target/images.py); [`NOTICE`](https://github.com/dahara-ai-labs/avikala/blob/main/NOTICE) has what each carries):
 
-- **The target's**, for `api`, `parse` and `sweep`: the third-party packages of [`targets/modal/requirements.txt`](https://github.com/daharalabs/avikala/blob/main/targets/modal/requirements.txt), an export of `uv.lock` installed with `--require-hashes`; the layout model's weights, added from the checked local copy and checked again; and wheels of `avikala`, `avikala-worker` and `avikala-modal`, built by a session from [an export of the commit](#what-is-uploaded), and by `just modal-images` from the checkout, and installed with `--no-deps`. Modal mounts its own client into the container.
-- **The simulator's**: the simulator's program, copied out of its pinned image, which is distroless and so cannot run as a Modal function, and [`simulator/config.yaml`](https://github.com/daharalabs/avikala/blob/main/simulator/config.yaml).
+- **The target's**, for `api`, `parse` and `sweep`: the third-party packages of [`targets/modal/requirements.txt`](https://github.com/dahara-ai-labs/avikala/blob/main/targets/modal/requirements.txt), an export of `uv.lock` installed with `--require-hashes`; the layout model's weights, added from the checked local copy and checked again; and wheels of `avikala`, `avikala-worker` and `avikala-modal`, built by a session from [an export of the commit](#what-is-uploaded), and by `just modal-images` from the checkout, and installed with `--no-deps`. Modal mounts its own client into the container.
+- **The simulator's**: the simulator's program, copied out of its pinned image, which is distroless and so cannot run as a Modal function, and [`simulator/config.yaml`](https://github.com/dahara-ai-labs/avikala/blob/main/simulator/config.yaml).
 
 After `uv.lock` changes, `just modal-target-requirements` writes the export again; `just check` fails until it matches.
 
@@ -486,18 +486,18 @@ What only Modal can show was left to tasks 6.7 and 6.8. [Their sessions](#what-t
 
 ### What the Modal target did on Modal
 
-Four sessions on 2026-12-29 (UTC), from an Apple M6 with macOS 27.3.1. In what follows, `<base-url>` is the URL the session printed, and the headers were in [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). An attempt before them failed while Modal built an image, which [#350](https://github.com/daharalabs/avikala/pull/350) repaired; it cost under $0.01.
+Four sessions on 2026-12-29 (UTC), from an Apple M6 with macOS 27.3.1. In what follows, `<base-url>` is the URL the session printed, and the headers were in [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). An attempt before them failed while Modal built an image, which [#350](https://github.com/dahara-ai-labs/avikala/pull/350) repaired; it cost under $0.01.
 
 | | Simulator, `succeeded` | Simulator, `partial` | Simulator, `failed` | Real engine, `succeeded` |
 |---|---|---|---|---|
 | Command, `just modal-target …` | `simulator --limit 30` | `simulator --limit 30 --max-tokens 2500` | `simulator --limit 30 --engine-header 'X-Return-Error: 500'` | `vllm-paddleocr-vl-1.8 --deploy --limit 60` |
-| Commit | `6e21a38`, a commit of [#350](https://github.com/daharalabs/avikala/pull/350) | `2ca61f1`, on `main` | `2ca61f1`, on `main` | `94806b4`, on `main` |
+| Commit | `6e21a38`, a commit of [#350](https://github.com/dahara-ai-labs/avikala/pull/350) | `2ca61f1`, on `main` | `2ca61f1`, on `main` | `94806b4`, on `main` |
 | Ceiling | $0.36 | $0.36 | $0.36 | $1.78 |
 | Cost, by `modal billing report -r h` | $0.07 | $0.06 | $0.06 | $0.63 |
 | Contract suite | 58 passed | 58 passed | 58 passed | 58 passed |
 | No container listed, after the last job | 72 s | 3 s | 115 s | 121 s, over the 120 allowed |
 
-The guard allowed all four. The costs were read within a day; billing may still settle. The [breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md#what-it-costs) planned $0.33 for three sessions with the simulator (ceiling $1.06) and $0.85 for two with a real engine (ceiling $3.54), and [milestone 12](https://github.com/daharalabs/avikala/blob/main/plans/milestone-12-gateway.md) $0.16 (ceiling $0.89) for the MCP tool, which ran inside the session with a real engine.
+The guard allowed all four. The costs were read within a day; billing may still settle. The [breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-06-modal-target.md#what-it-costs) planned $0.33 for three sessions with the simulator (ceiling $1.06) and $0.85 for two with a real engine (ceiling $3.54), and [milestone 12](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-12-gateway.md) $0.16 (ceiling $0.89) for the MCP tool, which ran inside the session with a real engine.
 
 **The contract suite** passed with each [outcome](contract.md#what-each-run-needs-from-a-target) on the simulator, and with `succeeded` on the real engine, run as:
 
@@ -527,7 +527,7 @@ No issues found in 136.09s
 
 **What was left.** After each session the app was stopped, its jobs' Dict deleted and no container running. The Dict `avikala-cold-start`, which holds [the points of a start](#recording-a-cold-start) and no job, stays.
 
-**Cold starts**, end to end, from no container, with the compile cache filled. Their files are in [`results/cold-start/avikala-target/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/avikala-target), with each run's image digests, engine version and command. In seconds after the request was sent:
+**Cold starts**, end to end, from no container, with the compile cache filled. Their files are in [`results/cold-start/avikala-target/`](https://github.com/dahara-ai-labs/avikala/tree/main/results/cold-start/avikala-target), with each run's image digests, engine version and command. In seconds after the request was sent:
 
 | File | 202 | Container started | Weights loaded | Engine ready | Job started | Job finished | Result received |
 |---|---|---|---|---|---|---|---|
@@ -535,7 +535,7 @@ No issues found in 136.09s
 | `66d2fb7e` | 6.1 | 65.7 | 112.2 | 144.9 | 145.3 | 151.5 | 152.4 |
 | `07f63f5d` | 6.9 | 16.3 | 56.1 | 80.0 | 79.8 | 85.0 | 87.0 |
 
-A time to the container's start holds any wait for a free `L4`: Modal's log said twice in the deployed session that the engine was waiting to be scheduled on a `GPU_L4` worker. In two rows `job_started` stands 0.2 to 0.3 s before `engine_ready`: the two are read on two clocks, which [may differ by up to a second](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files), and the engine's container asks its `/health` only every 0.5 s.
+A time to the container's start holds any wait for a free `L4`: Modal's log said twice in the deployed session that the engine was waiting to be scheduled on a `GPU_L4` worker. In two rows `job_started` stands 0.2 to 0.3 s before `engine_ready`: the two are read on two clocks, which [may differ by up to a second](https://github.com/dahara-ai-labs/avikala/blob/main/results/README.md#cold-start-files), and the engine's container asks its `/health` only every 0.5 s.
 
 The deployed session's script had set `ee9b821e` aside and made that start again, because the name it had passed as `--gpu` differed from what it took for the reading. The reading was the printed error, so the file is no worse than the others: it has every point of a start from no container, and is published with them.
 
@@ -558,7 +558,7 @@ The call with the token, in seconds from when it was made:
 
 The deployed session also ran a step that submitted more documents, whose figures are not given here.
 
-**The engine's `--shutdown-timeout` is not set on Modal.** With vLLM's default, [task 4.5 saw](#what-vllm-with-glm-ocr-did-on-modal) Modal answer the requests in flight with a 500 of its own when it stopped a container; the repair belongs in the client ([#314](https://github.com/daharalabs/avikala/issues/314)). Whether a longer shutdown would change that answer has not been tried.
+**The engine's `--shutdown-timeout` is not set on Modal.** With vLLM's default, [task 4.5 saw](#what-vllm-with-glm-ocr-did-on-modal) Modal answer the requests in flight with a 500 of its own when it stopped a container; the repair belongs in the client ([#314](https://github.com/dahara-ai-labs/avikala/issues/314)). Whether a longer shutdown would change that answer has not been tried.
 
 ## Commands
 
@@ -576,9 +576,9 @@ A ledger that is lost takes its sessions with it: after creating a new one, the 
 
 ## Recording a cold start
 
-`just modal-target-cold-start <base-url>` records one **cold start** of the Modal target, end to end: from submitting a document while nothing runs to receiving its result ([milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md), C182). It is to be run against a [deployed session](#sessions-of-the-modal-target), which spends ([what a session costs](#the-budget-guard)).
+`just modal-target-cold-start <base-url>` records one **cold start** of the Modal target, end to end: from submitting a document while nothing runs to receiving its result ([milestone 6 breakdown](https://github.com/dahara-ai-labs/avikala/blob/main/plans/milestone-06-modal-target.md), C182). It is to be run against a [deployed session](#sessions-of-the-modal-target), which spends ([what a session costs](#the-budget-guard)).
 
-It first counts the containers of every function of the app, and refuses to start if one runs, or if they cannot be counted. It then submits [`two-page-text.pdf`](https://github.com/daharalabs/avikala/blob/main/contracts/examples/documents/two-page-text.pdf), reads the job every 0.5 s until it has succeeded, reads the result, and writes a [cold-start file](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files) of kind `end-to-end` under `results/cold-start/`. One command records one run: for another, wait until every container has stopped.
+It first counts the containers of every function of the app, and refuses to start if one runs, or if they cannot be counted. It then submits [`two-page-text.pdf`](https://github.com/dahara-ai-labs/avikala/blob/main/contracts/examples/documents/two-page-text.pdf), reads the job every 0.5 s until it has succeeded, reads the result, and writes a [cold-start file](https://github.com/dahara-ai-labs/avikala/blob/main/results/README.md#cold-start-files) of kind `end-to-end` under `results/cold-start/`. One command records one run: for another, wait until every container has stopped.
 
 ```console
 $ just modal-target-cold-start <base-url> --engine vllm-glm-ocr --engine-version <version> \
@@ -592,8 +592,8 @@ $ just modal-target-cold-start <base-url> --engine vllm-glm-ocr --engine-version
 | `--image NAME=sha256:…` | The digest of each image, all three required: `engine`, and `base` and `uv` of the project's own images |
 | `--gpu` | The GPU as Modal reports it |
 | `--compile-cache {empty,filled}` | The state of the engine's compile cache as the engine started |
-| `--timeline-dict NAME` | The Modal Dict that the wrapper in the engine's container writes its [points](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files) to, `avikala-cold-start`; the entry of `--engine` is read. Without it, the file has none of them |
+| `--timeline-dict NAME` | The Modal Dict that the wrapper in the engine's container writes its [points](https://github.com/dahara-ai-labs/avikala/blob/main/results/README.md#cold-start-files) to, `avikala-cold-start`; the entry of `--engine` is read. Without it, the file has none of them |
 | `--app NAME` | The app, `avikala-target` if not given |
 | `--poll-timeout SECONDS` | How long the job may take, 1,200 if not given |
 
-The headers that Modal's proxy asks for are read from [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). Before anything is sent, the command refuses a checkout with uncommitted changes, other than new files under `results/`, and a fact that a file cannot hold. It prints no URL and no header, and takes headers from the variable only. It also refuses an entry of the Dict that is not laid out as [the format says](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files). A run that ends in a result but whose file would be refused, as with points out of order, prints its points, so that a paid run is not lost with its file.
+The headers that Modal's proxy asks for are read from [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). Before anything is sent, the command refuses a checkout with uncommitted changes, other than new files under `results/`, and a fact that a file cannot hold. It prints no URL and no header, and takes headers from the variable only. It also refuses an entry of the Dict that is not laid out as [the format says](https://github.com/dahara-ai-labs/avikala/blob/main/results/README.md#cold-start-files). A run that ends in a result but whose file would be refused, as with points out of order, prints its points, so that a paid run is not lost with its file.

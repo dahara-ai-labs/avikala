@@ -52,6 +52,8 @@ MAX_SECTION = 200
 """The characters of a heading in ``section`` at most."""
 
 # The IDs of the pieces are made in a namespace of the package's own.
+# This URL is a name and not a link: it keeps the organisation's old address,
+# since another one would change the ID of every piece already in a store.
 _NAMESPACE = uuid.uuid5(
     uuid.NAMESPACE_URL, "https://github.com/daharalabs/avikala/langchain"
 )

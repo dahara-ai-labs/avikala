@@ -1,6 +1,6 @@
 # avikala-app
 
-The web app of [avikala](https://github.com/daharalabs/avikala): drop a PDF, PNG or JPEG on it, watch it being read, and see the document beside what was read on it, served to your own computer alone. No document leaves your computer, unless you name an engine on another one.
+The web app of [avikala](https://github.com/dahara-ai-labs/avikala): drop a PDF, PNG or JPEG on it, watch it being read, and see the document beside what was read on it, served to your own computer alone. No document leaves your computer, unless you name an engine on another one.
 
 You do not install this package by itself. It is the extra `app` of `avikala`, and it is released together with it, at the same version. It needs Python 3.12:
 
@@ -16,7 +16,7 @@ It also shows a document beside a result you already have (`avikala app statemen
 
 It listens on a free port of `127.0.0.1`, opens your browser and prints the address; Ctrl-C stops it. What you give it is kept on your computer, in `~/.local/share/avikala/app`, unless you start it with `--forget`.
 
-This is early software, before version 1.0. [What the app does and does not do](https://github.com/daharalabs/avikala/blob/main/docs/app.md).
+This is early software, before version 1.0. [What the app does and does not do](https://github.com/dahara-ai-labs/avikala/blob/main/docs/app.md).
 
 ## Licence
 

@@ -5,6 +5,9 @@ where there is a local engine for it, the engine and one recogniser's weights.
 Each file is pinned by size and SHA-256, a file that is there and right is not
 fetched again, and a stopped download is resumed. It contacts the hosts it lists,
 and the download hosts they redirect to, and nothing else.
+
+``avikala setup --kind`` fetches, in the same way, what ``avikala kind`` needs
+instead: the engine and the model that says what kind a document is.
 """
 
 import shutil
@@ -26,6 +29,15 @@ _LAYOUT_LICENCE = "Apache-2.0"
 _NO_OTHER_ENGINE_FOLDER = (
     "the engine's folder cannot be chosen, so give `avikala parse` the address of "
     "an engine with --engine-url instead"
+)
+
+_NO_OTHER_KIND_FOLDER = "the engine's folder cannot be chosen"
+
+# What a person is told of the model before it is fetched.
+_ABOUT_THE_DECIDER = (
+    "Kev-4B: Apache-2.0, trained by its author on public sets, some with terms of "
+    "their own: https://huggingface.co/jaredpalmer/kev-4b",
+    "It was made for English. What it says is a help for sorting and no proof.",
 )
 
 # Room beyond the downloads, for the engine that is unpacked from its archive.
@@ -61,6 +73,16 @@ def sized(size: int) -> str:
     if size < 1_000_000_000:
         return f"{size / 1e6:.0f} MB"
     return f"{size / 1e9:.2f} GB"
+
+
+def _kind_items(local: Local) -> list[_Item]:
+    licences = (local.pins.engine_licence, local.decider.licence)
+    return [
+        _Item(pinned, path, licence, local.directory, _NO_OTHER_KIND_FOLDER)
+        for (pinned, path), licence in zip(
+            local.installed_decider(), licences, strict=True
+        )
+    ]
 
 
 def _layout_items(local: Local, models_dir: Path | None) -> list[_Item]:
@@ -153,13 +175,22 @@ def _asked(size: int) -> bool:
 def run(local: Local, name: str, *, models_dir: Path | None, yes: bool) -> int:
     """Fetch what ``parse`` needs to read with the recogniser of profile
     ``name``, and return the command's exit status."""
+    again = engine.with_options("avikala setup", name, models_dir)
+    return _reported(lambda: _run(local, name, models_dir=models_dir, yes=yes), again)
+
+
+def run_kind(local: Local, *, yes: bool) -> int:
+    """Fetch what ``kind`` needs, and return the command's exit status."""
+    return _reported(lambda: _run_kind(local, yes=yes), "avikala setup --kind")
+
+
+def _reported(fetching: Callable[[], int], again: str) -> int:
     try:
-        return _run(local, name, models_dir=models_dir, yes=yes)
-    except (models.ModelError, OSError) as error:
+        return fetching()
+    except (engine.LocalEngineError, models.ModelError, OSError) as error:
         print(f"avikala: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        again = engine.with_options("avikala setup", name, models_dir)
         print(
             f"avikala: stopped; `{again}` will go on where it stopped",
             file=sys.stderr,
@@ -174,39 +205,63 @@ def _run(local: Local, name: str, *, models_dir: Path | None, yes: bool) -> int:
         items += _engine_items(local, name)
     else:
         print(f"No engine is fetched: {reason}.")
+    if not _got(items, yes=yes):
+        return 1
+    _finished(local, name, models_dir, reason)
+    return 0
+
+
+def _run_kind(local: Local, *, yes: bool) -> int:
+    if (reason := engine.unsupported_decider(local)) is not None:
+        print(f"avikala: nothing was downloaded: {reason}", file=sys.stderr)
+        return 1
+    for line in _ABOUT_THE_DECIDER:
+        print(line)
+    if not _got(_kind_items(local), yes=yes):
+        return 1
+    # The model's own folder: the engine beside it also reads documents.
+    model = local.weights_directory(local.decider).parent
+    print(f"\nThe model is in {model}")
+    print(f"To remove it: rm -rf {engine.quoted(model)}")
+    print("\nAsk what kind a result is of with:  avikala kind RESULT.json")
+    return 0
+
+
+def _got(items: list[_Item], *, yes: bool) -> bool:
+    """List ``items``, ask once, and fetch what is missing. ``False`` if that was
+    declined."""
     present = [item for item in items if files.matches(item.path, item.pinned)]
     missing = [item for item in items if item not in present]
     if present:
         print("Already here and checked:")
         _listed(present)
-    if missing:
-        total = sum(item.pinned.size for item in missing)
-        print("To download:")
-        _listed(missing)
-        hosts = sorted({urlsplit(item.pinned.url).netloc for item in missing})
-        print(
-            f"{sized(total)} in all, from {' and '.join(hosts)}, and the download "
-            "hosts they redirect to. Nothing else is contacted."
-        )
-        _check_folders(missing)  # Before anything is asked or fetched.
-        _check_room(missing)
-        if not (yes or _asked(total)):
-            print("avikala: nothing was downloaded", file=sys.stderr)
-            return 1
-        with httpx.Client(follow_redirects=True, timeout=_TIMEOUT) as client:
-            for item in missing:
-                print(f"downloading {item.pinned.name}", flush=True)
-                files.fetch(
-                    client,
-                    item.pinned,
-                    item.path.parent,
-                    root=item.root,
-                    progress=_progress(item.pinned),
-                )
-    else:
+    if not missing:
         print("There is nothing to download.")
-    _finished(local, name, models_dir, reason)
-    return 0
+        return True
+    total = sum(item.pinned.size for item in missing)
+    print("To download:")
+    _listed(missing)
+    hosts = sorted({urlsplit(item.pinned.url).netloc for item in missing})
+    print(
+        f"{sized(total)} in all, from {' and '.join(hosts)}, and the download "
+        "hosts they redirect to. Nothing else is contacted."
+    )
+    _check_folders(missing)  # Before anything is asked or fetched.
+    _check_room(missing)
+    if not (yes or _asked(total)):
+        print("avikala: nothing was downloaded", file=sys.stderr)
+        return False
+    with httpx.Client(follow_redirects=True, timeout=_TIMEOUT) as client:
+        for item in missing:
+            print(f"downloading {item.pinned.name}", flush=True)
+            files.fetch(
+                client,
+                item.pinned,
+                item.path.parent,
+                root=item.root,
+                progress=_progress(item.pinned),
+            )
+    return True
 
 
 def _finished(

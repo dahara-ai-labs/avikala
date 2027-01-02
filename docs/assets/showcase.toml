@@ -10,7 +10,7 @@
 # it, or it is not here.
 
 # The date the status below describes.
-as_of = "2026-12-30"
+as_of = "2027-01-02"
 
 # What the product is called. The figures, the recordings' scripts and the tests of
 # the README take its names from here alone.
@@ -25,7 +25,7 @@ command = "avikala"
 mcp_command = "avikala-mcp"
 package = "avikala"
 env_prefix = "AVIKALA"
-repository = "daharalabs/avikala"
+repository = "dahara-ai-labs/avikala"
 
 # One entry per milestone in plans/02-milestones.md, which gives the names.
 # status: "done", "current" or "planned". "done" needs a tagged release

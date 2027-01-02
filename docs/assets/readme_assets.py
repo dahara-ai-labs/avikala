@@ -96,7 +96,9 @@ LINKED_DOCUMENTS = (
 # A file or folder of this repository on GitHub. A page of the docs site links
 # out of docs/ this way, because the built site does not hold the target, so
 # --check resolves such a link in the checkout, as it does a relative one.
-_ON_GITHUB = re.compile(r"https://github\.com/daharalabs/avikala/(?:blob|tree)/main/")
+_ON_GITHUB = re.compile(
+    r"https://github\.com/dahara-ai-labs/avikala/(?:blob|tree)/main/"
+)
 
 SERIF = "'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif"
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif"

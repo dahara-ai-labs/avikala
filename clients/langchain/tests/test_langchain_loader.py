@@ -75,7 +75,7 @@ def test_a_document_is_read_page_by_page_by_default(
         "findings": 0,
         "not_judged": 0,
         "checks": "done",
-        "checks_named": "lost_column",
+        "checks_named": "lost_column, unsure_reading",
         "words": len(READ.split()),
         "characters": len(READ),
         "tables": 0,

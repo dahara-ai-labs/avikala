@@ -5,7 +5,7 @@
 
 [project]
 name = "langchain-avikala"
-version = "0.8.1"
+version = "0.9.0"
 description = "A LangChain document loader that reads PDF, PNG and JPEG documents with Avikala: by page or element, each piece says which page it is from, and it marks what it knows it did not read."
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,7 +28,7 @@ classifiers = [
 ]
 requires-python = "==3.12.*"
 dependencies = [
-    "avikala==0.8.1",
+    "avikala==0.9.0",
     # For reading through a server; `avikala` brings it too.
     "httpx>=0.29.0,<1",
     # The version it is tested with, up to the next that may break it.
@@ -36,11 +36,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/daharalabs/avikala"
-Repository = "https://github.com/daharalabs/avikala"
-Documentation = "https://github.com/daharalabs/avikala/tree/main/docs"
-Issues = "https://github.com/daharalabs/avikala/issues"
-Changelog = "https://github.com/daharalabs/avikala/releases"
+Homepage = "https://github.com/dahara-ai-labs/avikala"
+Repository = "https://github.com/dahara-ai-labs/avikala"
+Documentation = "https://github.com/dahara-ai-labs/avikala/tree/main/docs"
+Issues = "https://github.com/dahara-ai-labs/avikala/issues"
+Changelog = "https://github.com/dahara-ai-labs/avikala/releases"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

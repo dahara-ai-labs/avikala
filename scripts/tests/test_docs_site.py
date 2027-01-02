@@ -146,7 +146,7 @@ def test_links_a_reader_follows_are_not_loads(tmp_path: Path) -> None:
         tmp_path,
         {
             "page.html": '<link rel="canonical" href="https://site.example/page.html">'
-            '<a href="https://github.com/daharalabs/avikala">source</a>'
+            '<a href="https://github.com/dahara-ai-labs/avikala">source</a>'
             '<img src="data:image/svg+xml,%3Csvg/%3E">',
             "assets/main.css": "a { background: url(data:image/png;base64,AA==) }",
         },

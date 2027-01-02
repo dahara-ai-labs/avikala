@@ -14,7 +14,7 @@ from pathlib import Path
 
 SNAPSHOT = Path(__file__).resolve().parents[1] / "envs" / "advisories.tsv"
 
-_ALERTS = "repos/daharalabs/avikala/dependabot/alerts"
+_ALERTS = "repos/dahara-ai-labs/avikala/dependabot/alerts"
 # One tab-separated line an alert; a withdrawn advisory asks for no row.
 _FIELDS = (
     '.[] | select(.dependency.manifest_path | startswith("benchmarks/envs/"))'

@@ -86,8 +86,9 @@ _BOTH = '["required_reviewers","branch_policy"]'
 @pytest.mark.parametrize(
     ("repository", "passes"),
     [
-        ("daharalabs/avikala", True),
-        ("daharalabs/avikala-renamed", False),
+        ("dahara-ai-labs/avikala", True),
+        ("daharalabs/avikala", False),
+        ("dahara-ai-labs/avikala-renamed", False),
         ("someone/avikala", False),
         ("", False),
     ],

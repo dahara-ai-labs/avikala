@@ -37,7 +37,7 @@ def test_the_worker_section_names_every_script_and_no_other() -> None:
     scripts = sorted(entry.name for entry in lua.iterdir())
     # By URL, as the docs site does not hold the sources (just readme-check).
     path = (
-        "https://github.com/daharalabs/avikala/blob/main/"
+        "https://github.com/dahara-ai-labs/avikala/blob/main/"
         "services/worker/src/avikala_worker/lua/"
     )
     listed = sorted(
