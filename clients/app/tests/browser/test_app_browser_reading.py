@@ -128,6 +128,33 @@ def home(tab: Tab, app: Running) -> Page:
     return page
 
 
+# The start page draws a document's first page once it is within half a window of
+# what is shown.
+_PICTURES_DRAWN = """() => {
+  const all = [...document.querySelectorAll("img[data-document]")];
+  const had = performance.getEntriesByType("resource").map((one) => one.name);
+  return all.length > 0 && all.every((one) => {
+    const { top, bottom } = one.parentElement.getBoundingClientRect();
+    const near = top < 1.5 * innerHeight - 1 && bottom > 1 - innerHeight / 2;
+    if (!near && !one.dataset.shows) return true;
+    if (one.hidden || !one.complete) return false;
+    // One that lies on its side is asked for again, wider, once its shape is known.
+    const { clientWidth, clientHeight } = one.parentElement;
+    const across = one.naturalWidth / one.naturalHeight;
+    const wide = Math.max(clientWidth, clientHeight * across) * devicePixelRatio;
+    const asked = `/${one.dataset.shows}/pages/1/image?width=${one.dataset.wide}`;
+    return Number(one.dataset.wide) >= wide && had.some((url) => url.endsWith(asked));
+  });
+}"""
+
+
+def pictures_drawn(page: Page) -> None:
+    """Wait until the start page has each picture that it asks for. A test that ends
+    the server before that, and then looks at the page's errors, finds the pictures
+    that could not be fetched any more among them."""
+    page.wait_for_function(_PICTURES_DRAWN, timeout=_DRAWN)
+
+
 _FILES = """(given) => {
   const data = new DataTransfer();
   for (const [name, content] of given) {
@@ -214,6 +241,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         shelf.get_by_role("button", name="Delete statement-march.pdf").click()
         dialog.get_by_role("button", name="Delete", exact=True).click()
         expect(shelf).to_have_count(0)
+        pictures_drawn(page)
     only()
     assert tab.violations() == []
 
@@ -361,6 +389,7 @@ def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
             page.get_by_role("heading", name="Drop a document here.")
         ).to_be_visible()
         expect(said).to_have_count(0)
+        pictures_drawn(page)
     only()
     assert tab.violations() == []
 
