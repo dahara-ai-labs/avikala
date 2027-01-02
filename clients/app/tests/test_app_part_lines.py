@@ -66,8 +66,17 @@ def _save(one: Any, id_: str, *entries: dict[str, Any]) -> None:
     assert status == 200, said
 
 
+def _beside(lines: list[str], line: str) -> str:
+    """What stands under a line, but for what is empty."""
+    return next(one for one in lines[lines.index(line) + 1 :] if one.strip())
+
+
+def _noted(said: str) -> bool:
+    return said.strip("*") == "Left as read by you."
+
+
 @pytest.mark.parametrize("by", ["rewritten", "right-as-read"])
-def test_each_file_says_the_line_only_while_the_screen_does(
+def test_each_file_says_of_a_part_what_became_of_its_line(
     tmp_path: Path, by: str
 ) -> None:
     content = a_document((BENGALI, BENGALI, HINDI), (unsure("p1-2"),))
@@ -97,16 +106,21 @@ def test_each_file_says_the_line_only_while_the_screen_does(
     for kind, lines in _LINES.items():
         for line in lines:
             assert line in before[kind], (kind, line)
-            assert line not in after[kind], (kind, line)
             assert line in as_read[kind], (kind, line)
             assert line in undone[kind], (kind, line)
+            if by == "rewritten":
+                assert line not in after[kind], (kind, line)
+            else:
+                # Both are true, and whoever gets the file learns both.
+                assert line in after[kind], (kind, line)
+                assert _noted(_beside(after[kind], line)), (kind, after[kind])
         said = "Changed by you" if by == "rewritten" else "Left as read by you"
         assert any(said in line for line in after[kind])
         assert not any("still marked" in line for line in after[kind])
 
 
 @pytest.mark.parametrize("of", [1, None], ids=["page", "document"])
-def test_a_line_of_a_page_or_of_the_document_goes_once_it_is_answered(
+def test_a_line_of_a_page_or_of_the_document_stays_only_beside_its_answer(
     tmp_path: Path, of: int | None
 ) -> None:
     content = a_document((ENGLISH,), (unsure(page_number=of),))
@@ -121,9 +135,10 @@ def test_a_line_of_a_page_or_of_the_document_goes_once_it_is_answered(
     for kind in _LINES:
         line = in_markdown if kind == "markdown" else in_documents
         assert line in before[kind], (kind, before[kind])
-        assert line not in after[kind], kind
-        # The list of what was answered says it, and no line stands by itself.
-        assert not any(
-            one.strip(" *>") == "Left as read by you." for one in after[kind]
-        ), (kind, after[kind])
+        if kind == "markdown":
+            assert _noted(_beside(after[kind], line)), after[kind]
+        else:
+            # The list of what was answered says it, and no line stands by itself.
+            assert line not in after[kind], kind
+            assert not any(_noted(one) for one in after[kind]), (kind, after[kind])
         assert any("Left as read by you" in one for one in after[kind]), kind

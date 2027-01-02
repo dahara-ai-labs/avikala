@@ -974,13 +974,15 @@ _OF_WHAT_WAS_READ = (LANGUAGE_CHECK, UNSURE_CHECK)
 
 
 def _still_lined(
-    taken: Taken, done: Sequence[corrected.Standing], *, as_read: bool
+    taken: Taken, done: Sequence[corrected.Standing], *, as_read: bool, markdown: bool
 ) -> tuple[Result, Sequence[corrected.Standing]]:
     """The result whose findings core's writers are given, and of what was
     answered that which is said by their lines. A line of the check of the letters,
     or of an unsure reading, is said of what was read: once a person changed the
-    part, or answered that it is right as read, it is not said, as on the screen.
-    As read, it is."""
+    part, it is not said. Where a person answered that it is right as read, it is
+    said as long as that answer stands beside it, as it does everywhere in the
+    Markdown, and in the Word file and the web page not for a page or for an unsure
+    document. As read, it is said."""
     if as_read:
         return taken.result, done
 
@@ -989,13 +991,22 @@ def _still_lined(
             return finding.check, None, None
         return finding.check, finding.element, None if finding.element else finding.page
 
+    def lined(one: corrected.Standing) -> bool:
+        found = one.finding
+        beside = (
+            markdown
+            or found.element
+            or (found.whole_document and found.check == LANGUAGE_CHECK)
+        )
+        return one.state == "open" or (one.state == "looked_at" and bool(beside))
+
     of_read = [
         one
         for one in _as_written(taken, as_read=False)
         if one.finding.check in _OF_WHAT_WAS_READ
     ]
-    gone = {about(one.finding) for one in of_read if one.state != "open"}
-    gone -= {about(one.finding) for one in of_read if one.state == "open"}
+    gone = {about(one.finding) for one in of_read if not lined(one)}
+    gone -= {about(one.finding) for one in of_read if lined(one)}
     if not gone:
         return taken.result, done
     findings = tuple(
@@ -1031,7 +1042,7 @@ def markdown(
         named=lambda finding: _at(finding, by_id),
         pictures=said_of_pictures,
     )
-    result, done = _still_lined(taken, said.done, as_read=as_read)
+    result, done = _still_lined(taken, said.done, as_read=as_read, markdown=True)
     body = _body(elements, result, done, said.typed, links)
     head = [f"> {_paragraph(line)}" for line in said.top]
     text = "\n>\n".join(head) + "\n\n" + body + "\n"
@@ -1089,7 +1100,7 @@ def document(
     said = _said(
         taken, elements, as_read=as_read, named=places.of, pictures=of_pictures
     )
-    result, done = _still_lined(taken, said.done, as_read=as_read)
+    result, done = _still_lined(taken, said.done, as_read=as_read, markdown=False)
     after = _under(done, said.typed)
     write = export_docx.to_docx if kind == "docx" else export_html.to_html
     content = write(

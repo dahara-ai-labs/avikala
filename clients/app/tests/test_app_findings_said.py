@@ -120,7 +120,9 @@ def test_each_finding_is_said_once_and_in_its_place(tmp_path: Path, state: str) 
     # In the Markdown core's line stands once at each place, the answer under it.
     markdown = [line for line in said["markdown"] if line]
     at = [place for place, line in enumerate(markdown) if line.startswith("[")]
-    assert len({markdown[place] for place in at}) == len(at) == 4, markdown
+    # A part that a person changed has no line any more.
+    assert len({markdown[place] for place in at}) == len(at), markdown
+    assert len(at) == (2 if state == "changed" else 4), markdown
     for place in at:
         answered_there = markdown[place + 1] == "*Left as read by you.*"
         assert answered_there is (state == "answered"), markdown
@@ -128,11 +130,14 @@ def test_each_finding_is_said_once_and_in_its_place(tmp_path: Path, state: str) 
     # list; what was answered of a part stands under its line.
     for kind in ("docx", "html"):
         lines = _below_the_list(said[kind])
-        assert lines.count(_AT_DOCUMENT) == 1, lines
-        assert lines.count(_AT_PAGE) == 1, lines
-        assert lines.count(_PART) == 1, lines
-        after = lines[lines.index(_PART) + 1]
-        assert (after == "Left as read by you.") is (state == "answered"), lines
+        # Nothing stands beside the line of a page or of the document that would
+        # say it was answered, so it goes then.
+        assert lines.count(_AT_DOCUMENT) == (state != "answered"), lines
+        assert lines.count(_AT_PAGE) == (state != "answered"), lines
+        assert lines.count(_PART) == (state != "changed"), lines
+        if state != "changed":
+            after = lines[lines.index(_PART) + 1]
+            assert (after == "Left as read by you.") is (state == "answered"), lines
         assert not [line for line in lines if line.startswith(("[Page", "[Text of"))]
     # As read, nothing a person typed, and no mark of what was changed.
     for kind, lines in before.items():
