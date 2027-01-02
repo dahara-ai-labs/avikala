@@ -11,7 +11,7 @@ from findings_support import change, looked_at, put
 from library_support import answered, page
 from test_app_language import BENGALI, HINDI, app, give
 from test_app_unsure import a_document, read, unsure
-from test_app_word_and_web import _words  # pyright: ignore[reportPrivateUsage]
+from test_app_word_and_web import words_of
 from xlsx_reader import read_xlsx
 
 _LETTERS = (
@@ -61,7 +61,7 @@ def _said(one: Any, id_: str, *, as_read: bool = False) -> dict[str, list[str]]:
             rows = read_xlsx(answer.body)["Findings"].rows()
             made[kind] = [" | ".join(str(cell) for cell in row if cell) for row in rows]
         else:
-            made[kind] = _words(kind, answer.body).splitlines()
+            made[kind] = words_of(kind, answer.body).splitlines()
     if not as_read:  # What is printed is what is shown.
         paper = answered(one.call(f"/api/documents/{id_}/downloads?paper=1"))
         made["paper"] = [place["words"] for place in paper.get("places", [])]

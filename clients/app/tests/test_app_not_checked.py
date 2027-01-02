@@ -17,7 +17,7 @@ from engine_support import standin_engine
 from library_support import answered, document, read, taken
 from test_app_language import app, downloaded
 from test_app_unsure import a_document
-from test_app_word_and_web import _words  # pyright: ignore[reportPrivateUsage]
+from test_app_word_and_web import words_of
 from webapp_support import running
 from xlsx_reader import read_xlsx
 
@@ -31,7 +31,7 @@ def _files(one: Any, id_: str) -> tuple[dict[str, str], dict[str, list[str]]]:
     check in each list of the checks."""
     words = {"markdown": downloaded(one, id_, "markdown").decode()}
     for kind in ("docx", "html"):
-        words[kind] = _words(kind, downloaded(one, id_, kind))
+        words[kind] = words_of(kind, downloaded(one, id_, kind))
     paper = answered(one.call(f"/api/documents/{id_}/downloads?paper=1"))
     words["paper"] = "\n".join(line["text"] for line in paper["changed"])
     sheet = read_xlsx(downloaded(one, id_, "xlsx"))["Checks"].rows()
