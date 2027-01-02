@@ -625,3 +625,5 @@ Avikala stands on the open models and programs of others: PaddleOCR-VL and PP-Do
 The logos in the figures come from [Simple Icons](https://simpleicons.org/) and are used only to name the technologies the project uses; each belongs to its owner. The Rust logo is by the Rust Foundation, used under CC BY ([logo policy](https://rustfoundation.org/policies/logo-policy-and-media-guide/)); the dark figures recolour it, with its shape unaltered. Sources and licences are in [`docs/assets/README.md`](docs/assets/README.md).
 
 Apache-2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
+Part of [Dahara AI Labs](https://daharalabs.com), an independent AI research lab. Read about [this project on the lab's site](https://daharalabs.com/work/avikala/).
