@@ -1936,7 +1936,7 @@ export function openViewer({
         const read = /** @type {PageShape} */ (answer.value);
         noteFresh(found, read);
         data.set(number, read);
-        arrived(number);
+        arrived(number, Boolean(found));
         // It may have changed again while it was on its way.
         return stale.has(number) ? ensure(number) : read;
       });
@@ -1966,8 +1966,9 @@ export function openViewer({
     reading = false;
   }
 
-  /** @param {number} number */
-  function arrived(number) {
+  /** @param {number} number
+   * @param {boolean} anew Whether it takes the place of what was held of it. */
+  function arrived(number, anew) {
     const frame = frames[number - 1];
     // A reading that ended before the page asked about it left no live state to
     // tell of it: a mark that its page no longer has is let go.
@@ -1980,7 +1981,10 @@ export function openViewer({
     label(frame);
     if (frame.thumbFilled) drawThumb(frame);
     // The part that is chosen may have been read.
-    if (listing || current || view === "one") refreshSoon();
+    // What a person changed or answered is counted off the marks of the pages
+    // held: with another page in place of one, what is said of the whole is too.
+    const counted = anew && fixes.entries().length > 0;
+    if (listing || current || view === "one" || counted) refreshSoon();
     else if (chosen?.page === number) drawDock();
     ribbon();
   }

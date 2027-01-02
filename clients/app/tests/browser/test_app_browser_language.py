@@ -623,3 +623,46 @@ def test_how_sure_the_reader_was_is_said_and_never_claimed(
         expect(dock.get_by_role("button", name="Read it again")).to_be_visible()
         expect(dock.locator("h2")).to_have_text(CAUTION)
     assert tab.errors == []
+
+
+def test_the_verdict_follows_the_language_where_lines_are_corrected(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        id_ = a_read(app, BENGALI, BENGALI, HINDI, HINDI)
+        page = open_document(tab, app, id_)
+        from_the_menu(page, "Language: not named")
+        choose_by_keys(page, "bn")
+        top = page.locator("button.status")
+        headline = page.locator(".dock h2").first
+        thumb = page.locator(".thumb")
+        expect(top).to_have_accessible_name("2 places need a look")
+        # Both marked lines are written anew, and nothing is marked any more.
+        for at in (2, 3):
+            page.locator(".read .part").nth(at).click()
+            page.keyboard.press("e")
+            page.locator(".edit:visible").fill("নতুন লেখা")
+            page.keyboard.press("Enter")
+            expect(page.locator(".saving")).to_have_text("Saved")
+        page.keyboard.press("Escape")
+        expect(top).to_have_accessible_name("Not everything was checked")
+
+        # In Hindi the two others are marked, without the page being loaded anew.
+        from_the_menu(page, "Language: Bengali")
+        choose_by_keys(page, "hi")
+        expect(top).to_have_accessible_name(
+            "2 places need a look. Not everything was checked"
+        )
+        expect(headline).to_have_text("Two places need a look")
+        expect(thumb).to_have_attribute("aria-label", "Page 1, 2 places need a look")
+
+        from_the_menu(page, "Language: Hindi")
+        choose_by_keys(page, "bn")
+        expect(top).to_have_accessible_name("Not everything was checked")
+        expect(headline).to_have_text("Not everything was checked")
+        expect(thumb).to_have_attribute("aria-label", "Page 1")
+        # The list of documents says the same as the page did.
+        page.get_by_role("link", name="Documents").click()
+        entry = page.get_by_role("region", name="Your documents")
+        expect(entry.locator(".state")).to_have_text("2 places marked. Changed by you")
